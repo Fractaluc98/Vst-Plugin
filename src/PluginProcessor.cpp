@@ -93,6 +93,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayo
     choice ("genRoll", "Bass-Rhythmus", toSA (rollStyleNames()), 0);
     real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
     boolean ("genEvolve", "Entwicklung", true);
+    boolean ("genFill", "Bass-Fill", true);
 
     // Export
     integer ("expOct", "Export-Oktave", -1, 6, 2);
@@ -160,6 +161,7 @@ GeneratorSettings PsyKeysProcessor::currentGeneratorSettings() const
     g.rollStyle    = param ("genRoll");
     g.tension      = value ("genTension");
     g.evolve       = flag ("genEvolve");
+    g.bassFill     = flag ("genFill");
     return g;
 }
 

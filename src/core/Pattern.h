@@ -136,6 +136,7 @@ struct GeneratorSettings
     int rollStyle = 0;        // 0 = K-B-B-B, 1 = K-.-B-B, 2 = Offbeat
     float tension = 0.5f;     // 0..1 Anteil Spannungstöne (z. B. kleine Sekunde) vor der Rückkehr zum Grundton
     bool evolve = true;       // erst statisch, dann mehr Bewegung über die Takte
+    bool bassFill = true;     // Bass-Fill: letzte 3 Beats steigen ab (z. B. D-C-A#), dann zurück zum Grundton
 };
 
 class Generator
@@ -460,6 +461,19 @@ private:
         // Auflösung: die letzte obere Note geht nach Hause (Grundton eine Oktave höher)
         if (lastUpperIdx >= 0 && ! p.steps[(size_t) lastUpperIdx].locked)
             p.steps[(size_t) lastUpperIdx].degree = lo + n;
+
+        // Bass-Fill: in den letzten 3 Beats steigt der ganze Bass stufenweise ab, danach wieder Grundton
+        if (g.bassFill && p.length() >= 16)
+        {
+            const int lastBeat = p.length() / 4 - 1;
+            const int fillDegrees[3] = { lo + std::min (4, n - 1), lo + std::min (3, n - 1), lo + std::min (2, n - 1) };
+            for (int b = 0; b < 3; ++b)
+                for (int i = (lastBeat - 2 + b) * 4; i < (lastBeat - 1 + b) * 4 && i < p.length(); ++i)
+                {
+                    auto& s = p.steps[(size_t) i];
+                    if (s.on && ! s.locked) s.degree = fillDegrees[b];
+                }
+        }
     }
 
     void assignPitches (const GeneratorSettings& g, int scaleSize, Pattern& p)

@@ -337,6 +337,7 @@ PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
     addCombo ("genRoll", "Bass-Rhythmus");
     addKnob ("genTension", "Spannung");
     addToggle ("genEvolve", "Entwicklung");
+    addToggle ("genFill", "Bass-Fill");
     addKnob ("genStaccato", "Staccato");
     addKnob ("genDensity", "Dichte");
     addKnob ("genRange", "Umfang Okt.");
@@ -620,8 +621,9 @@ void PsyKeysEditor::resized()
     const int cw = combos.getWidth() / 8;
     for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll" })
         place (id, combos.removeFromLeft (cw).withTrimmedRight (6));
-    place ("genEnding", combos.removeFromTop (23));
-    place ("genEvolve", combos);
+    place ("genEnding", combos.removeFromTop (15).withHeight (22));
+    place ("genEvolve", combos.removeFromTop (15).withHeight (22));
+    place ("genFill", combos.removeFromTop (16).withHeight (22));
 
     g.removeFromTop (6);
     auto knobs = g.removeFromTop (82);

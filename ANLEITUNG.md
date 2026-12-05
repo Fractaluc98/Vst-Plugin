@@ -73,6 +73,7 @@ Unter **Rhythmus** → *Rolling Bass + Melodie* (Methode aus dem Bassline-Tutori
 - **Die erste Bassnote nach jeder Kick bleibt immer auf dem Grundton**, die 2. und 3. dürfen hochspringen.
 - **Spannung:** In Takt 2 und 4 kommen Spannungstöne (Ton über bzw. Leitton unter dem Grundton) – danach geht es zurück nach Hause. Tipp: In *Phrygisch* ist der Ton über dem Grundton die kleine Sekunde (z. B. G → G#), sehr psy.
 - **Entwicklung:** Bei *64 Steps* (4 Takte) bleibt es am Anfang statisch, gegen Ende kommt mehr Bewegung.
+- **Bass-Fill:** In den letzten 3 Beats steigt der Bass stufenweise ab (in G: D → C → A#) und landet danach wieder auf dem Grundton – der klassische Übergang in die nächste Phrase.
 - **Flach / Wild** steuert, wie oft Melodietöne kommen, **Umfang Okt.** wie hoch sie gehen.
 
 Tipp: Für eine 4-Takt-Bassline **Länge = 64 Steps** und Pattern-Tempo 1/16.

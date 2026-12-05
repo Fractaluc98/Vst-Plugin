@@ -38,7 +38,9 @@ jobs:
         with:
           persist-credentials: false
       - name: JUCE laden
-        run: git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git JUCE
+        run: |
+          curl -fsSL https://codeload.github.com/juce-framework/JUCE/tar.gz/refs/tags/8.0.15 -o juce.tar.gz
+          mkdir JUCE && tar -xzf juce.tar.gz -C JUCE --strip-components=1
       - name: Konfigurieren
         run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DJUCE_DIR="${{ github.workspace }}/JUCE"
       - name: Bauen

@@ -1,0 +1,50 @@
+name: Plugin bauen
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Konfigurieren
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Bauen
+        run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_Standalone --parallel
+      - name: Paket schnüren
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item -Recurse build/PsyKeys_artefacts/Release/VST3/PsyKeys.vst3 out/
+          Copy-Item build/PsyKeys_artefacts/Release/Standalone/PsyKeys.exe out/
+          Copy-Item ANLEITUNG.md out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PsyKeys-Windows
+          path: out
+
+  mac:
+    name: Mac (VST3 + AU)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Konfigurieren
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Bauen
+        run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_AU PsyKeys_Standalone -- -quiet
+      - name: Signieren (ad-hoc) und packen
+        run: |
+          mkdir -p out
+          cp -R build/PsyKeys_artefacts/Release/VST3/PsyKeys.vst3 out/
+          cp -R build/PsyKeys_artefacts/Release/AU/PsyKeys.component out/
+          cp -R build/PsyKeys_artefacts/Release/Standalone/PsyKeys.app out/
+          for b in out/PsyKeys.vst3 out/PsyKeys.component out/PsyKeys.app; do codesign --force --deep -s - "$b"; done
+          cp ANLEITUNG.md out/
+          ditto -c -k --keepParent out PsyKeys-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PsyKeys-Mac
+          path: PsyKeys-Mac.zip

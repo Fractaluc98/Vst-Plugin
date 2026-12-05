@@ -1,0 +1,630 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+using namespace psy;
+
+// ============================================================================
+//  Parameter
+// ============================================================================
+juce::StringArray PsyKeysProcessor::rateNames()
+{
+    return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/32 T" };
+}
+
+double PsyKeysProcessor::rateToBeats (int index)
+{
+    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0 };
+    return beats[juce::jlimit (0, 6, index)];
+}
+
+static juce::StringArray toSA (const std::vector<const char*>& v)
+{
+    juce::StringArray a;
+    for (auto* s : v) a.add (juce::String::fromUTF8 (s));
+    return a;
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout l;
+
+    auto choice = [&l] (const char* id, const char* name, StringArray items, int def)
+    { l.add (std::make_unique<AudioParameterChoice> (ParameterID { id, 1 }, String::fromUTF8 (name), items, def)); };
+    auto integer = [&l] (const char* id, const char* name, int lo, int hi, int def)
+    { l.add (std::make_unique<AudioParameterInt> (ParameterID { id, 1 }, String::fromUTF8 (name), lo, hi, def)); };
+    auto boolean = [&l] (const char* id, const char* name, bool def)
+    { l.add (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, String::fromUTF8 (name), def)); };
+    auto real = [&l] (const char* id, const char* name, float lo, float hi, float def)
+    { l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, String::fromUTF8 (name), NormalisableRange<float> (lo, hi, 0.01f), def)); };
+
+    StringArray roots;
+    for (auto* n : noteNames()) roots.add (n);
+    StringArray scales;
+    for (auto& s : allScales()) scales.add (String::fromUTF8 (s.name));
+
+    // Allgemein
+    choice ("root",    "Grundton", roots, 6);
+    choice ("scale",   "Skala", scales, 0);
+    choice ("keymap",  "Tasten", StringArray { String ("Aus (frei)"), String ("Einrasten"), String::fromUTF8 ("Nur weiße Tasten") }, 1);
+    choice ("mode",    "Modus", { "Noten", "Akkorde", "Arp", "Pattern" }, 0);
+    integer ("channel", "MIDI-Kanal", 1, 16, 1);
+    boolean ("preview", String::fromUTF8 ("Vorhören").toRawUTF8(), false);
+    real ("previewVol", "Vorhör-Lautstärke", 0.0f, 1.0f, 0.6f);
+
+    // Akkorde
+    choice ("chordType", "Akkord-Typ", toSA (chordTypeNames()), 0);
+    integer ("chordInv", "Umkehrung", 0, 3, 0);
+    boolean ("chordSpread", "Offene Lage", false);
+    boolean ("chordBass", "Bass-Note", false);
+
+    // Arp
+    choice ("arpRate", "Arp-Tempo", rateNames(), 3);
+    choice ("arpMode", "Arp-Richtung", toSA (arpModeNames()), 0);
+    integer ("arpOct", "Arp-Oktaven", 1, 4, 1);
+    real ("arpGate", String::fromUTF8 ("Arp-Notenlänge").toRawUTF8(), 0.05f, 1.0f, 0.5f);
+    boolean ("arpChords", "Arp mit Akkorden", true);
+    boolean ("latch", "Halten (Latch)", false);
+
+    // Pattern (live)
+    choice ("patRate", "Pattern-Tempo", rateNames(), 3);
+    integer ("patOct", "Pattern-Oktave", -3, 3, 0);
+    boolean ("patAuto", "Auto-Play", false);
+    boolean ("patRetrig", "Neustart bei Taste", true);
+
+    // Generator
+    choice ("genLength", String::fromUTF8 ("Länge").toRawUTF8(), { "8 Steps", "16 Steps", "32 Steps", "64 Steps" }, 1);
+    choice ("genRhythm", "Rhythmus-Art", toSA (rhythmModeNames()), 0);
+    choice ("genComplex", String::fromUTF8 ("Komplexität").toRawUTF8(), toSA (complexityNames()), 2);
+    choice ("genPhrase", "Phrase", { "1 Beat", "2 Beats", "1 Takt" }, 1);
+    boolean ("genEnding", "Abschluss", true);
+    real ("genStaccato", "Staccato", 0.0f, 1.0f, 0.35f);
+    real ("genDensity", "Dichte", 0.0f, 1.0f, 0.75f);
+    choice ("genTone", String::fromUTF8 ("Töne").toRawUTF8(), toSA (toneModeNames()), 1);
+    integer ("genRange", "Tonumfang (Okt.)", 1, 4, 1);
+    integer ("genLowOct", "Tiefste Oktave", -2, 2, 0);
+    real ("genJump", String::fromUTF8 ("Flach / Wild").toRawUTF8(), 0.0f, 1.0f, 0.3f);
+    real ("genAnchor", "Anker (Kick)", 0.0f, 1.0f, 0.5f);
+    real ("genVelRand", "Velocity-Zufall", 0.0f, 1.0f, 0.3f);
+    real ("genAccent", "Akzente", 0.0f, 1.0f, 0.3f);
+    real ("genGateRand", String::fromUTF8 ("Längen-Zufall").toRawUTF8(), 0.0f, 1.0f, 0.15f);
+    real ("genLegato", "Legato / Slide", 0.0f, 1.0f, 0.0f);
+    choice ("genStructure", "Struktur", toSA (structureNames()), 1);
+
+    // Export
+    integer ("expOct", "Export-Oktave", -1, 6, 2);
+    choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x" }, 0);
+
+    return l;
+}
+
+// ============================================================================
+PsyKeysProcessor::PsyKeysProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PsyKeys", createLayout())
+{
+    pattern = generator.generate (currentGeneratorSettings(), currentKey().size());
+    history.push (pattern);
+    patternVersion++;
+}
+
+bool PsyKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+}
+
+void PsyKeysProcessor::prepareToPlay (double sampleRate, int)
+{
+    sr = sampleRate;
+    preview.prepare (sampleRate);
+}
+
+int   PsyKeysProcessor::param (const char* id) const { return (int) std::lround (apvts.getRawParameterValue (id)->load()); }
+bool  PsyKeysProcessor::flag (const char* id) const  { return apvts.getRawParameterValue (id)->load() > 0.5f; }
+float PsyKeysProcessor::value (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
+
+Key PsyKeysProcessor::currentKey() const
+{
+    Key k;
+    k.root = param ("root");
+    k.scale = param ("scale");
+    return k;
+}
+
+GeneratorSettings PsyKeysProcessor::currentGeneratorSettings() const
+{
+    GeneratorSettings g;
+    static const int lengths[] = { 8, 16, 32, 64 };
+    static const int phrases[] = { 4, 8, 16 };
+    g.length       = lengths[juce::jlimit (0, 3, param ("genLength"))];
+    g.rhythm       = (RhythmMode) param ("genRhythm");
+    g.complexity   = param ("genComplex") + 1;
+    g.phraseSteps  = phrases[juce::jlimit (0, 2, param ("genPhrase"))];
+    g.phraseEnding = flag ("genEnding");
+    g.staccato     = value ("genStaccato");
+    g.density      = value ("genDensity");
+    g.tone         = (ToneMode) param ("genTone");
+    g.rangeOctaves = param ("genRange");
+    g.lowestOctave = param ("genLowOct");
+    g.jumpiness    = value ("genJump");
+    g.tonicPull    = value ("genAnchor");
+    g.velRandom    = value ("genVelRand");
+    g.accent       = value ("genAccent");
+    g.gateRandom   = value ("genGateRand");
+    g.legato       = value ("genLegato");
+    g.structure    = (Structure) param ("genStructure");
+    return g;
+}
+
+double PsyKeysProcessor::stepLengthBeats (const juce::String& rateParamId) const
+{
+    return rateToBeats (param (rateParamId.toRawUTF8()));
+}
+
+int PsyKeysProcessor::exportBaseDegree() const
+{
+    // Cubase: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
+    return (param ("expOct") + 2) * currentKey().size();
+}
+
+// ============================================================================
+//  Pattern-Verwaltung (GUI-Thread)
+// ============================================================================
+Pattern PsyKeysProcessor::getPattern() const
+{
+    const juce::SpinLock::ScopedLockType sl (patternLock);
+    return pattern;
+}
+
+void PsyKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (patternLock);
+        pattern = p;
+    }
+    if (addToHistory) history.push (p);
+    patternVersion++;
+}
+
+void PsyKeysProcessor::dice()
+{
+    const auto old = getPattern();
+    setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), true);
+}
+
+void PsyKeysProcessor::diceRhythm()
+{
+    setPattern (generator.rerollRhythm (currentGeneratorSettings(), getPattern()), true);
+}
+
+void PsyKeysProcessor::diceNotes()
+{
+    setPattern (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern()), true);
+}
+
+void PsyKeysProcessor::historyBack()    { if (auto* p = history.back())    setPattern (*p, false); }
+void PsyKeysProcessor::historyForward() { if (auto* p = history.forward()) setPattern (*p, false); }
+
+juce::File PsyKeysProcessor::writeMidiFile() const
+{
+    const auto key = currentKey();
+    const auto p = getPattern();
+    static const int loopCounts[] = { 1, 2, 4, 8 };
+    const int loops = loopCounts[juce::jlimit (0, 3, param ("expLoops"))];
+    const double stepBeats = stepLengthBeats ("patRate");
+    const int ppq = 960;
+
+    juce::MidiMessageSequence seq;
+    const int ch = param ("channel");
+    for (auto& n : patternToNotes (p, key, exportBaseDegree(), loops))
+    {
+        const double on  = n.startSteps * stepBeats * ppq;
+        const double off = (n.startSteps + n.lengthSteps) * stepBeats * ppq;
+        auto mOn = juce::MidiMessage::noteOn (ch, n.note, n.velocity);
+        mOn.setTimeStamp (on);
+        auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+        mOff.setTimeStamp (std::max (on + 1.0, off));
+        seq.addEvent (mOn);
+        seq.addEvent (mOff);
+    }
+    seq.sort();
+    seq.updateMatchedPairs();
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    file.addTrack (seq);
+
+    static const char* rootNames[] = { "C", "Cis", "D", "Dis", "E", "F", "Fis", "G", "Gis", "A", "Ais", "H" };
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("PsyKeys");
+    dir.createDirectory();
+    const juce::String name = juce::File::createLegalFileName (
+        "PsyKeys Lead " + juce::String (rootNames[key.root]) + " "
+        + juce::String::fromUTF8 (allScales()[(size_t) key.scale].name) + " "
+        + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
+    auto f = dir.getChildFile (name);
+    f.deleteFile();
+    if (auto out = f.createOutputStream())
+        file.writeTo (*out);
+    return f;
+}
+
+// ============================================================================
+//  Audio-Thread: MIDI-Verarbeitung
+// ============================================================================
+const std::vector<PsyKeysProcessor::HeldKey>& PsyKeysProcessor::activeKeys() const
+{
+    if (! held.empty()) return held;
+    return latched; // leer, wenn Halten aus ist
+}
+
+void PsyKeysProcessor::directNoteOn (int note, float vel, int sample, int channel)
+{
+    if (note < 0 || note > 127) return;
+    if (refCount[(size_t) note]++ == 0)
+        outEvents.push_back ({ sample, 1, juce::MidiMessage::noteOn (channel, note, juce::jlimit (0.01f, 1.0f, vel)) });
+    lastOutputNote = note;
+}
+
+void PsyKeysProcessor::directNoteOff (int note, int sample, int channel)
+{
+    if (note < 0 || note > 127) return;
+    if (refCount[(size_t) note] > 0 && --refCount[(size_t) note] == 0)
+        outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, note) });
+}
+
+void PsyKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel)
+{
+    if (note < 0 || note > 127) return;
+    if (seqSounding[(size_t) note])
+    {
+        outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, note) });
+        pendingOffs.erase (std::remove_if (pendingOffs.begin(), pendingOffs.end(),
+                                           [note] (const PendingOff& p) { return p.note == note; }),
+                           pendingOffs.end());
+    }
+    outEvents.push_back ({ sample, 1, juce::MidiMessage::noteOn (channel, note, juce::jlimit (0.01f, 1.0f, vel)) });
+    seqSounding[(size_t) note] = true;
+    pendingOffs.push_back ({ note, sampleClock + sample + std::max<int64_t> (1, (int64_t) lengthSamples) });
+    lastOutputNote = note;
+}
+
+void PsyKeysProcessor::emitPendingOffs (int fromSample, int toSample, int channel)
+{
+    for (auto it = pendingOffs.begin(); it != pendingOffs.end();)
+    {
+        const int64_t rel = it->time - sampleClock;
+        if (rel < toSample)
+        {
+            const int s = (int) juce::jlimit<int64_t> (fromSample, std::max (fromSample, toSample - 1), rel);
+            outEvents.push_back ({ s, 0, juce::MidiMessage::noteOff (channel, it->note) });
+            seqSounding[(size_t) it->note] = false;
+            it = pendingOffs.erase (it);
+        }
+        else ++it;
+    }
+}
+
+void PsyKeysProcessor::allNotesOff (int sample, int channel)
+{
+    for (int n = 0; n < 128; ++n)
+    {
+        if (refCount[(size_t) n] > 0 || seqSounding[(size_t) n])
+            outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, n) });
+        refCount[(size_t) n] = 0;
+        seqSounding[(size_t) n] = false;
+        directOut[(size_t) n].clear();
+    }
+    pendingOffs.clear();
+}
+
+std::vector<int> PsyKeysProcessor::notesForArp() const
+{
+    const auto key = currentKey();
+    const auto km = (KeyMapMode) param ("keymap");
+    const bool chords = flag ("arpChords");
+    ChordSettings cs;
+    cs.type = (ChordType) param ("chordType");
+    cs.inversion = param ("chordInv");
+    cs.spread = flag ("chordSpread");
+    cs.addBass = flag ("chordBass");
+
+    std::vector<int> notes;
+    for (auto& k : activeKeys())
+    {
+        if (chords)
+            for (int n : buildChord (key, k.degree, cs)) notes.push_back (n);
+        else
+            notes.push_back (km == KeyMapMode::Off ? k.inNote : key.degreeToNote (k.degree));
+    }
+    // Duplikate entfernen, Reihenfolge behalten
+    std::vector<int> unique;
+    for (int n : notes)
+        if (std::find (unique.begin(), unique.end(), n) == unique.end()) unique.push_back (n);
+    return unique;
+}
+
+void PsyKeysProcessor::handleNoteOn (int note, float vel, int sample, int mode, int channel)
+{
+    lastInputNote = note;
+
+    // gleiche Taste nochmal ohne Note-Off -> erst loslassen
+    for (auto& h : held)
+        if (h.inNote == note) { handleNoteOff (note, sample, mode, channel); break; }
+
+    const auto key = currentKey();
+    const auto km = (KeyMapMode) param ("keymap");
+    int degree = 0;
+    if (! mapKeyToDegree (key, km, note, degree))
+        return; // z. B. schwarze Taste im Weiße-Tasten-Modus
+
+    const bool wasEmpty = held.empty();
+    const HeldKey hk { note, degree, vel, true };
+    held.push_back (hk);
+    if (flag ("latch"))
+    {
+        if (wasEmpty) latched.clear();
+        latched.push_back (hk);
+    }
+    arpSeqDirty = true;
+
+    switch (mode)
+    {
+        case 0: // Noten
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+            break;
+        }
+        case 1: // Akkorde
+        {
+            ChordSettings cs;
+            cs.type = (ChordType) param ("chordType");
+            cs.inversion = param ("chordInv");
+            cs.spread = flag ("chordSpread");
+            cs.addBass = flag ("chordBass");
+            directOut[(size_t) note] = buildChord (key, degree, cs);
+            for (int n : directOut[(size_t) note]) directNoteOn (n, vel, sample, channel);
+            break;
+        }
+        default: // Arp / Pattern
+            if (wasEmpty && flag ("patRetrig")) restartSeq = true;
+            break;
+    }
+}
+
+void PsyKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
+{
+    held.erase (std::remove_if (held.begin(), held.end(), [note] (const HeldKey& h) { return h.inNote == note; }),
+                held.end());
+    for (int n : directOut[(size_t) note]) directNoteOff (n, sample, channel);
+    directOut[(size_t) note].clear();
+    arpSeqDirty = true;
+}
+
+void PsyKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
+                                     bool hostPlaying, int mode, int channel)
+{
+    if (mode < 2 || beatTo <= beatFrom) return;
+
+    const double L = rateToBeats (param (mode == 2 ? "arpRate" : "patRate"));
+    const auto& keys = activeKeys();
+    const bool autoPlay = mode == 3 && flag ("patAuto") && hostPlaying && keys.empty();
+    if (keys.empty() && ! autoPlay) return;
+
+    const int64_t kStart = (int64_t) std::ceil (beatFrom / L - 1e-7);
+    const int64_t kEnd   = (int64_t) std::ceil (beatTo / L - 1e-7);
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * samplesPerBeat);
+
+    for (int64_t k = kStart; k < kEnd; ++k)
+    {
+        int s = sampleFrom + (int) std::lround (((double) k * L - beatFrom) * samplesPerBeat);
+        s = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), s);
+        emitPendingOffs (sampleFrom, s + 1, channel);
+
+        if (mode == 2) // ---------- Arp ----------
+        {
+            if (arpSeqDirty)
+            {
+                arpSeq = buildArpSequence (notesForArp(), (ArpMode) param ("arpMode"), param ("arpOct"));
+                arpSeqDirty = false;
+            }
+            if (arpSeq.empty()) continue;
+            int note;
+            if ((ArpMode) param ("arpMode") == ArpMode::Random)
+                note = arpSeq[(size_t) random.nextInt ((int) arpSeq.size())];
+            else
+                note = arpSeq[(size_t) (arpIndex % (int) arpSeq.size())];
+            ++arpIndex;
+            const float vel = keys.empty() ? 0.8f : keys.back().velocity;
+            seqNoteOn (note, vel, value ("arpGate") * L * samplesPerBeat, s, channel);
+        }
+        else // ---------- Pattern ----------
+        {
+            const auto key = currentKey();
+            const int n = key.size();
+            const int len = audioPattern.length();
+            if (len <= 0) continue;
+
+            int idx;
+            int base;
+            if (autoPlay)
+            {
+                idx = (int) (((k % len) + len) % len); // taktgenau zum Song
+                base = exportBaseDegree();
+            }
+            else
+            {
+                idx = flag ("patRetrig") ? (patIndex % len) : (int) (((k % len) + len) % len);
+                ++patIndex;
+                base = keys.back().degree;
+            }
+            base += param ("patOct") * n;
+            playingStep = idx;
+
+            const auto& st = audioPattern.steps[(size_t) idx];
+            if (! st.on) continue;
+            const int note = key.degreeToNote (base + st.degree);
+            seqNoteOn (note, st.velocity, audioPattern.playedLength (idx) * L * samplesPerBeat, s, channel);
+        }
+    }
+}
+
+void PsyKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int numSamples = buffer.getNumSamples();
+    buffer.clear();
+    outEvents.clear();
+
+    // --- Pattern vom GUI übernehmen ---
+    if (audioPatternVersion != patternVersion.load())
+    {
+        const juce::SpinLock::ScopedTryLockType sl (patternLock);
+        if (sl.isLocked())
+        {
+            audioPattern = pattern;
+            audioPatternVersion = patternVersion.load();
+        }
+    }
+
+    const int mode = param ("mode");
+    const int channel = param ("channel");
+
+    if (mode != lastMode || channel != lastChannel)
+    {
+        allNotesOff (0, lastChannel);
+        arpIndex = patIndex = 0;
+        arpSeqDirty = true;
+        lastMode = mode;
+        lastChannel = channel;
+    }
+    if (! flag ("latch") && ! latched.empty()) { latched.clear(); arpSeqDirty = true; }
+
+    // --- Tempo / Transport ---
+    double bpm = 140.0;
+    bool hostPlaying = false;
+    double ppq = 0.0;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) bpm = *b;
+            hostPlaying = pos->getIsPlaying();
+            if (auto p = pos->getPpqPosition()) ppq = *p;
+        }
+    bpm = juce::jlimit (20.0, 400.0, bpm);
+    const double spb = sr * 60.0 / bpm;
+
+    if (wasHostPlaying && ! hostPlaying && held.empty())
+    {
+        // Transport gestoppt -> Sequenzer-Noten beenden
+        for (int n = 0; n < 128; ++n)
+            if (seqSounding[(size_t) n]) { outEvents.push_back ({ 0, 0, juce::MidiMessage::noteOff (channel, n) }); seqSounding[(size_t) n] = false; }
+        pendingOffs.clear();
+        playingStep = -1;
+    }
+    wasHostPlaying = hostPlaying;
+
+    double blockBeat = hostPlaying ? ppq : freeBeatAtBlockStart;
+
+    // --- Eingehendes MIDI einsammeln ---
+    struct InEvent { int sample; juce::MidiMessage msg; };
+    std::vector<InEvent> in;
+    for (const auto meta : midi)
+        in.push_back ({ meta.samplePosition, meta.getMessage() });
+
+    int pos = 0;
+    auto advance = [&] (int to)
+    {
+        if (to > pos)
+        {
+            runSequencer (blockBeat + pos / spb, blockBeat + to / spb, pos, spb, hostPlaying, mode, channel);
+            emitPendingOffs (pos, to, channel);
+        }
+        pos = std::max (pos, to);
+    };
+
+    for (auto& e : in)
+    {
+        const int t = juce::jlimit (0, std::max (0, numSamples - 1), e.sample);
+        advance (t);
+
+        if (e.msg.isNoteOn())
+        {
+            handleNoteOn (e.msg.getNoteNumber(), e.msg.getFloatVelocity(), t, mode, channel);
+            if (restartSeq)
+            {
+                restartSeq = false;
+                arpIndex = patIndex = 0;
+                if (! hostPlaying)
+                    blockBeat = -(double) t / spb; // freier Takt startet genau jetzt
+            }
+        }
+        else if (e.msg.isNoteOff())
+        {
+            handleNoteOff (e.msg.getNoteNumber(), t, mode, channel);
+        }
+        else if (e.msg.isAllNotesOff() || e.msg.isAllSoundOff())
+        {
+            held.clear(); latched.clear();
+            allNotesOff (t, channel);
+            outEvents.push_back ({ t, 2, e.msg });
+        }
+        else
+        {
+            // CC, Pitchbend, Aftertouch usw. auf den Ausgangskanal durchreichen
+            auto m = e.msg;
+            if (m.getChannel() > 0) m.setChannel (channel);
+            outEvents.push_back ({ t, 2, m });
+        }
+    }
+    advance (numSamples);
+
+    if (activeKeys().empty() && ! (mode == 3 && flag ("patAuto") && hostPlaying))
+        playingStep = -1;
+
+    freeBeatAtBlockStart = blockBeat + numSamples / spb;
+    sampleClock += numSamples;
+
+    // --- Ausgabe ---
+    std::stable_sort (outEvents.begin(), outEvents.end(),
+                      [] (const OutEvent& a, const OutEvent& b)
+                      { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });
+    midi.clear();
+    for (auto& e : outEvents)
+        midi.addEvent (e.msg, juce::jlimit (0, std::max (0, numSamples - 1), e.sample));
+
+    if (flag ("preview"))
+        preview.render (buffer, midi, value ("previewVol"));
+}
+
+// ============================================================================
+//  Zustand
+// ============================================================================
+void PsyKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("pattern", juce::String (getPattern().serialise()), nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void PsyKeysProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        auto state = juce::ValueTree::fromXml (*xml);
+        if (! state.isValid()) return;
+        const auto pat = state.getProperty ("pattern").toString().toStdString();
+        state.removeProperty ("pattern", nullptr);
+        apvts.replaceState (state);
+        Pattern p;
+        if (Pattern::deserialise (pat, p))
+            setPattern (p, true);
+    }
+}
+
+juce::AudioProcessorEditor* PsyKeysProcessor::createEditor() { return new PsyKeysEditor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PsyKeysProcessor(); }

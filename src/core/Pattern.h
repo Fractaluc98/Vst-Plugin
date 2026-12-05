@@ -1,0 +1,513 @@
+#pragma once
+// Pattern (Lead-Sequenz) und Würfel-Generator – reines C++.
+//
+// Der Generator arbeitet nach der Methode "erst Rhythmus, dann Tonhöhe":
+//  1. Eine kurze Phrase (z. B. 2 Beats = 8 Sechzehntel) wird aus Rhythmus-Zellen gebaut
+//     (groß = eine Note pro Kick, dann mittel/groß gemischt, dann aufgeteilt, dann unregelmäßig,
+//      dann "wie Sprache" mit Silben und Pausen).
+//  2. Ein Abschluss am Phrasenende sorgt für Balance (Phrase "fällt nicht um").
+//  3. Erst danach kommen Tonhöhen: Einzelton -> Oktaven -> Grundton/Quinte/Oktave -> freie Melodie.
+#include "Theory.h"
+#include <cmath>
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace psy
+{
+
+struct Step
+{
+    bool on = false;
+    int degree = 0;      // Skalen-Stufe relativ zum Grundton (bzw. zur gedrückten Taste)
+    float velocity = 0.8f;
+    float gate = 0.5f;   // Notenlänge in Steps (0.1 .. 16) – kann über mehrere Steps gehen
+    bool legato = false; // Note läuft bis in die nächste Note (Slide bei Mono-Synths)
+    bool locked = false; // beim Würfeln behalten
+};
+
+struct Pattern
+{
+    std::vector<Step> steps = std::vector<Step> (16);
+
+    int length() const { return (int) steps.size(); }
+
+    // Abstand (in Steps) bis zur nächsten Note, zyklisch
+    int distanceToNextNote (int i) const
+    {
+        const int len = length();
+        for (int k = 1; k <= len; ++k)
+            if (steps[(size_t) ((i + k) % len)].on) return k;
+        return len;
+    }
+
+    // tatsächlich gespielte Länge in Steps (Legato bindet bis zur nächsten Note)
+    double playedLength (int i) const
+    {
+        const auto& s = steps[(size_t) i];
+        const double dist = distanceToNextNote (i);
+        if (s.legato) return dist + 0.05;
+        return std::min ((double) s.gate, dist - 0.02 > 0.1 ? dist - 0.02 : 0.1);
+    }
+
+    std::string serialise() const
+    {
+        std::ostringstream o;
+        o << steps.size();
+        for (auto& s : steps)
+            o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
+              << (int) s.legato << ' ' << (int) s.locked;
+        return o.str();
+    }
+
+    static bool deserialise (const std::string& str, Pattern& out)
+    {
+        std::istringstream in (str);
+        size_t n = 0;
+        if (! (in >> n) || n == 0 || n > 256) return false;
+        Pattern p;
+        p.steps.assign (n, {});
+        for (auto& s : p.steps)
+        {
+            int on, lg, lk;
+            if (! (in >> on >> s.degree >> s.velocity >> s.gate >> lg >> lk)) return false;
+            s.on = on != 0; s.legato = lg != 0; s.locked = lk != 0;
+        }
+        out = p;
+        return true;
+    }
+};
+
+enum class Structure { Free = 0, Repeat, CallResponse, Mutate };
+inline const std::vector<const char*>& structureNames()
+{
+    static const std::vector<const char*> n = { "Frei", "Wiederholen (A A)", "Frage-Antwort (A B)", "Variation (A A')" };
+    return n;
+}
+
+enum class RhythmMode { Cells = 0, RandomSteps };
+inline const std::vector<const char*>& rhythmModeNames()
+{
+    static const std::vector<const char*> n = { "Rhythmus-Zellen", "Zufall pro Step" };
+    return n;
+}
+
+enum class ToneMode { Single = 0, Octaves, RootFifthOctave, Melody };
+inline const std::vector<const char*>& toneModeNames()
+{
+    static const std::vector<const char*> n = { "Ein Ton (straight)", "Oktaven", "Grundton-Quinte-Oktave", "Melodie (Skala)" };
+    return n;
+}
+
+inline const std::vector<const char*>& complexityNames()
+{
+    static const std::vector<const char*> n = { "1 - Jeder Kick", "2 - Groß + Mittel", "3 - Aufgeteilt",
+                                                "4 - Unregelmäßig", "5 - Wie Sprache" };
+    return n;
+}
+
+struct GeneratorSettings
+{
+    int length = 16;          // Steps gesamt
+    RhythmMode rhythm = RhythmMode::Cells;
+    int complexity = 3;       // 1..5 (Rhythmus-Zellen)
+    int phraseSteps = 8;      // 4 / 8 / 16  (8 = 2 Beats wie im Video)
+    bool phraseEnding = true; // Abschluss am Phrasenende (Balance)
+    float staccato = 0.35f;   // 0 = Noten füllen ihre Zelle, 1 = sehr kurz
+    float density = 0.75f;    // nur "Zufall pro Step"
+    ToneMode tone = ToneMode::Octaves;
+    int rangeOctaves = 1;     // 1..4  Tonumfang
+    int lowestOctave = 0;     // -2..+2 Verschiebung (in Oktaven)
+    float jumpiness = 0.3f;   // Oktaven-/Sprung-Häufigkeit: 0 = flach, 1 = wild
+    float tonicPull = 0.4f;   // 0..1 Downbeats bleiben auf dem Grundton ("Anker")
+    float velRandom = 0.3f;   // 0..1
+    float accent = 0.3f;      // 0..1
+    float gateRandom = 0.15f; // 0..1
+    float legato = 0.0f;      // 0..1 Anteil Legato/Slide
+    Structure structure = Structure::Repeat;
+};
+
+class Generator
+{
+public:
+    explicit Generator (uint32_t seed = 1) : rng (seed) {}
+    void setSeed (uint32_t s) { rng.seed (s); }
+
+    Pattern generate (const GeneratorSettings& g, int scaleSize, const Pattern* previous = nullptr)
+    {
+        Pattern p = makeRhythm (g);
+        assignPitches (g, scaleSize, p);
+        applyPitchStructure (g, scaleSize, p);
+        if (previous != nullptr) keepLocked (*previous, p);
+        return p;
+    }
+
+    // Nur Rhythmus neu würfeln – vorhandene Töne werden der Reihe nach weiterverwendet
+    Pattern rerollRhythm (const GeneratorSettings& g, const Pattern& src)
+    {
+        std::vector<int> degrees;
+        for (auto& s : src.steps) if (s.on) degrees.push_back (s.degree);
+        if (degrees.empty()) degrees.push_back (0);
+
+        GeneratorSettings g2 = g; g2.length = src.length();
+        Pattern p = makeRhythm (g2);
+        size_t k = 0;
+        for (auto& s : p.steps) if (s.on) s.degree = degrees[k++ % degrees.size()];
+        keepLocked (src, p);
+        return p;
+    }
+
+    // Nur Töne neu würfeln, Rhythmus behalten
+    Pattern rerollNotes (const GeneratorSettings& g, int scaleSize, const Pattern& src)
+    {
+        Pattern p = src;
+        assignPitches (g, scaleSize, p);
+        applyPitchStructure (g, scaleSize, p);
+        keepLocked (src, p);
+        return p;
+    }
+
+private:
+    std::mt19937 rng;
+
+    float uni() { return std::uniform_real_distribution<float> (0.0f, 1.0f) (rng); }
+    bool chance (float p) { return uni() < p; }
+    int randInt (int lo, int hi) { return std::uniform_int_distribution<int> (lo, hi) (rng); }
+
+    static void keepLocked (const Pattern& from, Pattern& to)
+    {
+        for (int i = 0; i < to.length() && i < from.length(); ++i)
+            if (from.steps[(size_t) i].locked)
+                to.steps[(size_t) i] = from.steps[(size_t) i];
+    }
+
+    // ---------------- Rhythmus ----------------
+    // Eine Zelle = Folge von Slot-Längen in Sechzehnteln, negativ = Pause.
+    using Cell = std::vector<int>;
+
+    std::vector<Cell> cellsFor (int complexity) const
+    {
+        std::vector<Cell> c;
+        // 1: jeder Kick eine große Note
+        c.push_back ({ 4 });
+        if (complexity >= 2) { c.push_back ({ 2, 2 }); c.push_back ({ 3, 1 }); c.push_back ({ 4 }); }
+        if (complexity >= 3) { c.push_back ({ 1, 3 }); c.push_back ({ 2, 1, 1 }); c.push_back ({ 1, 1, 2 });
+                               c.push_back ({ 1, 2, 1 }); c.push_back ({ 3, 1 }); }
+        if (complexity >= 4) { c.push_back ({ 3, 3, 2 }); c.push_back ({ 1, 2, 3, 2 }); c.push_back ({ 2, 3, 3 });
+                               c.push_back ({ 1, -1, 2 }); c.push_back ({ 3, -1 }); c.push_back ({ 1, 3, 1, 3 }); }
+        if (complexity >= 5) { c.push_back ({ 1, 1, 2, 1, 3 }); c.push_back ({ 3, 1, 1, 1, 2 });
+                               c.push_back ({ 1, 1, 1, 1 }); c.push_back ({ -1, 1, 1, 1 });
+                               c.push_back ({ 2, -1, 1, 1, 1, 2 }); c.push_back ({ 1, 1, -2 }); }
+        return c;
+    }
+
+    // Baut eine Phrase der Länge len (in Sechzehnteln) als Liste von Slots
+    std::vector<int> makePhraseSlots (const GeneratorSettings& g, int len)
+    {
+        const auto cells = cellsFor (std::clamp (g.complexity, 1, 5));
+        std::vector<int> slots;
+        int pos = 0;
+        int guard = 0;
+        while (pos < len && guard++ < 200)
+        {
+            const int remaining = len - pos;
+            std::vector<const Cell*> fitting;
+            for (auto& c : cells)
+            {
+                int sum = 0; for (int v : c) sum += std::abs (v);
+                if (sum > remaining) continue;
+                if (pos == 0 && c.front() < 0) continue;  // Phrase beginnt immer mit einer Note
+                fitting.push_back (&c);
+            }
+            if (fitting.empty()) { slots.push_back (remaining); break; }
+            const Cell& chosen = *fitting[(size_t) randInt (0, (int) fitting.size() - 1)];
+            for (int v : chosen) { slots.push_back (v); pos += std::abs (v); }
+        }
+
+        // Abschluss: das Ende mit zwei kurzen Noten "schließen" (Balance)
+        if (g.phraseEnding && len >= 4 && g.complexity >= 2 && chance (0.75f))
+        {
+            int total = 0; for (int v : slots) total += std::abs (v);
+            // letzte 2 Sechzehntel durch 1 + 1 ersetzen
+            int cut = 2;
+            while (cut > 0 && ! slots.empty())
+            {
+                int& last = slots.back();
+                const int a = std::abs (last);
+                if (a <= cut) { cut -= a; slots.pop_back(); }
+                else { last = (last < 0 ? -(a - cut) : a - cut); cut = 0; }
+            }
+            slots.push_back (1); slots.push_back (1);
+            (void) total;
+        }
+        return slots;
+    }
+
+    void slotsToSteps (const GeneratorSettings& g, const std::vector<int>& slots, Pattern& p, int offset)
+    {
+        int pos = offset;
+        for (int v : slots)
+        {
+            const int a = std::abs (v);
+            if (v > 0 && pos < p.length())
+            {
+                auto& s = p.steps[(size_t) pos];
+                s.on = true;
+                // Länge: lange Zellen klingen lang, Staccato kürzt
+                double len = a >= 2 ? a * (1.0 - 0.45 * g.staccato) : 1.0 - 0.6 * g.staccato;
+                len *= 1.0 + (uni() * 2.0 - 1.0) * g.gateRandom * 0.3;
+                s.gate = (float) std::clamp (len, 0.15, (double) a);
+                s.legato = chance (g.legato);
+                s.velocity = velocityFor (g, pos);
+            }
+            pos += a;
+        }
+    }
+
+    float velocityFor (const GeneratorSettings& g, int pos)
+    {
+        float vel = 0.78f - g.velRandom * 0.2f + g.velRandom * 0.4f * uni();
+        if (pos % 4 == 0 && chance (0.3f + g.accent * 0.7f)) vel = std::max (vel, 0.95f);
+        return std::clamp (vel, 0.1f, 1.0f);
+    }
+
+    Pattern makeRhythm (const GeneratorSettings& g)
+    {
+        const int len = std::clamp (g.length, 1, 128);
+        Pattern p;
+        p.steps.assign ((size_t) len, {});
+
+        if (g.rhythm == RhythmMode::RandomSteps)
+        {
+            for (int i = 0; i < len; ++i)
+            {
+                float d = g.density + (i % 4 == 0 ? 0.15f : 0.0f);
+                if (i == 0 || chance (d))
+                {
+                    auto& s = p.steps[(size_t) i];
+                    s.on = true;
+                    s.gate = (float) std::clamp (1.0 - 0.6 * g.staccato + (uni() * 2 - 1) * g.gateRandom * 0.3, 0.15, 1.0);
+                    s.legato = chance (g.legato);
+                    s.velocity = velocityFor (g, i);
+                }
+            }
+            return p;
+        }
+
+        const int phrase = std::clamp (g.phraseSteps, 2, len);
+        std::vector<int> a = makePhraseSlots (g, phrase);
+        std::vector<int> b = makePhraseSlots (g, phrase);
+
+        int phraseIndex = 0;
+        for (int start = 0; start < len; start += phrase, ++phraseIndex)
+        {
+            const int thisLen = std::min (phrase, len - start);
+            std::vector<int> slots;
+            switch (g.structure)
+            {
+                case Structure::Free:         slots = phraseIndex == 0 ? a : makePhraseSlots (g, phrase); break;
+                case Structure::Repeat:       slots = a; break;
+                case Structure::CallResponse: slots = (phraseIndex % 2 == 0) ? a : b; break;
+                case Structure::Mutate:
+                    slots = a;
+                    if (phraseIndex % 2 == 1) mutate (slots);
+                    break;
+            }
+            if (thisLen < phrase) slots = makePhraseSlots (g, thisLen);
+            slotsToSteps (g, slots, p, start);
+        }
+        if (! p.steps[0].on) { p.steps[0].on = true; p.steps[0].gate = 1.0f; p.steps[0].velocity = 0.9f; }
+        return p;
+    }
+
+    // Variation: eine Note aufteilen oder zwei zusammenfassen
+    void mutate (std::vector<int>& slots)
+    {
+        if (slots.size() < 2) return;
+        const int i = randInt (0, (int) slots.size() - 2);
+        if (slots[(size_t) i] >= 2 && chance (0.6f))
+        {
+            const int a = slots[(size_t) i];
+            const int first = randInt (1, a - 1);
+            slots[(size_t) i] = first;
+            slots.insert (slots.begin() + i + 1, a - first);
+        }
+        else if (slots[(size_t) i] > 0 && slots[(size_t) i + 1] > 0)
+        {
+            slots[(size_t) i] += slots[(size_t) i + 1];
+            slots.erase (slots.begin() + i + 1);
+        }
+    }
+
+    // Phrasen-Struktur auch auf die Töne anwenden (A A / A B / A A')
+    void applyPitchStructure (const GeneratorSettings& g, int scaleSize, Pattern& p)
+    {
+        if (g.rhythm != RhythmMode::Cells || g.structure == Structure::Free) return;
+        const int phrase = std::clamp (g.phraseSteps, 2, p.length());
+        const int n = std::max (1, scaleSize);
+        for (int i = phrase; i < p.length(); ++i)
+        {
+            auto& s = p.steps[(size_t) i];
+            if (! s.on || s.locked) continue;
+            const int phraseIndex = i / phrase;
+            const auto& a = p.steps[(size_t) (i % phrase)];
+            switch (g.structure)
+            {
+                case Structure::Repeat:
+                    if (a.on) s.degree = a.degree;
+                    break;
+                case Structure::Mutate:
+                    if (a.on && ! (phraseIndex % 2 == 1 && chance (0.25f))) s.degree = a.degree;
+                    break;
+                case Structure::CallResponse:
+                {
+                    // B-Phrasen behalten eigene Töne; jede 2. Phrase (Antwort) endet auf dem Grundton
+                    const bool lastNoteOfPhrase = [&] {
+                        for (int k = i + 1; k < (phraseIndex + 1) * phrase && k < p.length(); ++k)
+                            if (p.steps[(size_t) k].on) return false;
+                        return true; }();
+                    if (phraseIndex % 2 == 1 && lastNoteOfPhrase)
+                        s.degree = g.lowestOctave * n;
+                    else if (phraseIndex % 2 == 0 && a.on)
+                        s.degree = a.degree;
+                    break;
+                }
+                case Structure::Free: break;
+            }
+        }
+    }
+
+    // ---------------- Tonhöhen ----------------
+    static int fifthDegree (int n)
+    {
+        // Stufe, die am nächsten an 7 Halbtönen liegt – bei 7-Ton-Skalen meist Stufe 4
+        return n >= 5 ? (n == 5 ? 3 : 4) : std::max (1, n - 1);
+    }
+
+    void assignPitches (const GeneratorSettings& g, int scaleSize, Pattern& p)
+    {
+        const int n = std::max (1, scaleSize);
+        const int lo = g.lowestOctave * n;
+        const int hi = lo + std::clamp (g.rangeOctaves, 1, 4) * n;
+        const float j = std::clamp (g.jumpiness, 0.0f, 1.0f);
+        int cur = lo;
+
+        for (int i = 0; i < p.length(); ++i)
+        {
+            auto& s = p.steps[(size_t) i];
+            if (! s.on || s.locked) { if (s.on) cur = s.degree; continue; }
+
+            const bool anchor = (i % 4 == 0) && chance (0.3f + 0.7f * g.tonicPull);
+            int d = lo;
+            switch (g.tone)
+            {
+                case ToneMode::Single:
+                    d = lo;
+                    break;
+                case ToneMode::Octaves:
+                {
+                    if (anchor) { d = lo; break; }
+                    const int maxOct = std::clamp (g.rangeOctaves, 1, 4);
+                    d = lo;
+                    if (chance (0.15f + 0.6f * j)) d = lo + n * randInt (1, maxOct);
+                    break;
+                }
+                case ToneMode::RootFifthOctave:
+                {
+                    if (anchor) { d = lo; break; }
+                    const int f = fifthDegree (n);
+                    std::vector<int> options = { lo, lo, lo + f };
+                    for (int o = 1; o <= std::clamp (g.rangeOctaves, 1, 4); ++o)
+                    {
+                        options.push_back (lo + o * n);
+                        if (chance (j)) options.push_back (lo + o * n + f);
+                    }
+                    d = options[(size_t) randInt (0, (int) options.size() - 1)];
+                    break;
+                }
+                case ToneMode::Melody:
+                    d = anchor ? nearestOf (cur, n, { 0, 2, 4 }) : nextDegree (j, cur, lo, hi, n);
+                    break;
+            }
+            s.degree = std::clamp (d, lo, hi + (g.tone == ToneMode::RootFifthOctave ? fifthDegree (n) : 0));
+            cur = s.degree;
+        }
+    }
+
+    static int nearestOf (int degree, int n, std::initializer_list<int> targets)
+    {
+        int best = degree, bestDist = 1000;
+        const int oct = floorDiv (degree, n);
+        for (int o = oct - 1; o <= oct + 1; ++o)
+            for (int t : targets)
+            {
+                const int d = o * n + t;
+                if (std::abs (d - degree) < bestDist) { bestDist = std::abs (d - degree); best = d; }
+            }
+        return best;
+    }
+
+    int nextDegree (float j, int cur, int lo, int hi, int n)
+    {
+        const int maxJump = 1 + (int) std::round (j * (float) (n + 3));
+        std::vector<float> w;
+        std::vector<int> iv;
+        for (int k = -maxJump; k <= maxJump; ++k)
+        {
+            float weight = std::exp (-(float) std::abs (k) * (2.2f * (1.0f - j) + 0.25f));
+            if (k == 0) weight *= (1.0f - j) * 1.2f + 0.1f;
+            if (std::abs (k) == n) weight += j * 0.6f;   // Oktavsprung – sehr psy
+            iv.push_back (k); w.push_back (weight);
+        }
+        std::discrete_distribution<int> dist (w.begin(), w.end());
+        int next = cur + iv[(size_t) dist (rng)];
+        if (next > hi) next = hi - (next - hi);
+        if (next < lo) next = lo + (lo - next);
+        return std::clamp (next, lo, hi);
+    }
+};
+
+// Verlauf (Undo/Redo) für gewürfelte Patterns
+class PatternHistory
+{
+public:
+    void push (const Pattern& p)
+    {
+        if (index + 1 < (int) items.size()) items.resize ((size_t) index + 1);
+        items.push_back (p);
+        if (items.size() > 64) items.erase (items.begin());
+        index = (int) items.size() - 1;
+    }
+    bool canBack() const    { return index > 0; }
+    bool canForward() const { return index + 1 < (int) items.size(); }
+    const Pattern* back()    { if (! canBack()) return nullptr; return &items[(size_t) --index]; }
+    const Pattern* forward() { if (! canForward()) return nullptr; return &items[(size_t) ++index]; }
+    int position() const { return index + 1; }
+    int count() const { return (int) items.size(); }
+
+private:
+    std::vector<Pattern> items;
+    int index = -1;
+};
+
+// Pattern -> Notenliste (für MIDI-Export)
+struct NoteEvent { double startSteps, lengthSteps; int note; float velocity; };
+
+inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1)
+{
+    std::vector<NoteEvent> out;
+    const int len = p.length();
+    for (int l = 0; l < loops; ++l)
+        for (int i = 0; i < len; ++i)
+        {
+            const auto& s = p.steps[(size_t) i];
+            if (! s.on) continue;
+            const int note = key.degreeToNote (baseDegree + s.degree);
+            if (note < 0 || note > 127) continue;
+            out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
+        }
+    return out;
+}
+
+} // namespace psy

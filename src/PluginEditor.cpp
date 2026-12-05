@@ -1,0 +1,662 @@
+#include "PluginEditor.h"
+
+using namespace psy;
+using namespace PsyColours;
+
+static juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
+
+// ============================================================================
+//  Look & Feel
+// ============================================================================
+PsyLook::PsyLook()
+{
+    setColour (juce::ResizableWindow::backgroundColourId, bg);
+    setColour (juce::Label::textColourId, text);
+    setColour (juce::ComboBox::backgroundColourId, panelHi);
+    setColour (juce::ComboBox::textColourId, text);
+    setColour (juce::ComboBox::outlineColourId, line);
+    setColour (juce::ComboBox::arrowColourId, green);
+    setColour (juce::PopupMenu::backgroundColourId, panel);
+    setColour (juce::PopupMenu::textColourId, text);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, green.withAlpha (0.25f));
+    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+    setColour (juce::TextButton::buttonColourId, panelHi);
+    setColour (juce::TextButton::buttonOnColourId, green);
+    setColour (juce::TextButton::textColourOffId, text);
+    setColour (juce::TextButton::textColourOnId, bg);
+    setColour (juce::Slider::textBoxTextColourId, text);
+    setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    setColour (juce::ToggleButton::textColourId, text);
+}
+
+void PsyLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
+                                float start, float end, juce::Slider& s)
+{
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
+    const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const auto c = bounds.getCentre();
+    const float angle = start + pos * (end - start);
+    const auto accent = s.findColour (juce::Slider::rotarySliderFillColourId);
+
+    juce::Path track;
+    track.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, end, true);
+    g.setColour (line);
+    g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    juce::Path val;
+    val.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, angle, true);
+    g.setColour (accent);
+    g.strokePath (val, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setColour (panelHi);
+    g.fillEllipse (c.x - r + 6, c.y - r + 6, (r - 6) * 2, (r - 6) * 2);
+    juce::Path p;
+    p.addRoundedRectangle (-1.5f, -(r - 7), 3.0f, r * 0.45f, 1.5f);
+    g.setColour (juce::Colours::white);
+    g.fillPath (p, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+}
+
+void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
+{
+    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = b.getToggleState();
+    auto base = on ? b.findColour (juce::TextButton::buttonOnColourId) : panelHi;
+    if (over) base = base.brighter (0.15f);
+    if (down) base = base.darker (0.2f);
+    g.setColour (base);
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (on ? base.brighter (0.4f) : line);
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+}
+
+void PsyLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
+{
+    auto r = b.getLocalBounds().toFloat();
+    auto box = r.removeFromLeft (r.getHeight()).reduced (4.0f);
+    g.setColour (b.getToggleState() ? green : panelHi);
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (over ? green : line);
+    g.drawRoundedRectangle (box, 3.0f, 1.0f);
+    g.setColour (text);
+    g.setFont (13.0f);
+    g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (3), juce::Justification::centredLeft, 2);
+}
+
+void PsyLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+{
+    auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    g.setColour (panelHi);
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (box.hasKeyboardFocus (false) ? green : line);
+    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    juce::Path arrow;
+    const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
+    arrow.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
+    g.setColour (green);
+    g.fillPath (arrow);
+}
+
+// ============================================================================
+//  StepView – Pianoroll
+// ============================================================================
+StepView::Geometry StepView::geometry (const Pattern& p) const
+{
+    const auto key = proc.currentKey();
+    const auto gs = proc.currentGeneratorSettings();
+    const int n = key.size();
+    int lo = gs.lowestOctave * n;
+    int hi = lo + gs.rangeOctaves * n + (gs.tone == ToneMode::RootFifthOctave ? 4 : 0);
+    for (auto& s : p.steps)
+        if (s.on) { lo = std::min (lo, s.degree); hi = std::max (hi, s.degree); }
+    lo -= 1; hi += 1;
+    if (hi - lo > 40) hi = lo + 40;
+
+    Geometry geo;
+    geo.lo = lo; geo.hi = hi; geo.steps = std::max (1, p.length());
+    geo.gutter = 46.0f;
+    geo.colW = ((float) getWidth() - geo.gutter) / (float) geo.steps;
+    geo.rowH = (float) getHeight() / (float) (hi - lo + 1);
+    return geo;
+}
+
+void StepView::paint (juce::Graphics& g)
+{
+    const auto p = proc.getPattern();
+    const auto geo = geometry (p);
+    const auto key = proc.currentKey();
+    const int n = key.size();
+    const int base = proc.exportBaseDegree();
+    const float w = (float) getWidth(), h = (float) getHeight();
+
+    g.fillAll (bg);
+
+    // Zeilen
+    for (int d = geo.lo; d <= geo.hi; ++d)
+    {
+        const float y = h - (float) (d - geo.lo + 1) * geo.rowH;
+        const bool root = posMod (d, n) == 0;
+        g.setColour (root ? panelHi.brighter (0.08f) : (posMod (d, 2) ? panel : panel.darker (0.15f)));
+        g.fillRect (geo.gutter, y, w - geo.gutter, geo.rowH);
+        g.setColour (root ? green.withAlpha (0.8f) : dim);
+        g.setFont (juce::jmin (12.0f, geo.rowH * 0.8f));
+        g.drawText (juce::String (midiNoteName (key.degreeToNote (base + d))),
+                    juce::Rectangle<float> (2, y, geo.gutter - 6, geo.rowH), juce::Justification::centredRight);
+    }
+
+    // Spalten-Linien (Beat = 4 Steps)
+    for (int i = 0; i <= geo.steps; ++i)
+    {
+        const float x = geo.gutter + (float) i * geo.colW;
+        g.setColour (i % 16 == 0 ? dim.withAlpha (0.7f) : i % 4 == 0 ? line.brighter (0.3f) : line.withAlpha (0.5f));
+        g.drawVerticalLine ((int) x, 0.0f, h);
+    }
+
+    // Abspielposition
+    const int playing = proc.playingStep.load();
+    if (playing >= 0 && playing < geo.steps)
+    {
+        g.setColour (cyan.withAlpha (0.12f));
+        g.fillRect (geo.gutter + (float) playing * geo.colW, 0.0f, geo.colW, h);
+    }
+
+    // Noten
+    for (int i = 0; i < p.length(); ++i)
+    {
+        const auto& s = p.steps[(size_t) i];
+        if (s.locked)
+        {
+            g.setColour (gold.withAlpha (0.08f));
+            g.fillRect (geo.gutter + (float) i * geo.colW, 0.0f, geo.colW, h);
+        }
+        if (! s.on) continue;
+        const float x = geo.gutter + (float) i * geo.colW;
+        const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
+        const float len = (float) p.playedLength (i) * geo.colW;
+        auto r = juce::Rectangle<float> (x + 1, y + 1, std::max (3.0f, len - 2), geo.rowH - 2);
+        const bool isRoot = posMod (s.degree, n) == 0;
+        auto c = (isRoot ? green : magenta).withMultipliedBrightness (0.55f + 0.45f * s.velocity);
+        if (i == playing) c = c.brighter (0.6f);
+        g.setColour (c);
+        g.fillRoundedRectangle (r, 2.5f);
+        if (s.locked)
+        {
+            g.setColour (gold);
+            g.drawRoundedRectangle (r, 2.5f, 1.6f);
+        }
+        if (s.legato)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+            g.fillRect (r.getRight() - 3.0f, r.getCentreY() - 1.0f, 4.0f, 2.0f);
+        }
+    }
+    g.setColour (line);
+    g.drawRect (getLocalBounds());
+}
+
+bool StepView::hit (const juce::MouseEvent& e, const Pattern& p, int& step, int& degree) const
+{
+    const auto geo = geometry (p);
+    if (e.position.x < geo.gutter) return false;
+    step = juce::jlimit (0, geo.steps - 1, (int) ((e.position.x - geo.gutter) / geo.colW));
+    const int row = (int) (((float) getHeight() - e.position.y) / geo.rowH);
+    degree = juce::jlimit (geo.lo, geo.hi, geo.lo + row);
+    return true;
+}
+
+void StepView::mouseDown (const juce::MouseEvent& e)
+{
+    auto p = proc.getPattern();
+    int step, degree;
+    if (! hit (e, p, step, degree)) return;
+    auto& s = p.steps[(size_t) step];
+
+    if (e.mods.isPopupMenu())          // Rechtsklick: Step sperren
+        s.locked = ! s.locked;
+    else if (e.mods.isShiftDown())     // Shift: Legato/Slide
+    { if (s.on) s.legato = ! s.legato; }
+    else if (s.on && s.degree == degree)
+        s.on = false;                  // gleiche Note -> löschen
+    else
+    {
+        s.on = true;
+        s.degree = degree;
+        if (s.gate <= 0.0f) s.gate = 0.6f;
+        if (s.velocity <= 0.0f) s.velocity = 0.8f;
+        dragStep = step;               // danach hoch/runter ziehen ändert den Ton
+    }
+    dragPattern = p;
+    dragChanged = false;
+    proc.setPattern (p, ! (dragStep >= 0));
+    repaint();
+}
+
+void StepView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragStep < 0) return;
+    int step, degree;
+    if (! hit (e, dragPattern, step, degree)) return;
+    auto& s = dragPattern.steps[(size_t) dragStep];
+    if (s.degree != degree)
+    {
+        s.degree = degree;
+        dragChanged = true;
+        proc.setPattern (dragPattern, false);
+        repaint();
+    }
+}
+
+void StepView::mouseUp (const juce::MouseEvent&)
+{
+    if (dragStep >= 0) proc.setPattern (proc.getPattern(), true);
+    dragStep = -1;
+}
+
+// ============================================================================
+//  MIDI-Drag-Feld
+// ============================================================================
+void MidiDragBox::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    const bool over = isMouseOver();
+    g.setColour (over ? cyan.withAlpha (0.18f) : panelHi);
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (cyan);
+    const float dash[] = { 5.0f, 4.0f };
+    juce::Path border;
+    border.addRoundedRectangle (r, 6.0f);
+    juce::Path dashed;
+    juce::PathStrokeType (1.5f).createDashedStroke (dashed, border, dash, 2);
+    g.fillPath (dashed);
+    g.setFont (13.0f);
+    g.drawFittedText (U ("MIDI-Clip\nhierher ziehen  →  Cubase"), getLocalBounds().reduced (6), juce::Justification::centred, 2);
+}
+
+void MidiDragBox::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6) return;
+    dragging = true;
+    const auto file = proc.writeMidiFile();
+    if (file.existsAsFile())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+}
+
+// ============================================================================
+//  Editor
+// ============================================================================
+PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
+    : AudioProcessorEditor (&p), proc (p), stepView (p), dragBox (p)
+{
+    setLookAndFeel (&look);
+
+    // Allgemein
+    addCombo ("root", "Grundton");
+    addCombo ("scale", "Skala");
+    addCombo ("keymap", "Tasten");
+    addKnob ("channel", "Kanal");
+    addToggle ("preview", U ("Vorhören"));
+    addKnob ("previewVol", "Lautst.");
+
+    const char* modeNames[] = { "NOTEN", "AKKORDE", "ARP", "PATTERN" };
+    for (int i = 0; i < 4; ++i)
+    {
+        modeButtons[i].setButtonText (modeNames[i]);
+        modeButtons[i].setClickingTogglesState (false);
+        modeButtons[i].onClick = [this, i] { setMode (i); };
+        addAndMakeVisible (modeButtons[i]);
+    }
+
+    // Akkorde
+    addCombo ("chordType", "Akkord");
+    addKnob ("chordInv", "Umkehrung");
+    addToggle ("chordSpread", "Offene Lage");
+    addToggle ("chordBass", "Bass dazu");
+
+    // Arp
+    addCombo ("arpRate", "Tempo");
+    addCombo ("arpMode", "Richtung");
+    addKnob ("arpOct", "Oktaven");
+    addKnob ("arpGate", U ("Länge"));
+    addToggle ("arpChords", "Akkorde arpeggieren");
+    addToggle ("latch", "Halten (Latch)");
+
+    // Pattern live
+    addCombo ("patRate", "Tempo");
+    addKnob ("patOct", "Oktave");
+    addToggle ("patAuto", "Auto-Play mit Song");
+    addToggle ("patRetrig", "Neustart bei Taste");
+
+    // Generator
+    addCombo ("genRhythm", "Rhythmus");
+    addCombo ("genComplex", U ("Komplexität"));
+    addCombo ("genPhrase", "Phrase");
+    addCombo ("genLength", U ("Länge"));
+    addCombo ("genStructure", "Struktur");
+    addCombo ("genTone", U ("Töne"));
+    addToggle ("genEnding", "Abschluss");
+    addKnob ("genStaccato", "Staccato");
+    addKnob ("genDensity", "Dichte");
+    addKnob ("genRange", "Umfang Okt.");
+    addKnob ("genLowOct", "Tiefste Okt.");
+    addKnob ("genJump", "Flach / Wild");
+    addKnob ("genAnchor", "Anker Kick");
+    addKnob ("genVelRand", "Vel.-Zufall");
+    addKnob ("genAccent", "Akzente");
+    addKnob ("genGateRand", U ("Längen-Zuf."));
+    addKnob ("genLegato", "Legato");
+    addKnob ("expOct", "Export-Okt.");
+    addCombo ("expLoops", "Wiederh.");
+
+    // Generator-Buttons
+    diceButton.setColour (juce::TextButton::buttonColourId, magenta);
+    diceButton.onClick = [this] { proc.dice(); };
+    rhythmButton.onClick = [this] { proc.diceRhythm(); };
+    notesButton.onClick = [this] { proc.diceNotes(); };
+    backButton.onClick = [this] { proc.historyBack(); };
+    fwdButton.onClick = [this] { proc.historyForward(); };
+    unlockButton.onClick = [this]
+    {
+        auto pat = proc.getPattern();
+        for (auto& s : pat.steps) s.locked = false;
+        proc.setPattern (pat, true);
+    };
+    clearButton.onClick = [this]
+    {
+        auto pat = proc.getPattern();
+        for (auto& s : pat.steps) if (! s.locked) s.on = false;
+        proc.setPattern (pat, true);
+    };
+    saveButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("MIDI speichern",
+            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("PsyKeys Lead.mid"), "*.mid");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  auto target = fc.getResult();
+                                  if (target == juce::File()) return;
+                                  proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
+                              });
+    };
+    for (auto* b : { &diceButton, &rhythmButton, &notesButton, &backButton, &fwdButton, &unlockButton, &clearButton, &saveButton })
+        addAndMakeVisible (b);
+
+    historyLabel.setJustificationType (juce::Justification::centred);
+    historyLabel.setColour (juce::Label::textColourId, dim);
+    addAndMakeVisible (historyLabel);
+
+    statusLabel.setJustificationType (juce::Justification::centredRight);
+    statusLabel.setColour (juce::Label::textColourId, dim);
+    addAndMakeVisible (statusLabel);
+
+    addAndMakeVisible (stepView);
+    addAndMakeVisible (dragBox);
+
+    setSize (1120, 760);
+    startTimerHz (30);
+}
+
+PsyKeysEditor::~PsyKeysEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void PsyKeysEditor::addCombo (const juce::String& id, const juce::String& textLabel)
+{
+    Ctrl c;
+    auto box = std::make_unique<juce::ComboBox>();
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id)))
+        box->addItemList (choice->choices, 1);
+    c.ca = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, id, *box);
+    c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
+    c.label->setFont (juce::FontOptions (12.0f));
+    c.label->setColour (juce::Label::textColourId, dim);
+    addAndMakeVisible (*box);
+    addAndMakeVisible (*c.label);
+    c.comp = std::move (box);
+    ctrls[id] = std::move (c);
+}
+
+void PsyKeysEditor::addKnob (const juce::String& id, const juce::String& textLabel)
+{
+    Ctrl c;
+    auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow);
+    s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
+    s->setColour (juce::Slider::rotarySliderFillColourId, id.startsWith ("gen") ? magenta : green);
+    c.sa = std::make_unique<APVTS::SliderAttachment> (proc.apvts, id, *s);
+    c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
+    c.label->setFont (juce::FontOptions (12.0f));
+    c.label->setJustificationType (juce::Justification::centred);
+    c.label->setColour (juce::Label::textColourId, dim);
+    addAndMakeVisible (*s);
+    addAndMakeVisible (*c.label);
+    c.comp = std::move (s);
+    ctrls[id] = std::move (c);
+}
+
+void PsyKeysEditor::addToggle (const juce::String& id, const juce::String& textLabel)
+{
+    Ctrl c;
+    auto b = std::make_unique<juce::ToggleButton> (textLabel);
+    c.ba = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, id, *b);
+    addAndMakeVisible (*b);
+    c.comp = std::move (b);
+    ctrls[id] = std::move (c);
+}
+
+// Platziert ein Control; Label kommt über Combos bzw. unter Knobs
+void PsyKeysEditor::place (const juce::String& id, juce::Rectangle<int> r)
+{
+    auto it = ctrls.find (id);
+    if (it == ctrls.end()) return;
+    auto& c = it->second;
+    if (c.ca != nullptr)
+    {
+        c.label->setBounds (r.removeFromTop (16));
+        c.comp->setBounds (r.removeFromTop (26));
+    }
+    else if (c.sa != nullptr)
+    {
+        c.label->setBounds (r.removeFromTop (16));
+        c.comp->setBounds (r);
+    }
+    else
+        c.comp->setBounds (r.removeFromTop (24));
+}
+
+void PsyKeysEditor::setMode (int m)
+{
+    if (auto* prm = proc.apvts.getParameter ("mode"))
+    {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) m));
+        prm->endChangeGesture();
+    }
+}
+
+void PsyKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
+{
+    g.setColour (panel);
+    g.fillRoundedRectangle (r.toFloat(), 8.0f);
+    g.setColour (line);
+    g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    g.setColour (accent);
+    g.fillRect (r.getX() + 12, r.getY() + 10, 3, 14);
+    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    g.drawText (title, r.getX() + 20, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
+}
+
+void PsyKeysEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (bg);
+
+    // Kopfzeile
+    g.setColour (panel);
+    g.fillRect (header);
+    g.setColour (green);
+    g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
+    g.drawText ("PSYKEYS", header.getX() + 16, header.getY() + 8, 160, 30, juce::Justification::centredLeft);
+    g.setColour (dim);
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText (U ("Hitech / Psy Lead-Werkzeug"), header.getX() + 18, header.getY() + 38, 170, 16, juce::Justification::centredLeft);
+
+    drawPanel (g, panelChords, "AKKORDE", green);
+    drawPanel (g, panelArp, "ARP", cyan);
+    drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
+    drawPanel (g, panelGen, "GENERATOR  -  erst Rhythmus, dann Töne", magenta);
+
+    g.setColour (dim);
+    g.setFont (juce::FontOptions (11.5f));
+    g.drawText (U ("Klick: Note setzen/löschen · Ziehen: Ton ändern · Rechtsklick: Step sperren · Shift+Klick: Slide"),
+                stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
+}
+
+void PsyKeysEditor::resized()
+{
+    auto area = getLocalBounds();
+    header = area.removeFromTop (62);
+
+    // ---- Kopfzeile ----
+    {
+        auto h = header.reduced (10, 6);
+        h.removeFromLeft (190);
+        place ("root", h.removeFromLeft (90).withTrimmedRight (8));
+        place ("scale", h.removeFromLeft (170).withTrimmedRight (8));
+        place ("keymap", h.removeFromLeft (140).withTrimmedRight (14));
+
+        auto modes = h.removeFromLeft (300).withTrimmedTop (14).withHeight (32);
+        const int mw = modes.getWidth() / 4;
+        for (int i = 0; i < 4; ++i) modeButtons[i].setBounds (modes.removeFromLeft (mw).reduced (2, 0));
+
+        place ("previewVol", h.removeFromRight (56));
+        auto pv = h.removeFromRight (90);
+        place ("preview", pv.withTrimmedTop (18));
+        place ("channel", h.removeFromRight (56));
+    }
+
+    area.reduce (10, 8);
+
+    // ---- Live-Panels ----
+    auto live = area.removeFromTop (150);
+    panelChords = live.removeFromLeft (280);
+    live.removeFromLeft (8);
+    panelArp = live.removeFromLeft (440);
+    live.removeFromLeft (8);
+    panelPattern = live;
+
+    {
+        auto r = panelChords.reduced (12).withTrimmedTop (22);
+        auto left = r.removeFromLeft (150);
+        place ("chordType", left.removeFromTop (46));
+        place ("chordSpread", left.removeFromTop (26));
+        place ("chordBass", left.removeFromTop (26));
+        place ("chordInv", r.withTrimmedLeft (20).withHeight (80));
+    }
+    {
+        auto r = panelArp.reduced (12).withTrimmedTop (22);
+        auto col1 = r.removeFromLeft (130);
+        place ("arpRate", col1.removeFromTop (46));
+        place ("arpChords", col1.removeFromTop (26).withWidth (180));
+        place ("latch", col1.removeFromTop (26).withWidth (180));
+        r.removeFromLeft (10);
+        auto col2 = r.removeFromLeft (134);
+        place ("arpMode", col2.removeFromTop (46));
+        r.removeFromLeft (10);
+        place ("arpOct", r.removeFromLeft (64).withHeight (80));
+        place ("arpGate", r.removeFromLeft (64).withHeight (80));
+    }
+    {
+        auto r = panelPattern.reduced (12).withTrimmedTop (22);
+        auto col1 = r.removeFromLeft (120);
+        place ("patRate", col1.removeFromTop (46));
+        place ("patAuto", col1.removeFromTop (26).withWidth (170));
+        place ("patRetrig", col1.removeFromTop (26).withWidth (170));
+        r.removeFromLeft (60);
+        place ("patOct", r.removeFromLeft (64).withHeight (80));
+    }
+
+    area.removeFromTop (8);
+
+    // ---- Generator ----
+    panelGen = area;
+    auto g = panelGen.reduced (12).withTrimmedTop (24);
+
+    auto buttons = g.removeFromTop (34);
+    diceButton.setBounds (buttons.removeFromLeft (130).reduced (0, 2));
+    buttons.removeFromLeft (8);
+    rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
+    buttons.removeFromLeft (12);
+    backButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
+    historyLabel.setBounds (buttons.removeFromLeft (56));
+    fwdButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
+    buttons.removeFromLeft (12);
+    unlockButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
+    statusLabel.setBounds (buttons);
+
+    g.removeFromTop (6);
+    auto rollRow = g.removeFromTop (250);
+    auto side = rollRow.removeFromRight (150);
+    rollRow.removeFromRight (10);
+    stepView.setBounds (rollRow);
+    dragBox.setBounds (side.removeFromTop (90));
+    side.removeFromTop (6);
+    saveButton.setBounds (side.removeFromTop (28));
+    side.removeFromTop (4);
+    auto exp = side;
+    place ("expOct", exp.removeFromLeft (75).withHeight (72));
+    place ("expLoops", exp.withTrimmedLeft (4));
+
+    g.removeFromTop (20);
+    auto combos = g.removeFromTop (46);
+    const int cw = combos.getWidth() / 7;
+    for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone" })
+        place (id, combos.removeFromLeft (cw).withTrimmedRight (8));
+    place ("genEnding", combos.withTrimmedTop (18));
+
+    g.removeFromTop (6);
+    auto knobs = g.removeFromTop (82);
+    const char* knobIds[] = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
+                              "genVelRand", "genAccent", "genGateRand", "genLegato" };
+    const int kw = knobs.getWidth() / 10;
+    for (auto* id : knobIds) place (id, knobs.removeFromLeft (kw));
+}
+
+void PsyKeysEditor::timerCallback()
+{
+    const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
+    for (int i = 0; i < 4; ++i)
+        if (modeButtons[i].getToggleState() != (i == mode))
+            modeButtons[i].setToggleState (i == mode, juce::dontSendNotification);
+
+    const int v = proc.patternVersion.load();
+    const int st = proc.playingStep.load();
+    if (v != lastVersion || st != lastStep)
+    {
+        lastVersion = v; lastStep = st;
+        stepView.repaint();
+        historyLabel.setText (proc.historyLabel(), juce::dontSendNotification);
+        backButton.setEnabled (proc.canHistoryBack());
+        fwdButton.setEnabled (proc.canHistoryForward());
+    }
+
+    const int in = proc.lastInputNote.load(), out = proc.lastOutputNote.load();
+    if (in != lastIn || out != lastOut)
+    {
+        lastIn = in; lastOut = out;
+        statusLabel.setText (in < 0 ? U ("Spiel eine Taste…")
+                                    : U ("Taste ") + juce::String (midiNoteName (in)) + U ("  →  ") + juce::String (midiNoteName (out)),
+                             juce::dontSendNotification);
+    }
+
+    // Generator-Regler sofort sichtbar machen (Raster passt sich an)
+    static int lastGenHash = 0;
+    const auto gs = proc.currentGeneratorSettings();
+    const int hash = gs.rangeOctaves * 31 + gs.lowestOctave * 7 + (int) gs.tone + juce::roundToInt (proc.apvts.getRawParameterValue ("expOct")->load()) * 131 + proc.currentKey().scale * 17;
+    if (hash != lastGenHash) { lastGenHash = hash; stepView.repaint(); }
+}

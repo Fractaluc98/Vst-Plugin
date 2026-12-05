@@ -1,0 +1,128 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_basics/juce_audio_basics.h>
+#include "core/Pattern.h"
+#include "PreviewSynth.h"
+#include <array>
+#include <atomic>
+
+class PsyKeysProcessor : public juce::AudioProcessor
+{
+public:
+    PsyKeysProcessor();
+    ~PsyKeysProcessor() override = default;
+
+    // --- AudioProcessor ---
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using juce::AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return true; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "Default"; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // --- Parameter ---
+    juce::AudioProcessorValueTreeState apvts;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // --- Pattern / Generator (nur vom GUI-Thread aufrufen) ---
+    psy::Pattern getPattern() const;
+    void setPattern (const psy::Pattern& p, bool addToHistory);
+    void dice();
+    void diceRhythm();
+    void diceNotes();
+    void historyBack();
+    void historyForward();
+    bool canHistoryBack() const    { return history.canBack(); }
+    bool canHistoryForward() const { return history.canForward(); }
+    juce::String historyLabel() const { return juce::String (history.position()) + "/" + juce::String (history.count()); }
+
+    psy::Key currentKey() const;
+    psy::GeneratorSettings currentGeneratorSettings() const;
+    double stepLengthBeats (const juce::String& rateParamId) const;
+    int exportBaseDegree() const;
+    juce::File writeMidiFile() const;
+
+    // Anzeige
+    std::atomic<int> playingStep { -1 };
+    std::atomic<int> lastInputNote { -1 };
+    std::atomic<int> lastOutputNote { -1 };
+    std::atomic<int> patternVersion { 0 };
+
+    static juce::StringArray rateNames();
+    static double rateToBeats (int index);
+
+private:
+    // ---- Pattern-Daten (GUI <-> Audio) ----
+    mutable juce::SpinLock patternLock;
+    psy::Pattern pattern;
+    psy::Pattern audioPattern;
+    int audioPatternVersion = -1;
+    psy::Generator generator { (uint32_t) juce::Time::currentTimeMillis() };
+    psy::PatternHistory history;
+
+    // ---- Live-Zustand (nur Audio-Thread) ----
+    struct HeldKey { int inNote; int degree; float velocity; bool mapped; };
+    std::vector<HeldKey> held;                     // in Anschlag-Reihenfolge
+    std::vector<HeldKey> latched;                  // für "Halten"
+    std::array<std::vector<int>, 128> directOut;   // Noten-/Akkord-Modus: Eingang -> Ausgangsnoten
+    std::array<int, 128> refCount {};              // Ausgangsnoten (direkt)
+    struct PendingOff { int note; int64_t time; };
+    std::vector<PendingOff> pendingOffs;           // Sequenzer-Noten
+    std::array<bool, 128> seqSounding {};
+
+    std::vector<int> arpSeq;
+    bool arpSeqDirty = true;
+    int arpIndex = 0;
+    int patIndex = 0;
+    bool restartSeq = false;
+
+    double sr = 44100.0;
+    int64_t sampleClock = 0;
+    double freeBeatAtBlockStart = 0.0;
+    bool wasHostPlaying = false;
+    int lastMode = -1;
+    int lastChannel = 1;
+    juce::Random random;
+
+    PreviewSynth preview;
+
+    // Hilfsfunktionen Audio
+    struct OutEvent { int sample; int order; juce::MidiMessage msg; };
+    std::vector<OutEvent> outEvents;
+
+    int  param (const char* id) const;
+    bool flag (const char* id) const;
+    float value (const char* id) const;
+
+    void handleNoteOn  (int note, float vel, int sample, int mode, int channel);
+    void handleNoteOff (int note, int sample, int mode, int channel);
+    void directNoteOn  (int note, float vel, int sample, int channel);
+    void directNoteOff (int note, int sample, int channel);
+    void seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel);
+    void emitPendingOffs (int fromSample, int toSample, int channel);
+    void allNotesOff (int sample, int channel);
+    void runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
+                       bool hostPlaying, int mode, int channel);
+    std::vector<int> notesForArp() const;
+    const std::vector<HeldKey>& activeKeys() const;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsyKeysProcessor)
+};

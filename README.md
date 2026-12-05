@@ -10,10 +10,10 @@ Die Bedienung steht in [ANLEITUNG.md](ANLEITUNG.md).
 Automatisch: Jeder Push baut über GitHub Actions die Windows- und Mac-Version
 (Reiter **Actions** → letzter Lauf → unten bei **Artifacts** herunterladen).
 
-Lokal (Windows, Visual Studio 2022 mit „Desktopentwicklung mit C++“):
+Lokal (Windows, Visual Studio 2022 oder neuer mit „Desktopentwicklung mit C++“):
 
 ```
-cmake -B build -G "Visual Studio 17 2022" -A x64
+cmake -B build -A x64
 cmake --build build --config Release --target PsyKeys_VST3
 ```
 

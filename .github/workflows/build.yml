@@ -10,8 +10,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git JUCE
       - name: Konfigurieren
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+        run: cmake -B build -A x64 -DJUCE_DIR="${{ github.workspace }}/JUCE"
       - name: Bauen
         run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_Standalone --parallel
       - name: Paket schnüren
@@ -31,8 +35,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git JUCE
       - name: Konfigurieren
-        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DJUCE_DIR="${{ github.workspace }}/JUCE"
       - name: Bauen
         run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_AU PsyKeys_Standalone -- -quiet
       - name: Signieren (ad-hoc) und packen

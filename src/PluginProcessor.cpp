@@ -6,12 +6,12 @@ using namespace psy;
 // ============================================================================
 //  Parameter
 // ============================================================================
-juce::StringArray PsyKeysProcessor::rateNames()
+juce::StringArray FractalKeysProcessor::rateNames()
 {
     return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/32 T" };
 }
 
-double PsyKeysProcessor::rateToBeats (int index)
+double FractalKeysProcessor::rateToBeats (int index)
 {
     static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0 };
     return beats[juce::jlimit (0, 6, index)];
@@ -24,7 +24,7 @@ static juce::StringArray toSA (const std::vector<const char*>& v)
     return a;
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::createLayout()
 {
     using namespace juce;
     AudioProcessorValueTreeState::ParameterLayout l;
@@ -93,7 +93,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayo
     choice ("genRoll", "Bass-Rhythmus", toSA (rollStyleNames()), 0);
     real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
     boolean ("genEvolve", "Entwicklung", true);
-    boolean ("genFill", "Bass-Fill", true);
+    choice ("genFill", "Bass-Fill", toSA (fillTypeNames()), 1);
+    integer ("genFillLen", "Fill-Länge (Beats)", 1, 3, 3);
+    choice ("genFillWhere", "Fill wo", toSA (fillWhereNames()), 0);
 
     // Export
     integer ("expOct", "Export-Oktave", -1, 6, 2);
@@ -103,32 +105,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayo
 }
 
 // ============================================================================
-PsyKeysProcessor::PsyKeysProcessor()
+FractalKeysProcessor::FractalKeysProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PsyKeys", createLayout())
+      apvts (*this, nullptr, "FractalKeys", createLayout())
 {
     pattern = generator.generate (currentGeneratorSettings(), currentKey().size());
     history.push (pattern);
     patternVersion++;
 }
 
-bool PsyKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool FractalKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void PsyKeysProcessor::prepareToPlay (double sampleRate, int)
+void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
 {
     sr = sampleRate;
     preview.prepare (sampleRate);
 }
 
-int   PsyKeysProcessor::param (const char* id) const { return (int) std::lround (apvts.getRawParameterValue (id)->load()); }
-bool  PsyKeysProcessor::flag (const char* id) const  { return apvts.getRawParameterValue (id)->load() > 0.5f; }
-float PsyKeysProcessor::value (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
+int   FractalKeysProcessor::param (const char* id) const { return (int) std::lround (apvts.getRawParameterValue (id)->load()); }
+bool  FractalKeysProcessor::flag (const char* id) const  { return apvts.getRawParameterValue (id)->load() > 0.5f; }
+float FractalKeysProcessor::value (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
 
-Key PsyKeysProcessor::currentKey() const
+Key FractalKeysProcessor::currentKey() const
 {
     Key k;
     k.root = param ("root");
@@ -136,7 +138,7 @@ Key PsyKeysProcessor::currentKey() const
     return k;
 }
 
-GeneratorSettings PsyKeysProcessor::currentGeneratorSettings() const
+GeneratorSettings FractalKeysProcessor::currentGeneratorSettings() const
 {
     GeneratorSettings g;
     static const int lengths[] = { 8, 16, 32, 64 };
@@ -161,16 +163,18 @@ GeneratorSettings PsyKeysProcessor::currentGeneratorSettings() const
     g.rollStyle    = param ("genRoll");
     g.tension      = value ("genTension");
     g.evolve       = flag ("genEvolve");
-    g.bassFill     = flag ("genFill");
+    g.fillType     = param ("genFill");
+    g.fillBeats    = param ("genFillLen");
+    g.fillWhere    = param ("genFillWhere");
     return g;
 }
 
-double PsyKeysProcessor::stepLengthBeats (const juce::String& rateParamId) const
+double FractalKeysProcessor::stepLengthBeats (const juce::String& rateParamId) const
 {
     return rateToBeats (param (rateParamId.toRawUTF8()));
 }
 
-int PsyKeysProcessor::exportBaseDegree() const
+int FractalKeysProcessor::exportBaseDegree() const
 {
     // Cubase: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
     return (param ("expOct") + 2) * currentKey().size();
@@ -179,13 +183,13 @@ int PsyKeysProcessor::exportBaseDegree() const
 // ============================================================================
 //  Pattern-Verwaltung (GUI-Thread)
 // ============================================================================
-Pattern PsyKeysProcessor::getPattern() const
+Pattern FractalKeysProcessor::getPattern() const
 {
     const juce::SpinLock::ScopedLockType sl (patternLock);
     return pattern;
 }
 
-void PsyKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
+void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
 {
     {
         const juce::SpinLock::ScopedLockType sl (patternLock);
@@ -195,26 +199,26 @@ void PsyKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     patternVersion++;
 }
 
-void PsyKeysProcessor::dice()
+void FractalKeysProcessor::dice()
 {
     const auto old = getPattern();
     setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), true);
 }
 
-void PsyKeysProcessor::diceRhythm()
+void FractalKeysProcessor::diceRhythm()
 {
     setPattern (generator.rerollRhythm (currentGeneratorSettings(), getPattern()), true);
 }
 
-void PsyKeysProcessor::diceNotes()
+void FractalKeysProcessor::diceNotes()
 {
     setPattern (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern()), true);
 }
 
-void PsyKeysProcessor::historyBack()    { if (auto* p = history.back())    setPattern (*p, false); }
-void PsyKeysProcessor::historyForward() { if (auto* p = history.forward()) setPattern (*p, false); }
+void FractalKeysProcessor::historyBack()    { if (auto* p = history.back())    setPattern (*p, false); }
+void FractalKeysProcessor::historyForward() { if (auto* p = history.forward()) setPattern (*p, false); }
 
-juce::File PsyKeysProcessor::writeMidiFile() const
+juce::File FractalKeysProcessor::writeMidiFile() const
 {
     const auto key = currentKey();
     const auto p = getPattern();
@@ -244,10 +248,10 @@ juce::File PsyKeysProcessor::writeMidiFile() const
     file.addTrack (seq);
 
     static const char* rootNames[] = { "C", "Cis", "D", "Dis", "E", "F", "Fis", "G", "Gis", "A", "Ais", "H" };
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("PsyKeys");
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
     dir.createDirectory();
     const juce::String name = juce::File::createLegalFileName (
-        "PsyKeys Lead " + juce::String (rootNames[key.root]) + " "
+        "FractalKeys Lead " + juce::String (rootNames[key.root]) + " "
         + juce::String::fromUTF8 (allScales()[(size_t) key.scale].name) + " "
         + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
     auto f = dir.getChildFile (name);
@@ -260,13 +264,13 @@ juce::File PsyKeysProcessor::writeMidiFile() const
 // ============================================================================
 //  Audio-Thread: MIDI-Verarbeitung
 // ============================================================================
-const std::vector<PsyKeysProcessor::HeldKey>& PsyKeysProcessor::activeKeys() const
+const std::vector<FractalKeysProcessor::HeldKey>& FractalKeysProcessor::activeKeys() const
 {
     if (! held.empty()) return held;
     return latched; // leer, wenn Halten aus ist
 }
 
-void PsyKeysProcessor::directNoteOn (int note, float vel, int sample, int channel)
+void FractalKeysProcessor::directNoteOn (int note, float vel, int sample, int channel)
 {
     if (note < 0 || note > 127) return;
     if (refCount[(size_t) note]++ == 0)
@@ -274,14 +278,14 @@ void PsyKeysProcessor::directNoteOn (int note, float vel, int sample, int channe
     lastOutputNote = note;
 }
 
-void PsyKeysProcessor::directNoteOff (int note, int sample, int channel)
+void FractalKeysProcessor::directNoteOff (int note, int sample, int channel)
 {
     if (note < 0 || note > 127) return;
     if (refCount[(size_t) note] > 0 && --refCount[(size_t) note] == 0)
         outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, note) });
 }
 
-void PsyKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel)
+void FractalKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel)
 {
     if (note < 0 || note > 127) return;
     if (seqSounding[(size_t) note])
@@ -297,7 +301,7 @@ void PsyKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples, int
     lastOutputNote = note;
 }
 
-void PsyKeysProcessor::emitPendingOffs (int fromSample, int toSample, int channel)
+void FractalKeysProcessor::emitPendingOffs (int fromSample, int toSample, int channel)
 {
     for (auto it = pendingOffs.begin(); it != pendingOffs.end();)
     {
@@ -313,7 +317,7 @@ void PsyKeysProcessor::emitPendingOffs (int fromSample, int toSample, int channe
     }
 }
 
-void PsyKeysProcessor::allNotesOff (int sample, int channel)
+void FractalKeysProcessor::allNotesOff (int sample, int channel)
 {
     for (int n = 0; n < 128; ++n)
     {
@@ -326,7 +330,7 @@ void PsyKeysProcessor::allNotesOff (int sample, int channel)
     pendingOffs.clear();
 }
 
-std::vector<int> PsyKeysProcessor::notesForArp() const
+std::vector<int> FractalKeysProcessor::notesForArp() const
 {
     const auto key = currentKey();
     const auto km = (KeyMapMode) param ("keymap");
@@ -352,7 +356,7 @@ std::vector<int> PsyKeysProcessor::notesForArp() const
     return unique;
 }
 
-void PsyKeysProcessor::handleNoteOn (int note, float vel, int sample, int mode, int channel)
+void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mode, int channel)
 {
     lastInputNote = note;
 
@@ -402,7 +406,7 @@ void PsyKeysProcessor::handleNoteOn (int note, float vel, int sample, int mode, 
     }
 }
 
-void PsyKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
+void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
 {
     held.erase (std::remove_if (held.begin(), held.end(), [note] (const HeldKey& h) { return h.inNote == note; }),
                 held.end());
@@ -411,7 +415,7 @@ void PsyKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
     arpSeqDirty = true;
 }
 
-void PsyKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
+void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
                                      bool hostPlaying, int mode, int channel)
 {
     if (mode < 2 || beatTo <= beatFrom) return;
@@ -479,7 +483,7 @@ void PsyKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleF
     }
 }
 
-void PsyKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
@@ -610,7 +614,7 @@ void PsyKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 // ============================================================================
 //  Zustand
 // ============================================================================
-void PsyKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
+void FractalKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("pattern", juce::String (getPattern().serialise()), nullptr);
@@ -618,7 +622,7 @@ void PsyKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
-void PsyKeysProcessor::setStateInformation (const void* data, int sizeInBytes)
+void FractalKeysProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
@@ -633,6 +637,6 @@ void PsyKeysProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 }
 
-juce::AudioProcessorEditor* PsyKeysProcessor::createEditor() { return new PsyKeysEditor (*this); }
+juce::AudioProcessorEditor* FractalKeysProcessor::createEditor() { return new FractalKeysEditor (*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PsyKeysProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new FractalKeysProcessor(); }

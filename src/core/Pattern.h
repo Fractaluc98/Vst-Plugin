@@ -106,6 +106,19 @@ inline const std::vector<const char*>& rollStyleNames()
     return n;
 }
 
+inline const std::vector<const char*>& fillTypeNames()
+{
+    static const std::vector<const char*> n = { "Aus", "Zufall (jedes Würfeln anders)", "Absteigend (5-4-3)", "Aufsteigend (3-4-5)",
+                                                "Oktav-Wechsel", "Pendel (Spannung)", "Leitton (7 → 1)", "Quint-Fall",
+                                                "Dreiklang abwärts" };
+    return n;
+}
+inline const std::vector<const char*>& fillWhereNames()
+{
+    static const std::vector<const char*> n = { "Am Ende", "Alle 2 Takte", "Jeder Takt" };
+    return n;
+}
+
 inline const std::vector<const char*>& complexityNames()
 {
     static const std::vector<const char*> n = { "1 - Jeder Kick", "2 - Groß + Mittel", "3 - Aufgeteilt",
@@ -136,7 +149,9 @@ struct GeneratorSettings
     int rollStyle = 0;        // 0 = K-B-B-B, 1 = K-.-B-B, 2 = Offbeat
     float tension = 0.5f;     // 0..1 Anteil Spannungstöne (z. B. kleine Sekunde) vor der Rückkehr zum Grundton
     bool evolve = true;       // erst statisch, dann mehr Bewegung über die Takte
-    bool bassFill = true;     // Bass-Fill: letzte 3 Beats steigen ab (z. B. D-C-A#), dann zurück zum Grundton
+    int fillType = 1;         // 0 = aus, 1 = Zufall, 2.. = feste Variante (siehe fillTypeNames)
+    int fillBeats = 3;        // 1..3 Beats lang
+    int fillWhere = 0;        // 0 = am Ende, 1 = alle 2 Takte, 2 = jeder Takt
 };
 
 class Generator
@@ -462,17 +477,53 @@ private:
         if (lastUpperIdx >= 0 && ! p.steps[(size_t) lastUpperIdx].locked)
             p.steps[(size_t) lastUpperIdx].degree = lo + n;
 
-        // Bass-Fill: in den letzten 3 Beats steigt der ganze Bass stufenweise ab, danach wieder Grundton
-        if (g.bassFill && p.length() >= 16)
+        applyBassFills (g, n, lo, p);
+    }
+
+    // Stufe für eine Note im Fill (relativ zu lo). b = Beat im Fill, k = Note im Beat
+    static int fillDegree (int type, int b, int k, int beats, int n)
+    {
+        const int top = std::min (4, n - 1);
+        switch (type)
         {
-            const int lastBeat = p.length() / 4 - 1;
-            const int fillDegrees[3] = { lo + std::min (4, n - 1), lo + std::min (3, n - 1), lo + std::min (2, n - 1) };
-            for (int b = 0; b < 3; ++b)
-                for (int i = (lastBeat - 2 + b) * 4; i < (lastBeat - 1 + b) * 4 && i < p.length(); ++i)
+            case 2: return std::max (0, std::min (top, beats + 1) - b);             // absteigend, z. B. 4-3-2
+            case 3: return std::min (top, top - beats + 1 + b);                      // aufsteigend, endet auf der Quinte
+            case 4: return (k % 2 == 0) ? 0 : n;                                     // Grundton / Oktave im Wechsel
+            case 5: return (k % 2 == 0) ? 1 : 0;                                     // Pendel: Sekunde – Grundton
+            case 6: return (b == beats - 1) ? -1 : (k % 2 == 0 ? 0 : -1);           // Leitton unter dem Grundton
+            case 7: return (b % 2 == 0) ? top : top - n;                             // Quinte oben / Quinte unten
+            case 8: { const int arp[3] = { top, std::min (2, top), 0 }; return arp[k % 3]; } // Dreiklang abwärts
+            default: return 0;
+        }
+    }
+
+    void applyBassFills (const GeneratorSettings& g, int n, int lo, Pattern& p)
+    {
+        if (g.fillType <= 0 || p.length() < 8) return;
+        const int bars = std::max (1, p.length() / 16);
+        const int every = g.fillWhere == 2 ? 1 : g.fillWhere == 1 ? 2 : bars;
+
+        for (int bar = every - 1; bar < bars; bar += every)
+        {
+            int type = g.fillType;
+            int beats = std::clamp (g.fillBeats, 1, 3);
+            if (type == 1) { type = randInt (2, 8); beats = randInt (1, 3); }   // Zufall: Variante und Länge würfeln
+            const bool isLastBar = (bar == bars - 1);
+            if (! isLastBar && beats > 2) beats = 2;                             // Zwischen-Fills kürzer halten
+
+            const int barEndBeat = std::min ((bar + 1) * 4, p.length() / 4);   // erster Beat nach dem Takt
+            for (int b = 0; b < beats; ++b)
+            {
+                const int beat = barEndBeat - beats + b;
+                if (beat < 1) continue;
+                int k = 0;
+                for (int i = beat * 4; i < beat * 4 + 4 && i < p.length(); ++i)
                 {
                     auto& s = p.steps[(size_t) i];
-                    if (s.on && ! s.locked) s.degree = fillDegrees[b];
+                    if (! s.on || s.locked) continue;
+                    s.degree = lo + fillDegree (type, b, k++, beats, n);
                 }
+            }
         }
     }
 

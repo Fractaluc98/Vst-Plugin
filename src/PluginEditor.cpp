@@ -284,7 +284,7 @@ void MidiDragBox::mouseDrag (const juce::MouseEvent& e)
 // ============================================================================
 //  Editor
 // ============================================================================
-PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
+FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     : AudioProcessorEditor (&p), proc (p), stepView (p), dragBox (p)
 {
     setLookAndFeel (&look);
@@ -337,7 +337,9 @@ PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
     addCombo ("genRoll", "Bass-Rhythmus");
     addKnob ("genTension", "Spannung");
     addToggle ("genEvolve", "Entwicklung");
-    addToggle ("genFill", "Bass-Fill");
+    addCombo ("genFill", "Bass-Fill");
+    addKnob ("genFillLen", U ("Fill-Länge"));
+    addCombo ("genFillWhere", "Fill wo");
     addKnob ("genStaccato", "Staccato");
     addKnob ("genDensity", "Dichte");
     addKnob ("genRange", "Umfang Okt.");
@@ -373,7 +375,7 @@ PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
     saveButton.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("MIDI speichern",
-            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("PsyKeys Lead.mid"), "*.mid");
+            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys Lead.mid"), "*.mid");
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                                 | juce::FileBrowserComponent::warnAboutOverwriting,
                               [this] (const juce::FileChooser& fc)
@@ -401,13 +403,13 @@ PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
     startTimerHz (30);
 }
 
-PsyKeysEditor::~PsyKeysEditor()
+FractalKeysEditor::~FractalKeysEditor()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-void PsyKeysEditor::addCombo (const juce::String& id, const juce::String& textLabel)
+void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& textLabel)
 {
     Ctrl c;
     auto box = std::make_unique<juce::ComboBox>();
@@ -423,7 +425,7 @@ void PsyKeysEditor::addCombo (const juce::String& id, const juce::String& textLa
     ctrls[id] = std::move (c);
 }
 
-void PsyKeysEditor::addKnob (const juce::String& id, const juce::String& textLabel)
+void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& textLabel)
 {
     Ctrl c;
     auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow);
@@ -440,7 +442,7 @@ void PsyKeysEditor::addKnob (const juce::String& id, const juce::String& textLab
     ctrls[id] = std::move (c);
 }
 
-void PsyKeysEditor::addToggle (const juce::String& id, const juce::String& textLabel)
+void FractalKeysEditor::addToggle (const juce::String& id, const juce::String& textLabel)
 {
     Ctrl c;
     auto b = std::make_unique<juce::ToggleButton> (textLabel);
@@ -451,7 +453,7 @@ void PsyKeysEditor::addToggle (const juce::String& id, const juce::String& textL
 }
 
 // Platziert ein Control; Label kommt über Combos bzw. unter Knobs
-void PsyKeysEditor::place (const juce::String& id, juce::Rectangle<int> r)
+void FractalKeysEditor::place (const juce::String& id, juce::Rectangle<int> r)
 {
     auto it = ctrls.find (id);
     if (it == ctrls.end()) return;
@@ -470,7 +472,7 @@ void PsyKeysEditor::place (const juce::String& id, juce::Rectangle<int> r)
         c.comp->setBounds (r.removeFromTop (24));
 }
 
-void PsyKeysEditor::setMode (int m)
+void FractalKeysEditor::setMode (int m)
 {
     if (auto* prm = proc.apvts.getParameter ("mode"))
     {
@@ -480,7 +482,7 @@ void PsyKeysEditor::setMode (int m)
     }
 }
 
-void PsyKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
+void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
 {
     g.setColour (panel);
     g.fillRoundedRectangle (r.toFloat(), 8.0f);
@@ -492,7 +494,7 @@ void PsyKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const 
     g.drawText (title, r.getX() + 20, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
 }
 
-void PsyKeysEditor::paint (juce::Graphics& g)
+void FractalKeysEditor::paint (juce::Graphics& g)
 {
     g.fillAll (bg);
 
@@ -500,11 +502,11 @@ void PsyKeysEditor::paint (juce::Graphics& g)
     g.setColour (panel);
     g.fillRect (header);
     g.setColour (green);
-    g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
-    g.drawText ("PSYKEYS", header.getX() + 16, header.getY() + 8, 160, 30, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
+    g.drawText ("FRACTALKEYS", header.getX() + 14, header.getY() + 9, 175, 28, juce::Justification::centredLeft);
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText (U ("Hitech / Psy Lead-Werkzeug"), header.getX() + 18, header.getY() + 38, 170, 16, juce::Justification::centredLeft);
+    g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 16, header.getY() + 38, 175, 16, juce::Justification::centredLeft);
 
     drawPanel (g, panelChords, "AKKORDE", green);
     drawPanel (g, panelArp, "ARP", cyan);
@@ -517,7 +519,7 @@ void PsyKeysEditor::paint (juce::Graphics& g)
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
 }
 
-void PsyKeysEditor::resized()
+void FractalKeysEditor::resized()
 {
     auto area = getLocalBounds();
     header = area.removeFromTop (62);
@@ -604,7 +606,7 @@ void PsyKeysEditor::resized()
     statusLabel.setBounds (buttons);
 
     g.removeFromTop (6);
-    auto rollRow = g.removeFromTop (250);
+    auto rollRow = g.removeFromTop (210);
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
@@ -621,19 +623,23 @@ void PsyKeysEditor::resized()
     const int cw = combos.getWidth() / 8;
     for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll" })
         place (id, combos.removeFromLeft (cw).withTrimmedRight (6));
-    place ("genEnding", combos.removeFromTop (15).withHeight (22));
-    place ("genEvolve", combos.removeFromTop (15).withHeight (22));
-    place ("genFill", combos.removeFromTop (16).withHeight (22));
+    place ("genEnding", combos.removeFromTop (23));
+    place ("genEvolve", combos);
+
+    g.removeFromTop (4);
+    auto fills = g.removeFromTop (46);
+    place ("genFill", fills.removeFromLeft (230).withTrimmedRight (8));
+    place ("genFillWhere", fills.removeFromLeft (150).withTrimmedRight (8));
 
     g.removeFromTop (6);
     auto knobs = g.removeFromTop (82);
     const char* knobIds[] = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                              "genTension", "genVelRand", "genAccent", "genGateRand", "genLegato" };
-    const int kw = knobs.getWidth() / 11;
+                              "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato" };
+    const int kw = knobs.getWidth() / 12;
     for (auto* id : knobIds) place (id, knobs.removeFromLeft (kw));
 }
 
-void PsyKeysEditor::timerCallback()
+void FractalKeysEditor::timerCallback()
 {
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
     for (int i = 0; i < 4; ++i)

@@ -1,4 +1,4 @@
-# PsyKeys
+# FractalKeys – by Fractaluc
 
 MIDI-Lead-Werkzeug (VST3 für Windows und Mac, AU für Mac) für Hitech- und Psytrance-Produktion:
 Skalen-Korrektur, Akkorde, Arpeggiator, Pattern-Modus und ein Rhythmus-Generator („erst Rhythmus, dann Töne“).
@@ -14,7 +14,7 @@ Lokal (Windows, Visual Studio 2022 oder neuer mit „Desktopentwicklung mit C++�
 
 ```
 cmake -B build -A x64
-cmake --build build --config Release --target PsyKeys_VST3
+cmake --build build --config Release --target FractalKeys_VST3
 ```
 
 Gebaut mit [JUCE](https://juce.com) 8 (wird beim Konfigurieren automatisch geladen).

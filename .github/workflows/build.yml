@@ -20,19 +20,19 @@ jobs:
       - name: Konfigurieren
         run: cmake -B build -A x64 -DJUCE_DIR="${{ github.workspace }}/JUCE"
       - name: Bauen
-        run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_Standalone --parallel
+        run: cmake --build build --config Release --target FractalKeys_VST3 FractalKeys_Standalone --parallel
       - name: Paket schnüren
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item -Recurse build/PsyKeys_artefacts/Release/VST3/PsyKeys.vst3 out/
-          Copy-Item build/PsyKeys_artefacts/Release/Standalone/PsyKeys.exe out/
+          Copy-Item -Recurse build/FractalKeys_artefacts/Release/VST3/FractalKeys.vst3 out/
+          Copy-Item build/FractalKeys_artefacts/Release/Standalone/FractalKeys.exe out/
           Copy-Item ANLEITUNG.md out/
-          Compress-Archive -Path out/* -DestinationPath PsyKeys-Windows.zip
+          Compress-Archive -Path out/* -DestinationPath FractalKeys-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: PsyKeys-Windows
-          path: PsyKeys-Windows.zip
+          name: FractalKeys-Windows
+          path: FractalKeys-Windows.zip
 
   mac:
     name: Mac (VST3 + AU)
@@ -48,20 +48,20 @@ jobs:
       - name: Konfigurieren
         run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DJUCE_DIR="${{ github.workspace }}/JUCE"
       - name: Bauen
-        run: cmake --build build --config Release --target PsyKeys_VST3 PsyKeys_AU PsyKeys_Standalone -- -quiet
+        run: cmake --build build --config Release --target FractalKeys_VST3 FractalKeys_AU FractalKeys_Standalone -- -quiet
       - name: Signieren (ad-hoc) und packen
         run: |
           mkdir -p out
-          cp -R build/PsyKeys_artefacts/Release/VST3/PsyKeys.vst3 out/
-          cp -R build/PsyKeys_artefacts/Release/AU/PsyKeys.component out/
-          cp -R build/PsyKeys_artefacts/Release/Standalone/PsyKeys.app out/
-          for b in out/PsyKeys.vst3 out/PsyKeys.component out/PsyKeys.app; do codesign --force --deep -s - "$b"; done
+          cp -R build/FractalKeys_artefacts/Release/VST3/FractalKeys.vst3 out/
+          cp -R build/FractalKeys_artefacts/Release/AU/FractalKeys.component out/
+          cp -R build/FractalKeys_artefacts/Release/Standalone/FractalKeys.app out/
+          for b in out/FractalKeys.vst3 out/FractalKeys.component out/FractalKeys.app; do codesign --force --deep -s - "$b"; done
           cp ANLEITUNG.md out/
-          ditto -c -k --keepParent out PsyKeys-Mac.zip
+          ditto -c -k --keepParent out FractalKeys-Mac.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: PsyKeys-Mac
-          path: PsyKeys-Mac.zip
+          name: FractalKeys-Mac
+          path: FractalKeys-Mac.zip
 
   release:
     name: Download-Seite aktualisieren
@@ -81,6 +81,6 @@ jobs:
           ls -la dl
           gh release delete neueste-version --yes --cleanup-tag || true
           gh release create neueste-version dl/*.zip \
-            --title "PsyKeys – neueste Version" \
-            --notes "Automatisch gebaut aus ${GITHUB_SHA::7}. Windows: PsyKeys-Windows.zip entpacken und PsyKeys.vst3 nach C:\\Program Files\\Common Files\\VST3 kopieren. Details in ANLEITUNG.md." \
+            --title "FractalKeys – neueste Version" \
+            --notes "Automatisch gebaut aus ${GITHUB_SHA::7}. Windows: FractalKeys-Windows.zip entpacken und FractalKeys.vst3 nach C:\\Program Files\\Common Files\\VST3 kopieren. Details in ANLEITUNG.md." \
             --target ${GITHUB_SHA}

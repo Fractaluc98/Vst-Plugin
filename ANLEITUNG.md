@@ -1,30 +1,30 @@
-# PsyKeys – Anleitung
+# FractalKeys (by Fractaluc) – Anleitung
 
-PsyKeys ist ein Lead-Werkzeug für Hitech und Psytrance. Es sitzt zwischen deinem Keyboard und deinem Synth (Serum, Vital, …) und sorgt dafür, dass immer die musikalisch richtigen Noten gespielt werden.
+FractalKeys ist ein Lead-Werkzeug für Hitech und Psytrance. Es sitzt zwischen deinem Keyboard und deinem Synth (Serum, Vital, …) und sorgt dafür, dass immer die musikalisch richtigen Noten gespielt werden.
 
 ## Installation
 
-**Windows:** Kopiere den Ordner `PsyKeys.vst3` nach
+**Windows:** Kopiere den Ordner `FractalKeys.vst3` nach
 `C:\Program Files\Common Files\VST3`
 
-**Mac:** Kopiere `PsyKeys.vst3` nach `~/Library/Audio/Plug-Ins/VST3`
-(und `PsyKeys.component` nach `~/Library/Audio/Plug-Ins/Components` für Logic/Ableton).
+**Mac:** Kopiere `FractalKeys.vst3` nach `~/Library/Audio/Plug-Ins/VST3`
+(und `FractalKeys.component` nach `~/Library/Audio/Plug-Ins/Components` für Logic/Ableton).
 Weil das Plugin nicht bei Apple registriert ist, beim ersten Mal ggf. im Terminal:
-`xattr -cr ~/Library/Audio/Plug-Ins/VST3/PsyKeys.vst3`
+`xattr -cr ~/Library/Audio/Plug-Ins/VST3/FractalKeys.vst3`
 
 Danach in Cubase: **Studio → VST-PlugIn-Manager → Neu scannen** (oder Cubase neu starten).
 
 ## Einrichtung in Cubase (einmalig)
 
-1. **Spur 1 – PsyKeys:** Neue Instrumentenspur mit **PsyKeys** anlegen. Dein Keyboard spielt auf diese Spur (Spur auswählen bzw. Monitor an).
+1. **Spur 1 – FractalKeys:** Neue Instrumentenspur mit **FractalKeys** anlegen. Dein Keyboard spielt auf diese Spur (Spur auswählen bzw. Monitor an).
 2. **Spur 2 – dein Synth:** Neue Instrumentenspur mit z. B. **Serum** anlegen.
-3. Bei Spur 2 im Inspector den **MIDI-Eingang** von „All MIDI Inputs“ auf **„PsyKeys“** umstellen.
+3. Bei Spur 2 im Inspector den **MIDI-Eingang** von „All MIDI Inputs“ auf **„FractalKeys“** umstellen.
 4. Bei Spur 2 **Monitor** (Lautsprecher-Symbol) einschalten.
 
-Jetzt spielst du auf dem Keyboard, PsyKeys korrigiert bzw. erzeugt die Noten, und Serum spielt sie.
+Jetzt spielst du auf dem Keyboard, FractalKeys korrigiert bzw. erzeugt die Noten, und Serum spielt sie.
 **Aufnehmen:** Auf Spur 2 aufnehmen – dort landen die fertigen, korrigierten Noten.
 
-Tipp: Mit **Vorhören** oben rechts hat PsyKeys einen eingebauten einfachen Sound, damit du auch ohne zweite Spur etwas hörst.
+Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen Sound, damit du auch ohne zweite Spur etwas hörst.
 
 ## Oben: Tonart und Modus
 
@@ -73,7 +73,8 @@ Unter **Rhythmus** → *Rolling Bass + Melodie* (Methode aus dem Bassline-Tutori
 - **Die erste Bassnote nach jeder Kick bleibt immer auf dem Grundton**, die 2. und 3. dürfen hochspringen.
 - **Spannung:** In Takt 2 und 4 kommen Spannungstöne (Ton über bzw. Leitton unter dem Grundton) – danach geht es zurück nach Hause. Tipp: In *Phrygisch* ist der Ton über dem Grundton die kleine Sekunde (z. B. G → G#), sehr psy.
 - **Entwicklung:** Bei *64 Steps* (4 Takte) bleibt es am Anfang statisch, gegen Ende kommt mehr Bewegung.
-- **Bass-Fill:** In den letzten 3 Beats steigt der Bass stufenweise ab (in G: D → C → A#) und landet danach wieder auf dem Grundton – der klassische Übergang in die nächste Phrase.
+- **Bass-Fill:** Übergang am Takt- oder Phrasenende. Varianten: *Absteigend* (in G: D → C → A#), *Aufsteigend*, *Oktav-Wechsel*, *Pendel* (Spannung mit der Sekunde), *Leitton* (Ton unter dem Grundton), *Quint-Fall*, *Dreiklang abwärts* – oder **Zufall**: jedes Würfeln eine andere Variante und Länge. Alle Fills laufen über die Skalen-Stufen und passen damit automatisch zu jeder Skala.
+- **Fill-Länge** (1–3 Beats) und **Fill wo** (am Ende, alle 2 Takte, jeder Takt).
 - **Flach / Wild** steuert, wie oft Melodietöne kommen, **Umfang Okt.** wie hoch sie gehen.
 
 Tipp: Für eine 4-Takt-Bassline **Länge = 64 Steps** und Pattern-Tempo 1/16.

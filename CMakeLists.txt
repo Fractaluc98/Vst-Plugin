@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PsyKeys VERSION 0.1.0)
+project(FractalKeys VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,12 +25,12 @@ if(APPLE)
     list(APPEND PSY_FORMATS AU)
 endif()
 
-juce_add_plugin(PsyKeys
-    COMPANY_NAME "PsyKeys"
-    PRODUCT_NAME "PsyKeys"
-    BUNDLE_ID "com.psykeys.psykeys"
-    PLUGIN_MANUFACTURER_CODE Psyk
-    PLUGIN_CODE Pky1
+juce_add_plugin(FractalKeys
+    COMPANY_NAME "Fractaluc"
+    PRODUCT_NAME "FractalKeys"
+    BUNDLE_ID "com.fractaluc.fractalkeys"
+    PLUGIN_MANUFACTURER_CODE Frcl
+    PLUGIN_CODE Fky1
     FORMATS ${PSY_FORMATS}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -41,17 +41,17 @@ juce_add_plugin(PsyKeys
     VST3_CATEGORIES Instrument Generator
     AU_MAIN_TYPE kAudioUnitType_MusicDevice)
 
-target_sources(PsyKeys PRIVATE
+target_sources(FractalKeys PRIVATE
     src/PluginProcessor.cpp
     src/PluginEditor.cpp)
 
-target_compile_definitions(PsyKeys PUBLIC
+target_compile_definitions(FractalKeys PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-target_link_libraries(PsyKeys
+target_link_libraries(FractalKeys
     PRIVATE
         juce::juce_audio_utils
         juce::juce_audio_processors

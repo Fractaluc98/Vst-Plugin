@@ -35,14 +35,14 @@ public:
 class StepView : public juce::Component
 {
 public:
-    explicit StepView (PsyKeysProcessor& p) : proc (p) {}
+    explicit StepView (FractalKeysProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
 private:
-    PsyKeysProcessor& proc;
+    FractalKeysProcessor& proc;
     int dragStep = -1;
     bool dragChanged = false;
     psy::Pattern dragPattern;
@@ -57,7 +57,7 @@ private:
 class MidiDragBox : public juce::Component
 {
 public:
-    explicit MidiDragBox (PsyKeysProcessor& p) : proc (p) {}
+    explicit MidiDragBox (FractalKeysProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override { dragging = false; }
@@ -65,16 +65,16 @@ public:
     void mouseExit (const juce::MouseEvent&) override  { repaint(); }
 
 private:
-    PsyKeysProcessor& proc;
+    FractalKeysProcessor& proc;
     bool dragging = false;
 };
 
 // ---------------------------------------------------------------------------
-class PsyKeysEditor : public juce::AudioProcessorEditor, private juce::Timer
+class FractalKeysEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    explicit PsyKeysEditor (PsyKeysProcessor&);
-    ~PsyKeysEditor() override;
+    explicit FractalKeysEditor (FractalKeysProcessor&);
+    ~FractalKeysEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -91,7 +91,7 @@ private:
         std::unique_ptr<APVTS::ButtonAttachment> ba;
     };
 
-    PsyKeysProcessor& proc;
+    FractalKeysProcessor& proc;
     PsyLook look;
     std::map<juce::String, Ctrl> ctrls;
 
@@ -120,5 +120,5 @@ private:
     void setMode (int m);
     void timerCallback() override;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsyKeysEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysEditor)
 };

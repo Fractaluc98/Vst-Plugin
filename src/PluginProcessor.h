@@ -7,11 +7,11 @@
 #include <array>
 #include <atomic>
 
-class PsyKeysProcessor : public juce::AudioProcessor
+class FractalKeysProcessor : public juce::AudioProcessor
 {
 public:
-    PsyKeysProcessor();
-    ~PsyKeysProcessor() override = default;
+    FractalKeysProcessor();
+    ~FractalKeysProcessor() override = default;
 
     // --- AudioProcessor ---
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -124,5 +124,5 @@ private:
     std::vector<int> notesForArp() const;
     const std::vector<HeldKey>& activeKeys() const;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsyKeysProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)
 };

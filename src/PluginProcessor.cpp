@@ -90,6 +90,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PsyKeysProcessor::createLayo
     real ("genGateRand", String::fromUTF8 ("Längen-Zufall").toRawUTF8(), 0.0f, 1.0f, 0.15f);
     real ("genLegato", "Legato / Slide", 0.0f, 1.0f, 0.0f);
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
+    choice ("genRoll", "Bass-Rhythmus", toSA (rollStyleNames()), 0);
+    real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
+    boolean ("genEvolve", "Entwicklung", true);
 
     // Export
     integer ("expOct", "Export-Oktave", -1, 6, 2);
@@ -154,6 +157,9 @@ GeneratorSettings PsyKeysProcessor::currentGeneratorSettings() const
     g.gateRandom   = value ("genGateRand");
     g.legato       = value ("genLegato");
     g.structure    = (Structure) param ("genStructure");
+    g.rollStyle    = param ("genRoll");
+    g.tension      = value ("genTension");
+    g.evolve       = flag ("genEvolve");
     return g;
 }
 

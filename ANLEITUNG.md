@@ -64,6 +64,19 @@ Der Generator arbeitet nach der Methode aus dem Rhythmus-Tutorial:
 
 **Pianoroll:** Klick = Note setzen/löschen · Ziehen = Ton ändern · Rechtsklick = Step sperren · Shift+Klick = Slide.
 
+## Rolling Bass + Melodie
+
+Unter **Rhythmus** → *Rolling Bass + Melodie* (Methode aus dem Bassline-Tutorial):
+
+- **Zwei Schichten:** unten der durchgehende Rolling Bass auf dem Grundton, oben einzelne Melodietöne.
+- **Bass-Rhythmus:** *K-B-B-B* (3 Bassnoten zwischen den Kicks, klassisch), *K-.-B-B* oder *Offbeat*.
+- **Die erste Bassnote nach jeder Kick bleibt immer auf dem Grundton**, die 2. und 3. dürfen hochspringen.
+- **Spannung:** In Takt 2 und 4 kommen Spannungstöne (Ton über bzw. Leitton unter dem Grundton) – danach geht es zurück nach Hause. Tipp: In *Phrygisch* ist der Ton über dem Grundton die kleine Sekunde (z. B. G → G#), sehr psy.
+- **Entwicklung:** Bei *64 Steps* (4 Takte) bleibt es am Anfang statisch, gegen Ende kommt mehr Bewegung.
+- **Flach / Wild** steuert, wie oft Melodietöne kommen, **Umfang Okt.** wie hoch sie gehen.
+
+Tipp: Für eine 4-Takt-Bassline **Länge = 64 Steps** und Pattern-Tempo 1/16.
+
 ## Ins Projekt bringen
 
 - Das Feld **„MIDI-Clip hierher ziehen“** mit der Maus direkt auf eine Spur in Cubase ziehen.

@@ -86,10 +86,10 @@ inline const std::vector<const char*>& structureNames()
     return n;
 }
 
-enum class RhythmMode { Cells = 0, RandomSteps };
+enum class RhythmMode { Cells = 0, RandomSteps, RollingBass };
 inline const std::vector<const char*>& rhythmModeNames()
 {
-    static const std::vector<const char*> n = { "Rhythmus-Zellen", "Zufall pro Step" };
+    static const std::vector<const char*> n = { "Rhythmus-Zellen", "Zufall pro Step", "Rolling Bass + Melodie" };
     return n;
 }
 
@@ -97,6 +97,12 @@ enum class ToneMode { Single = 0, Octaves, RootFifthOctave, Melody };
 inline const std::vector<const char*>& toneModeNames()
 {
     static const std::vector<const char*> n = { "Ein Ton (straight)", "Oktaven", "Grundton-Quinte-Oktave", "Melodie (Skala)" };
+    return n;
+}
+
+inline const std::vector<const char*>& rollStyleNames()
+{
+    static const std::vector<const char*> n = { "K-B-B-B (3 pro Beat)", "K-.-B-B (2 pro Beat)", "K-.-B-. (Offbeat)" };
     return n;
 }
 
@@ -126,6 +132,10 @@ struct GeneratorSettings
     float gateRandom = 0.15f; // 0..1
     float legato = 0.0f;      // 0..1 Anteil Legato/Slide
     Structure structure = Structure::Repeat;
+    // Rolling Bass + Melodie
+    int rollStyle = 0;        // 0 = K-B-B-B, 1 = K-.-B-B, 2 = Offbeat
+    float tension = 0.5f;     // 0..1 Anteil Spannungstöne (z. B. kleine Sekunde) vor der Rückkehr zum Grundton
+    bool evolve = true;       // erst statisch, dann mehr Bewegung über die Takte
 };
 
 class Generator
@@ -278,6 +288,25 @@ private:
         Pattern p;
         p.steps.assign ((size_t) len, {});
 
+        if (g.rhythm == RhythmMode::RollingBass)
+        {
+            static const int offs[3][3] = { { 1, 2, 3 }, { 2, 3, -1 }, { 2, -1, -1 } };
+            const int style = std::clamp (g.rollStyle, 0, 2);
+            for (int beat = 0; beat * 4 < len; ++beat)
+                for (int k = 0; k < 3; ++k)
+                {
+                    const int o = offs[style][k];
+                    const int i = beat * 4 + o;
+                    if (o < 0 || i >= len) continue;
+                    auto& s = p.steps[(size_t) i];
+                    s.on = true;
+                    s.gate = (float) std::clamp (0.85 - 0.5 * g.staccato + (uni() * 2 - 1) * g.gateRandom * 0.2, 0.2, 0.95);
+                    s.velocity = std::clamp (0.85f - g.velRandom * 0.15f + g.velRandom * 0.3f * uni(), 0.1f, 1.0f);
+                    s.legato = false;
+                }
+            return p;
+        }
+
         if (g.rhythm == RhythmMode::RandomSteps)
         {
             for (int i = 0; i < len; ++i)
@@ -343,7 +372,7 @@ private:
     // Phrasen-Struktur auch auf die Töne anwenden (A A / A B / A A')
     void applyPitchStructure (const GeneratorSettings& g, int scaleSize, Pattern& p)
     {
-        if (g.rhythm != RhythmMode::Cells || g.structure == Structure::Free) return;
+        if (g.rhythm != RhythmMode::Cells || g.structure == Structure::Free) return;  // Rolling Bass hat eigene Entwicklung
         const int phrase = std::clamp (g.phraseSteps, 2, p.length());
         const int n = std::max (1, scaleSize);
         for (int i = phrase; i < p.length(); ++i)
@@ -385,9 +414,58 @@ private:
         return n >= 5 ? (n == 5 ? 3 : 4) : std::max (1, n - 1);
     }
 
+    // Rolling Bass: untere Schicht = Grundton, obere Schicht = Melodie mit Spannung & Auflösung
+    void assignRollingPitches (const GeneratorSettings& g, int n, Pattern& p)
+    {
+        const int lo = g.lowestOctave * n;
+        const int top = std::clamp (g.rangeOctaves, 1, 4);
+        const int bars = std::max (1, p.length() / 16);
+        const int f = fifthDegree (n);
+        int lastUpperIdx = -1;
+
+        for (int i = 0; i < p.length(); ++i)
+        {
+            auto& s = p.steps[(size_t) i];
+            if (! s.on || s.locked) continue;
+            s.degree = lo;
+
+            // erste Bassnote nach der Kick bleibt immer auf dem Grundton
+            bool firstOfBeat = true;
+            int notesInBeat = 0;
+            for (int k = (i / 4) * 4; k < (i / 4) * 4 + 4 && k < p.length(); ++k) if (p.steps[(size_t) k].on) ++notesInBeat;
+            for (int k = (i / 4) * 4; k < i; ++k) if (p.steps[(size_t) k].on) { firstOfBeat = false; break; }
+            if (notesInBeat == 1) firstOfBeat = ((i / 4) % 2 == 0);   // Offbeat-Stil: Beat 2 und 4 dürfen hoch
+            if (firstOfBeat) continue;
+            if (i < 4) continue; // Takt beginnt zuhause
+
+            const int bar = i / 16;
+            const float evolveFactor = g.evolve ? (float) (bar + 1) / (float) bars : 1.0f;
+            const float upperProb = (0.08f + 0.5f * g.jumpiness) * evolveFactor;
+            if (! chance (upperProb)) continue;
+
+            // Ungerade Takte (2, 4) = Spannung, gerade = Zuhause
+            const bool tensionBar = (bar % 2 == 1);
+            const int oct = lo + n * randInt (1, top);
+            int d;
+            if (tensionBar && chance (0.35f + 0.6f * g.tension))
+                d = chance (0.7f) ? oct + 1 : oct - 1;           // Halbton/Ton über bzw. Leitton unter dem Grundton
+            else
+            {
+                const int homes[] = { oct, oct, oct + f, oct + 2 };
+                d = homes[randInt (0, 3)];
+            }
+            s.degree = d;
+            lastUpperIdx = i;
+        }
+        // Auflösung: die letzte obere Note geht nach Hause (Grundton eine Oktave höher)
+        if (lastUpperIdx >= 0 && ! p.steps[(size_t) lastUpperIdx].locked)
+            p.steps[(size_t) lastUpperIdx].degree = lo + n;
+    }
+
     void assignPitches (const GeneratorSettings& g, int scaleSize, Pattern& p)
     {
         const int n = std::max (1, scaleSize);
+        if (g.rhythm == RhythmMode::RollingBass) { assignRollingPitches (g, n, p); return; }
         const int lo = g.lowestOctave * n;
         const int hi = lo + std::clamp (g.rangeOctaves, 1, 4) * n;
         const float j = std::clamp (g.jumpiness, 0.0f, 1.0f);

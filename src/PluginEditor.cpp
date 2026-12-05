@@ -334,6 +334,9 @@ PsyKeysEditor::PsyKeysEditor (PsyKeysProcessor& p)
     addCombo ("genStructure", "Struktur");
     addCombo ("genTone", U ("Töne"));
     addToggle ("genEnding", "Abschluss");
+    addCombo ("genRoll", "Bass-Rhythmus");
+    addKnob ("genTension", "Spannung");
+    addToggle ("genEvolve", "Entwicklung");
     addKnob ("genStaccato", "Staccato");
     addKnob ("genDensity", "Dichte");
     addKnob ("genRange", "Umfang Okt.");
@@ -614,16 +617,17 @@ void PsyKeysEditor::resized()
 
     g.removeFromTop (20);
     auto combos = g.removeFromTop (46);
-    const int cw = combos.getWidth() / 7;
-    for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone" })
-        place (id, combos.removeFromLeft (cw).withTrimmedRight (8));
-    place ("genEnding", combos.withTrimmedTop (18));
+    const int cw = combos.getWidth() / 8;
+    for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll" })
+        place (id, combos.removeFromLeft (cw).withTrimmedRight (6));
+    place ("genEnding", combos.removeFromTop (23));
+    place ("genEvolve", combos);
 
     g.removeFromTop (6);
     auto knobs = g.removeFromTop (82);
     const char* knobIds[] = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                              "genVelRand", "genAccent", "genGateRand", "genLegato" };
-    const int kw = knobs.getWidth() / 10;
+                              "genTension", "genVelRand", "genAccent", "genGateRand", "genLegato" };
+    const int kw = knobs.getWidth() / 11;
     for (auto* id : knobIds) place (id, knobs.removeFromLeft (kw));
 }
 

@@ -92,6 +92,9 @@ private:
     mutable juce::SpinLock patternLock;
     psy::Pattern pattern;
     psy::Pattern audioPattern;
+    std::vector<psy::Pattern> patternCycles;   // Varianten für "Entwicklung live" (GUI schreibt, unter Lock)
+    std::vector<psy::Pattern> audioCycles;     // Kopie für den Audio-Thread
+    static constexpr int numLiveCycles = 8;
     int audioPatternVersion = -1;
     psy::Generator generator { (uint32_t) juce::Time::currentTimeMillis() };
     psy::PatternHistory history;
@@ -109,7 +112,7 @@ private:
     std::vector<int> arpSeq;
     bool arpSeqDirty = true;
     int arpIndex = 0;
-    int patIndex = 0;
+    int64_t patIndex = 0;
     bool restartSeq = false;
 
     double sr = 44100.0;

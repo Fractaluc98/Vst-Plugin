@@ -80,7 +80,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
 
     // Generator
     choice ("genLength", String::fromUTF8 ("Länge").toRawUTF8(), { "8 Steps", "16 Steps", "32 Steps", "64 Steps" }, 1);
-    choice ("genRhythm", "Rhythmus-Art", toSA (rhythmModeNames()), 0);
+    choice ("cat", "Kategorie", StringArray { "Lead", "Bassline", "Schnelle Melodie" }, 0);
+    choice ("genRhythm", "Rhythmus-Art", StringArray { "Rhythmus-Zellen", "Zufall pro Step" }, 0);
+    integer ("genMotif", "Motiv-Länge", 2, 8, 4);
+    choice ("genContour", "Motiv-Richtung", toSA (contourNames()), 0);
     choice ("genComplex", String::fromUTF8 ("Komplexität").toRawUTF8(), toSA (complexityNames()), 2);
     choice ("genPhrase", "Phrase", { "1 Beat", "2 Beats", "1 Takt" }, 1);
     boolean ("genEnding", "Abschluss", true);
@@ -104,7 +107,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("genFillWhere", "Fill wo", toSA (fillWhereNames()), 0);
 
     // Export
-    choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x" }, 0);
+    choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x", "16x" }, 2);
+    boolean ("expEvolve", "Entwicklung im Clip", true);
+    boolean ("liveEvolve", "Entwicklung live", false);
 
     return l;
 }
@@ -149,7 +154,15 @@ GeneratorSettings FractalKeysProcessor::currentGeneratorSettings() const
     static const int lengths[] = { 8, 16, 32, 64 };
     static const int phrases[] = { 4, 8, 16 };
     g.length       = lengths[juce::jlimit (0, 3, param ("genLength"))];
-    g.rhythm       = (RhythmMode) param ("genRhythm");
+    switch ((Category) param ("cat"))
+    {
+        case Category::Bassline:   g.rhythm = RhythmMode::RollingBass; break;
+        case Category::FastMelody: g.rhythm = RhythmMode::FastMelody; break;
+        case Category::Lead:
+        default:                   g.rhythm = param ("genRhythm") == 1 ? RhythmMode::RandomSteps : RhythmMode::Cells; break;
+    }
+    g.motifLen     = param ("genMotif");
+    g.contour      = param ("genContour");
     g.complexity   = param ("genComplex") + 1;
     g.phraseSteps  = phrases[juce::jlimit (0, 2, param ("genPhrase"))];
     g.phraseEnding = flag ("genEnding");
@@ -181,9 +194,16 @@ double FractalKeysProcessor::stepLengthBeats (const juce::String& rateParamId) c
 
 int FractalKeysProcessor::baseOctave() const
 {
-    // Bass (Rolling Bass) startet in Oktave 0 (z. B. G0 ~ 49 Hz), Leads in Oktave 3 (C3 = MIDI 60).
-    const bool bass = (RhythmMode) param ("genRhythm") == RhythmMode::RollingBass;
-    return (bass ? 0 : 3) + param ("octShift");
+    // Bassline startet in Oktave 0 (z. B. G0 ~ 49 Hz), Leads in Oktave 3 (C3 = MIDI 60),
+    // schnelle Melodien eine Oktave höher (4).
+    int base = 3;
+    switch ((Category) param ("cat"))
+    {
+        case Category::Bassline:   base = 0; break;
+        case Category::FastMelody: base = 4; break;
+        default:                   base = 3; break;
+    }
+    return base + param ("octShift");
 }
 
 int FractalKeysProcessor::exportBaseDegree() const
@@ -203,9 +223,16 @@ Pattern FractalKeysProcessor::getPattern() const
 
 void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
 {
+    // Varianten für "Entwicklung live" vorberechnen (GUI-Thread, nicht im Audio-Thread)
+    std::vector<Pattern> cycles;
+    const bool bass = (Category) param ("cat") == Category::Bassline;
+    const uint32_t seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+    for (int c = 0; c < numLiveCycles; ++c)
+        cycles.push_back (evolveCycle (p, c, numLiveCycles, currentKey().size(), bass, seed));
     {
         const juce::SpinLock::ScopedLockType sl (patternLock);
         pattern = p;
+        patternCycles = std::move (cycles);
     }
     if (addToHistory) history.push (p);
     patternVersion++;
@@ -234,14 +261,31 @@ juce::File FractalKeysProcessor::writeMidiFile() const
 {
     const auto key = currentKey();
     const auto p = getPattern();
-    static const int loopCounts[] = { 1, 2, 4, 8 };
-    const int loops = loopCounts[juce::jlimit (0, 3, param ("expLoops"))];
+    static const int loopCounts[] = { 1, 2, 4, 8, 16 };
+    const int loops = loopCounts[juce::jlimit (0, 4, param ("expLoops"))];
+    const bool evolve = flag ("expEvolve") && loops > 1;
+    const bool bass = (Category) param ("cat") == Category::Bassline;
+    const uint32_t seed = (uint32_t) juce::Time::currentTimeMillis();
     const double stepBeats = stepLengthBeats ("patRate");
     const int ppq = 960;
 
     juce::MidiMessageSequence seq;
     const int ch = param ("channel");
-    for (auto& n : patternToNotes (p, key, exportBaseDegree(), loops))
+    std::vector<NoteEvent> notes;
+    if (evolve)
+    {
+        // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
+        for (int l = 0; l < loops; ++l)
+            for (auto n : patternToNotes (evolveCycle (p, l, loops, key.size(), bass, seed), key, exportBaseDegree(), 1))
+            {
+                n.startSteps += (double) l * p.length();
+                notes.push_back (n);
+            }
+    }
+    else
+        notes = patternToNotes (p, key, exportBaseDegree(), loops);
+
+    for (auto& n : notes)
     {
         const double on  = n.startSteps * stepBeats * ppq;
         const double off = (n.startSteps + n.lengthSteps * noteLengthFactor()) * stepBeats * ppq;
@@ -356,6 +400,7 @@ juce::String FractalKeysProcessor::loadFactoryMelody (int index)
     const auto& all = factoryMelodies();
     if (index < 0 || index >= (int) all.size()) return {};
     const auto& fm = all[(size_t) index];
+    setParamIndex ("cat", (int) fm.category);
     Key k { fm.root, std::max (0, scaleIndexByName (fm.scale)) };
     return importMelody (factoryMelodyNotes (fm), &k, U8 (fm.name));
 }
@@ -598,24 +643,32 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
 
             int idx;
             int base;
+            int64_t cycle = 0;
             if (autoPlay)
             {
                 idx = (int) (((k % len) + len) % len); // taktgenau zum Song
+                cycle = k >= 0 ? k / len : 0;
                 base = exportBaseDegree();
             }
             else
             {
-                idx = flag ("patRetrig") ? (patIndex % len) : (int) (((k % len) + len) % len);
+                const int64_t pos = flag ("patRetrig") ? patIndex : k;
+                idx = (int) (((pos % len) + len) % len);
+                cycle = pos >= 0 ? pos / len : 0;
                 ++patIndex;
                 base = keys.back().degree;
             }
+            const Pattern& playPat = (flag ("liveEvolve") && ! audioCycles.empty())
+                                         ? audioCycles[(size_t) (cycle % (int64_t) audioCycles.size())]
+                                         : audioPattern;
             base += param ("patOct") * n;
             playingStep = idx;
 
-            const auto& st = audioPattern.steps[(size_t) idx];
+            if (idx >= playPat.length()) continue;
+            const auto& st = playPat.steps[(size_t) idx];
             if (! st.on) continue;
             const int note = key.degreeToNote (base + st.degree);
-            seqNoteOn (note, st.velocity, audioPattern.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
+            seqNoteOn (note, st.velocity, playPat.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
         }
     }
 }
@@ -634,6 +687,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (sl.isLocked())
         {
             audioPattern = pattern;
+            audioCycles = patternCycles;   // Kopie im Audio-Thread nur bei Pattern-Änderung
             audioPatternVersion = patternVersion.load();
         }
     }

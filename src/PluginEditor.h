@@ -102,6 +102,11 @@ private:
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[4];
+    juce::TextButton catButtons[3];
+    int lastCategory = -1;
+    void setCategory (int c);
+    void showCtrl (const juce::String& id, bool visible);
+    void setCtrlLabel (const juce::String& id, const juce::String& text);
     juce::TextButton diceButton { juce::String::fromUTF8 ("WÜRFELN") };
     juce::TextButton rhythmButton { "Nur Rhythmus" };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };

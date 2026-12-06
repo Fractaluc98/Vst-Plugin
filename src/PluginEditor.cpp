@@ -330,6 +330,18 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
 
     // Generator
     addCombo ("genRhythm", "Rhythmus");
+    addKnob ("genMotif", "Motiv-Länge");
+    addCombo ("genContour", "Motiv-Richtung");
+    addToggle ("expEvolve", "Entwicklung");
+    addToggle ("liveEvolve", "Entwicklung live");
+
+    for (int i = 0; i < 3; ++i)
+    {
+        catButtons[i].setButtonText (U (categoryNames()[(size_t) i]));
+        catButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? magenta : i == 1 ? green : cyan);
+        catButtons[i].onClick = [this, i] { setCategory (i); };
+        addAndMakeVisible (catButtons[i]);
+    }
     addCombo ("genComplex", U ("Komplexität"));
     addCombo ("genPhrase", "Phrase");
     addCombo ("genLength", U ("Länge"));
@@ -557,7 +569,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     drawPanel (g, panelChords, "AKKORDE", green);
     drawPanel (g, panelArp, "ARP", cyan);
     drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
-    drawPanel (g, panelGen, U ("GENERATOR  –  erst Rhythmus, dann Töne"), magenta);
+    drawPanel (g, panelGen, U ("GENERATOR  ·  Kategorie:"), magenta);
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
@@ -645,18 +657,24 @@ void FractalKeysEditor::resized()
     }
     {
         auto r = panelPattern.reduced (12).withTrimmedTop (22);
-        auto col1 = r.removeFromLeft (120);
-        place ("patRate", col1.removeFromTop (46));
-        place ("patAuto", col1.removeFromTop (26).withWidth (170));
-        place ("patRetrig", col1.removeFromTop (26).withWidth (170));
-        r.removeFromLeft (60);
-        place ("patOct", r.removeFromLeft (64).withHeight (80));
+        auto col1 = r.removeFromLeft (175);
+        place ("patRate", col1.removeFromTop (46).withWidth (120));
+        place ("patAuto", col1.removeFromTop (26));
+        place ("patRetrig", col1.removeFromTop (26));
+        r.removeFromLeft (10);
+        place ("liveEvolve", r.removeFromTop (26));
+        place ("patOct", r.removeFromLeft (64).withHeight (76));
     }
 
     area.removeFromTop (8);
 
     // ---- Generator ----
     panelGen = area;
+    {
+        auto cats = panelGen.withTrimmedLeft (330).withHeight (34).reduced (0, 5).withWidth (480);
+        const int cwid = cats.getWidth() / 3;
+        for (int i = 0; i < 3; ++i) catButtons[i].setBounds (cats.removeFromLeft (cwid).reduced (3, 0));
+    }
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
@@ -678,35 +696,74 @@ void FractalKeysEditor::resized()
     statusLabel.setBounds (buttons);
 
     g.removeFromTop (6);
-    auto rollRow = g.removeFromTop (210);
+    auto rollRow = g.removeFromTop (240);
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
-    dragBox.setBounds (side.removeFromTop (90));
-    side.removeFromTop (6);
+    dragBox.setBounds (side.removeFromTop (76));
+    side.removeFromTop (4);
     saveButton.setBounds (side.removeFromTop (28));
     side.removeFromTop (4);
     place ("expLoops", side.removeFromTop (46));
+    side.removeFromTop (2);
+    place ("expEvolve", side.removeFromTop (24));
+
+    // ---- Regler je nach Kategorie ----
+    const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
+    static const char* allGen[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
+                                    "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
+                                    "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
+                                    "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif" };
+    for (auto* id : allGen) showCtrl (id, false);
+
+    std::vector<const char*> comboIds, toggleIds, knobIdList;
+    if (cat == 1)        // BASSLINE
+    {
+        comboIds   = { "genLength", "genRoll", "genFill", "genFillWhere" };
+        toggleIds  = { "genEvolve" };
+        knobIdList = { "genJump", "genTension", "genFillLen", "genRange", "genLowOct", "genStaccato", "genVelRand", "genGateRand" };
+        setCtrlLabel ("genJump", U ("Melodie-Anteil"));
+    }
+    else if (cat == 2)   // SCHNELLE MELODIE
+    {
+        comboIds   = { "genLength", "genPhrase", "genStructure", "genContour" };
+        toggleIds  = {};
+        knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
+                       "genVelRand", "genAccent", "genLegato" };
+        setCtrlLabel ("genJump", U ("Sprünge"));
+    }
+    else                 // LEAD
+    {
+        comboIds   = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone" };
+        toggleIds  = { "genEnding" };
+        knobIdList = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
+                       "genVelRand", "genAccent", "genGateRand", "genLegato" };
+        setCtrlLabel ("genJump", U ("Flach / Wild"));
+    }
 
     g.removeFromTop (20);
     auto combos = g.removeFromTop (46);
-    const int cw = combos.getWidth() / 8;
-    for (auto id : { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll" })
-        place (id, combos.removeFromLeft (cw).withTrimmedRight (6));
-    place ("genEnding", combos.removeFromTop (23));
-    place ("genEvolve", combos);
+    const int cw = std::min (190, combos.getWidth() / 7);
+    for (auto* id : comboIds)
+    {
+        const int w = juce::String (id).startsWith ("genFill") && juce::String (id) == "genFill" ? cw + 50 : cw;
+        showCtrl (id, true);
+        place (id, combos.removeFromLeft (w).withTrimmedRight (8));
+    }
+    for (auto* id : toggleIds)
+    {
+        showCtrl (id, true);
+        place (id, combos.removeFromLeft (130).withTrimmedTop (18));
+    }
 
-    g.removeFromTop (4);
-    auto fills = g.removeFromTop (46);
-    place ("genFill", fills.removeFromLeft (230).withTrimmedRight (8));
-    place ("genFillWhere", fills.removeFromLeft (150).withTrimmedRight (8));
-
-    g.removeFromTop (6);
+    g.removeFromTop (10);
     auto knobs = g.removeFromTop (82);
-    const char* knobIds[] = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                              "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato" };
-    const int kw = knobs.getWidth() / 12;
-    for (auto* id : knobIds) place (id, knobs.removeFromLeft (kw));
+    const int kw = std::min (96, knobs.getWidth() / std::max (1, (int) knobIdList.size()));
+    for (auto* id : knobIdList)
+    {
+        showCtrl (id, true);
+        place (id, knobs.removeFromLeft (kw));
+    }
 }
 
 void FractalKeysEditor::refreshPresetList()
@@ -749,8 +806,43 @@ void FractalKeysEditor::filesDropped (const juce::StringArray& files, int, int)
         }
 }
 
+void FractalKeysEditor::showCtrl (const juce::String& id, bool visible)
+{
+    auto it = ctrls.find (id);
+    if (it == ctrls.end()) return;
+    it->second.comp->setVisible (visible);
+    if (it->second.label != nullptr) it->second.label->setVisible (visible);
+}
+
+void FractalKeysEditor::setCtrlLabel (const juce::String& id, const juce::String& text)
+{
+    auto it = ctrls.find (id);
+    if (it != ctrls.end() && it->second.label != nullptr)
+        it->second.label->setText (text, juce::dontSendNotification);
+}
+
+void FractalKeysEditor::setCategory (int c)
+{
+    proc.setParamIndex ("cat", c);
+    proc.dice();   // sofort ein passendes Pattern für die neue Kategorie
+    static const char* hints[] = {
+        "LEAD: Rhythmus-Zellen nach der Methode „erst Rhythmus, dann Töne“.",
+        "BASSLINE: Rolling Bass, erste Note nach der Kick = Grundton, oben Melodie, Fills am Ende.",
+        "SCHNELLE MELODIE: kurzes Motiv in 1/16 oder 1/32, wandert durch die Skala." };
+    showInfo (U (hints[juce::jlimit (0, 2, c)]));
+}
+
 void FractalKeysEditor::timerCallback()
 {
+    const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
+    if (cat != lastCategory)
+    {
+        lastCategory = cat;
+        for (int i = 0; i < 3; ++i) catButtons[i].setToggleState (i == cat, juce::dontSendNotification);
+        resized();
+        repaint();
+    }
+
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
     for (int i = 0; i < 4; ++i)
         if (modeButtons[i].getToggleState() != (i == mode))

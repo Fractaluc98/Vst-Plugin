@@ -147,6 +147,54 @@ inline Pattern varyPattern (const Pattern& src, int scaleSize, float amount, uin
 }
 
 // ---------------------------------------------------------------------------
+// Entwicklung über den Track: Durchlauf "cycle" von "cycles" bekommt eine eigene Variante.
+//  - jeder 4. Durchlauf kommt nah ans Original zurück (Wiedererkennung)
+//  - mit der Zeit mehr Veränderung, in der 2. Hälfte Oktav-Spitzen (Energie)
+//  - vor jedem Wiedereinstieg (Durchlauf 4, 8, …) Spannung am Ende, die danach aufgelöst wird
+// ---------------------------------------------------------------------------
+inline Pattern evolveCycle (const Pattern& base, int cycle, int cycles, int scaleSize, bool bass, uint32_t seed)
+{
+    if (cycle <= 0 || base.length() == 0) return base;
+    const int n = std::max (1, scaleSize);
+    const float progress = cycles > 1 ? (float) cycle / (float) (cycles - 1) : 1.0f;
+    const bool homecoming = (cycle % 4 == 0);
+    const float amount = homecoming ? 0.06f : 0.10f + 0.28f * progress;
+
+    Pattern p = varyPattern (base, n, bass ? amount * 0.6f : amount, seed + (uint32_t) cycle * 7919u);
+    std::mt19937 rng (seed ^ (0x9E3779B9u * (uint32_t) (cycle + 1)));
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+
+    // Bass: erste Note nach der Kick bleibt immer Grundton – Variation nur auf den anderen Noten
+    if (bass)
+        for (int i = 0; i < p.length(); ++i)
+        {
+            bool first = true;
+            for (int k = (i / 4) * 4; k < i; ++k) if (p.steps[(size_t) k].on) { first = false; break; }
+            if (first && p.steps[(size_t) i].on) p.steps[(size_t) i].degree = base.steps[(size_t) i].degree;
+        }
+
+    // Energie in der zweiten Hälfte: einzelne Off-Beat-Noten eine Oktave höher
+    if (progress > 0.45f && ! homecoming)
+        for (int i = 0; i < p.length(); ++i)
+        {
+            auto& s = p.steps[(size_t) i];
+            if (s.on && ! s.locked && i % 4 != 0 && uni (rng) < 0.12f * progress) s.degree += n;
+        }
+
+    // Spannung vor dem Wiedereinstieg: letzte Noten einen Skalenschritt hoch
+    if ((cycle + 1) % 4 == 0)
+    {
+        int changed = 0;
+        for (int i = p.length() - 1; i >= 0 && changed < 3; --i)
+        {
+            auto& s = p.steps[(size_t) i];
+            if (s.on && ! s.locked) { s.degree += 1; ++changed; }
+        }
+    }
+    return p;
+}
+
+// ---------------------------------------------------------------------------
 // Werks-Presets: gemeinfreie Melodien (Komponisten > 70 Jahre tot bzw. traditionell),
 // selbst notiert. Notenlänge/Position in Sechzehnteln.
 // ---------------------------------------------------------------------------
@@ -156,6 +204,7 @@ struct FactoryMelody
     int root;                 // 0 = C
     const char* scale;        // Name aus allScales()
     std::vector<std::array<int, 3>> notes; // { MIDI-Note, Start (16tel), Länge (16tel) }
+    Category category = Category::Lead;   // passende Kategorie beim Laden
 };
 
 inline std::vector<std::array<int, 3>> seq (std::initializer_list<std::pair<int, int>> noteAndLen)
@@ -174,8 +223,9 @@ inline std::vector<std::array<int, 3>> seq (std::initializer_list<std::pair<int,
 inline const std::vector<FactoryMelody>& factoryMelodies()
 {
     // Notennamen als MIDI-Nummern (C4 = 60 nach General-MIDI-Zählung)
-    enum { A3 = 57, B3 = 59, C4 = 60, D4 = 62, E4 = 64, F4 = 65, Fs4 = 66, G4 = 67, A4 = 69, B4 = 71,
-           C5 = 72, Cs5 = 73, D5 = 74, E5 = 76, F5 = 77, Fs5 = 78, G5 = 79, A5 = 81 };
+    enum { D2 = 38, Fs2 = 42, G2 = 43, A2 = 45, B2 = 47, D3 = 50, A3 = 57, B3 = 59, C4 = 60, D4 = 62, Eb4 = 63,
+           E4 = 64, F4 = 65, Fs4 = 66, G4 = 67, Gs4 = 68, A4 = 69, Bb4 = 70, B4 = 71,
+           C5 = 72, Cs5 = 73, D5 = 74, Eb5 = 75, E5 = 76, F5 = 77, Fs5 = 78, G5 = 79, A5 = 81, Bb5 = 82 };
 
     static const std::vector<FactoryMelody> m = {
         { "Korobeiniki (Tetris-Thema, traditionell)", 9, "Moll (Aeolisch)",
@@ -202,6 +252,30 @@ inline const std::vector<FactoryMelody>& factoryMelodies()
           seq ({ {C4,2},{D4,2},{E4,2},{F4,2},{G4,4},{G4,4},
                  {A4,2},{A4,2},{A4,2},{A4,2},{G4,8},
                  {A4,2},{A4,2},{A4,2},{A4,2},{G4,8} }) },
+
+        { "Eine kleine Nachtmusik (Mozart)", 7, "Dur (Ionisch)",
+          seq ({ {G4,4},{-1,2},{D4,2},{G4,4},{-1,2},{D4,2},
+                 {G4,2},{D4,2},{G4,2},{B4,2},{D5,4},{-1,4} }) },
+
+        { "Rondo alla Turca – Anfang (Mozart)", 9, "Harmonisch Moll",
+          seq ({ {B4,1},{A4,1},{Gs4,1},{A4,1},{C5,4},{-1,2},
+                 {D5,1},{C5,1},{B4,1},{C5,1},{E5,4},{-1,2} }), Category::FastMelody },
+
+        { "Sinfonie Nr. 40 – Thema (Mozart)", 7, "Moll (Aeolisch)",
+          seq ({ {Eb5,2},{D5,2},{D5,4},{Eb5,2},{D5,2},{D5,4},
+                 {Eb5,2},{D5,2},{D5,4},{Bb5,8},
+                 {Bb5,2},{A5,2},{G5,4},{G5,2},{F5,2},{Eb5,4},
+                 {Eb5,2},{D5,2},{C5,4},{C5,8} }) },
+
+        { "Schicksalsmotiv – 5. Sinfonie (Beethoven)", 0, "Moll (Aeolisch)",
+          seq ({ {-1,2},{G4,2},{G4,2},{G4,2},{Eb4,8},{-1,2},{F4,2},{F4,2},{F4,2},{D4,14} }) },
+
+        { "Der Frühling – Anfang (Vivaldi)", 4, "Dur (Ionisch)",
+          seq ({ {E4,4},{Gs4,2},{Gs4,2},{Gs4,2},{Fs4,1},{E4,1},{B4,8},
+                 {B4,2},{A4,1},{Gs4,1},{Gs4,2},{Gs4,2},{Gs4,2},{Fs4,1},{E4,1},{B4,8} }) },
+
+        { "Kanon in D – Bassline (Pachelbel)", 2, "Dur (Ionisch)",
+          seq ({ {D3,4},{A2,4},{B2,4},{Fs2,4},{G2,4},{D2,4},{G2,4},{A2,4} }), Category::Bassline },
     };
     return m;
 }

@@ -86,10 +86,24 @@ inline const std::vector<const char*>& structureNames()
     return n;
 }
 
-enum class RhythmMode { Cells = 0, RandomSteps, RollingBass };
+enum class RhythmMode { Cells = 0, RandomSteps, RollingBass, FastMelody };
 inline const std::vector<const char*>& rhythmModeNames()
 {
-    static const std::vector<const char*> n = { "Rhythmus-Zellen", "Zufall pro Step", "Rolling Bass + Melodie" };
+    static const std::vector<const char*> n = { "Rhythmus-Zellen", "Zufall pro Step", "Rolling Bass + Melodie", "Schnelle Melodie" };
+    return n;
+}
+
+// Kategorien (Obermenü im Generator)
+enum class Category { Lead = 0, Bassline, FastMelody };
+inline const std::vector<const char*>& categoryNames()
+{
+    static const std::vector<const char*> n = { "LEAD", "BASSLINE", "SCHNELLE MELODIE" };
+    return n;
+}
+
+inline const std::vector<const char*>& contourNames()
+{
+    static const std::vector<const char*> n = { "Aufwärts", "Abwärts", "Welle", "Zufall", "Pendel" };
     return n;
 }
 
@@ -152,6 +166,9 @@ struct GeneratorSettings
     int fillType = 1;         // 0 = aus, 1 = Zufall, 2.. = feste Variante (siehe fillTypeNames)
     int fillBeats = 3;        // 1..3 Beats lang
     int fillWhere = 0;        // 0 = am Ende, 1 = alle 2 Takte, 2 = jeder Takt
+    // Schnelle Melodie
+    int motifLen = 4;         // 2..8 Töne im Motiv
+    int contour = 0;          // Richtung, in die das Motiv wandert (contourNames)
 };
 
 class Generator
@@ -162,6 +179,12 @@ public:
 
     Pattern generate (const GeneratorSettings& g, int scaleSize, const Pattern* previous = nullptr)
     {
+        if (g.rhythm == RhythmMode::FastMelody)
+        {
+            Pattern f = makeFast (g, std::max (1, scaleSize));
+            if (previous != nullptr) keepLocked (*previous, f);
+            return f;
+        }
         Pattern p = makeRhythm (g);
         assignPitches (g, scaleSize, p);
         applyPitchStructure (g, scaleSize, p);
@@ -187,6 +210,19 @@ public:
     // Nur Töne neu würfeln, Rhythmus behalten
     Pattern rerollNotes (const GeneratorSettings& g, int scaleSize, const Pattern& src)
     {
+        if (g.rhythm == RhythmMode::FastMelody)
+        {
+            // neue Motiv-Töne, alter Rhythmus
+            GeneratorSettings g2 = g; g2.length = src.length();
+            Pattern f = makeFast (g2, std::max (1, scaleSize));
+            std::vector<int> degrees;
+            for (auto& s : f.steps) if (s.on) degrees.push_back (s.degree);
+            Pattern p = src;
+            size_t k = 0;
+            if (! degrees.empty())
+                for (auto& s : p.steps) if (s.on && ! s.locked) s.degree = degrees[k++ % degrees.size()];
+            return p;
+        }
         Pattern p = src;
         assignPitches (g, scaleSize, p);
         applyPitchStructure (g, scaleSize, p);
@@ -298,8 +334,115 @@ private:
         return std::clamp (vel, 0.1f, 1.0f);
     }
 
+    // ---------------- Schnelle Melodie ----------------
+    // Ein kurzes Motiv (2..8 Töne) läuft im 1/16- bzw. 1/32-Raster und wandert durch die Skala
+    // (aufwärts, abwärts, Welle …). Am Phrasenende optional ein Spannungston, danach zurück zum Grundton.
+    std::vector<int> makeMotif (const GeneratorSettings& g)
+    {
+        const int len = std::clamp (g.motifLen, 2, 8);
+        const float j = std::clamp (g.jumpiness, 0.0f, 1.0f);
+        std::vector<int> m { 0 };
+        int d = 0;
+        for (int k = 1; k < len; ++k)
+        {
+            const float r = uni();
+            int step = r < 0.3f ? 1 : r < 0.55f ? -1 : r < 0.7f ? 2 : r < 0.8f ? -2 : r < 0.9f ? 0 : (chance (0.5f) ? 3 : 4);
+            if (chance (j * 0.3f)) step += (chance (0.5f) ? 4 : -3);   // gelegentlich größere Sprünge
+            d = std::clamp (d + step, -3, 6);
+            m.push_back (d);
+        }
+        return m;
+    }
+
+    int contourShift (int contour, int rep, const std::vector<int>& randomShifts) const
+    {
+        switch (contour)
+        {
+            case 0: return rep;                                       // Aufwärts
+            case 1: return -rep;                                      // Abwärts
+            case 2: { static const int w[] = { 0, 2, 1, 3, 2, 1 }; return w[rep % 6]; }  // Welle
+            case 3: return randomShifts[(size_t) rep % randomShifts.size()];              // Zufall
+            case 4: return (rep % 2 == 0) ? 0 : 2;                    // Pendel zwischen zwei Lagen
+            default: return 0;
+        }
+    }
+
+    std::vector<Step> makeFastPhrase (const GeneratorSettings& g, int n, int phrase, const std::vector<int>& motif,
+                                      bool answer)
+    {
+        const int lo = g.lowestOctave * n;
+        const int hi = lo + std::clamp (g.rangeOctaves, 1, 4) * n;
+        const float j = std::clamp (g.jumpiness, 0.0f, 1.0f);
+        std::vector<int> randomShifts;
+        for (int k = 0; k < 8; ++k) randomShifts.push_back (randInt (-2, 3));
+
+        std::vector<Step> out ((size_t) phrase);
+        const int mlen = (int) motif.size();
+        for (int i = 0; i < phrase; ++i)
+        {
+            auto& s = out[(size_t) i];
+            const int rep = i / mlen;
+            int d = lo + contourShift (g.contour, rep, randomShifts) + motif[(size_t) (i % mlen)];
+            if (i > 0 && chance (j * 0.15f)) d += n;                   // Oktav-Spitzen
+            while (d > hi) d -= n;
+            while (d < lo) d += n;
+
+            s.on = (i == 0) || ! chance ((1.0f - g.density) * 0.6f);
+            s.degree = (i == 0) ? lo : d;
+            s.gate = (float) std::clamp (0.95 - 0.7 * g.staccato + (uni() * 2.0 - 1.0) * g.gateRandom * 0.2, 0.15, 1.0);
+            s.velocity = velocityFor (g, i);
+            s.legato = chance (g.legato);
+        }
+        // Spannung am Phrasenende: die letzten zwei Noten einen Skalenschritt höher – bzw. Antwort endet zuhause
+        if (phrase >= 4)
+        {
+            for (int i = phrase - 2; i < phrase; ++i)
+            {
+                auto& s = out[(size_t) i];
+                if (! s.on) continue;
+                if (answer) s.degree = (i == phrase - 1) ? lo : s.degree;
+                else if (chance (0.3f + 0.6f * g.tension)) s.degree = std::min (hi, s.degree + 1);
+            }
+        }
+        return out;
+    }
+
+    Pattern makeFast (const GeneratorSettings& g, int n)
+    {
+        const int len = std::clamp (g.length, 1, 128);
+        const int phrase = std::clamp (g.phraseSteps, 4, len);
+        Pattern p;
+        p.steps.assign ((size_t) len, {});
+
+        auto motifA = makeMotif (g);
+        auto phraseA = makeFastPhrase (g, n, phrase, motifA, false);
+        auto phraseB = makeFastPhrase (g, n, phrase, makeMotif (g), true);
+
+        int idx = 0;
+        for (int start = 0; start < len; start += phrase, ++idx)
+        {
+            std::vector<Step> ph;
+            switch (g.structure)
+            {
+                case Structure::Free:         ph = idx == 0 ? phraseA : makeFastPhrase (g, n, phrase, makeMotif (g), idx % 2 == 1); break;
+                case Structure::Repeat:       ph = phraseA; break;
+                case Structure::CallResponse: ph = (idx % 2 == 0) ? phraseA : phraseB; break;
+                case Structure::Mutate:
+                    ph = phraseA;
+                    if (idx % 2 == 1)
+                        for (auto& s : ph) if (s.on && chance (0.25f)) s.degree += chance (0.5f) ? 1 : -1;
+                    break;
+            }
+            for (int i = 0; i < phrase && start + i < len; ++i)
+                p.steps[(size_t) (start + i)] = ph[(size_t) i];
+        }
+        return p;
+    }
+
     Pattern makeRhythm (const GeneratorSettings& g)
     {
+        if (g.rhythm == RhythmMode::FastMelody)
+            return makeFast (g, 7);
         const int len = std::clamp (g.length, 1, 128);
         Pattern p;
         p.steps.assign ((size_t) len, {});

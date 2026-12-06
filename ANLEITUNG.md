@@ -47,50 +47,48 @@ Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen 
 ## Presets & MIDI laden
 
 - **MIDI-Datei aufs Plugin ziehen** (oder **MIDI laden…**): FractalKeys erkennt Grundton und Skala, stellt sie oben ein und macht aus der Melodie ein Pattern (bis 8 Takte, höchste Note = Melodie, Drums werden ignoriert). Danach kannst du es mit **Variieren**, **Nur Töne**, **Nur Rhythmus** oder in der Pianoroll weiterentwickeln.
-- **Werks-Presets:** gemeinfreie Melodien (Korobeiniki/Tetris, Ode an die Freude, Bach-Toccata, Menuett in G, Alle meine Entchen).
+- **Werks-Presets:** gemeinfreie Melodien – Mozart (Kleine Nachtmusik, Rondo alla Turca, Sinfonie Nr. 40), Beethoven (Ode an die Freude, Schicksalsmotiv), Bach (Toccata, Menuett in G), Vivaldi (Frühling), Pachelbel (Kanon in D als Bassline), Korobeiniki (Tetris), Alle meine Entchen. Beim Laden wird die passende Kategorie gewählt.
 - **Preset speichern…** speichert alles (Tonart, Pattern, alle Regler) in `Dokumente/FractalKeys/Presets`. Eigene Presets erscheinen in der Liste unter „Eigene Presets“.
 - Hinweis: MIDI-Dateien bekannter Songs sind urheberrechtlich geschützt. Für dich privat zum Üben/Experimentieren kannst du sie laden; in veröffentlichten Tracks bräuchtest du für erkennbar übernommene Melodien die Erlaubnis der Rechteinhaber.
 
-## Generator – „erst Rhythmus, dann Töne“
+## Generator – drei Kategorien
 
-Der Generator arbeitet nach der Methode aus dem Rhythmus-Tutorial:
+Oben im Generator wählst du die **Kategorie**. Jede zeigt nur ihre passenden Regler, hat ihre eigene Oktave und würfelt beim Umschalten sofort ein passendes Pattern.
 
-1. **Komplexität** wählen:
-   1. *Jeder Kick* – eine große Note pro Beat (die Basis)
-   2. *Groß + Mittel* – große und mittlere Noten gemischt
-   3. *Aufgeteilt* – lange Noten werden in kurze geteilt
-   4. *Unregelmäßig* – Synkopen und Pausen, ohne dass es „umfällt“
-   5. *Wie Sprache* – Silben-Rhythmen: kurz-kurz-lang …
-2. **Phrase:** wie lang ein rhythmischer „Satz“ ist (Standard 2 Beats wie im Video).
-3. **Abschluss:** zwei kurze Noten am Phrasenende geben Balance.
-4. **Struktur:** *Wiederholen (A A)*, *Frage-Antwort (A B)* oder *Variation (A A')*.
-5. **Töne:** erst *Ein Ton (straight)*, dann *Oktaven*, dann *Grundton-Quinte-Oktave*, ganz frei *Melodie (Skala)*.
+### LEAD (Oktave 3)
+Methode „erst Rhythmus, dann Töne“:
+1. **Komplexität:** *Jeder Kick* → *Groß + Mittel* → *Aufgeteilt* → *Unregelmäßig* → *Wie Sprache*
+2. **Phrase** (Standard 2 Beats), **Abschluss** (zwei kurze Noten am Ende für Balance)
+3. **Struktur:** *Wiederholen (A A)*, *Frage-Antwort (A B)*, *Variation (A A')*
+4. **Töne:** *Ein Ton* → *Oktaven* → *Grundton-Quinte-Oktave* → *Melodie (Skala)*
 
-**Regler:** Staccato (kurz/lang), Umfang und tiefste Oktave, **Flach / Wild** (wie oft gesprungen wird), **Anker Kick** (Downbeats bleiben auf dem Grundton), Velocity-Zufall, Akzente, Längen-Zufall, Legato/Slide.
+### BASSLINE (Oktave 0)
+Rolling Bass in zwei Schichten:
+- **Bass-Rhythmus:** *K-B-B-B* (3 Bassnoten zwischen den Kicks), *K-.-B-B* oder *Offbeat*
+- Die **erste Bassnote nach jeder Kick bleibt immer der Grundton**, die anderen dürfen nach oben in die Melodie.
+- **Melodie-Anteil:** wie oft obere Melodietöne kommen. **Spannung:** Spannungstöne in Takt 2 und 4, danach zurück nach Hause.
+- **Entwicklung:** bei 4 Takten erst statisch, dann mehr Bewegung.
+- **Bass-Fill:** *Absteigend* (in G: D → C → A#), *Aufsteigend*, *Oktav-Wechsel*, *Pendel*, *Leitton*, *Quint-Fall*, *Dreiklang abwärts* oder *Zufall*. **Fill-Länge** 1–3 Beats, **Fill wo**: am Ende / alle 2 Takte / jeder Takt.
 
-**Buttons:**
-- **WÜRFELN** – neues Pattern (gesperrte Steps bleiben).
-- **Variieren** – Rhythmus bleibt, einige Töne wandern in der Skala (ideal, um geladene Melodien weiterzuentwickeln).
-- **Nur Rhythmus** / **Nur Töne** – nur einen Teil neu würfeln.
-- **< >** – durch die letzten Würfe blättern.
-- **Sperren lösen**, **Leeren**.
+### SCHNELLE MELODIE (Oktave 4)
+Viele kurze Noten: Ein kleines **Motiv** (2–8 Töne) läuft durchgehend und wandert durch die Skala.
+- **Motiv-Richtung:** *Aufwärts*, *Abwärts*, *Welle*, *Pendel*, *Zufall*
+- **Dichte** (wie viele Pausen), **Sprünge** (Oktav-Spitzen), **Spannung** (Spannungston am Phrasenende)
+- Tipp: **Pattern-Tempo 1/32** für richtig schnelle Hitech-Melodien.
+
+### Buttons (alle Kategorien)
+- **WÜRFELN** – neues Pattern (gesperrte Steps bleiben)
+- **Nur Rhythmus** / **Nur Töne** – nur einen Teil neu würfeln
+- **Variieren** – Rhythmus bleibt, einige Töne wandern in der Skala
+- **< >** – durch die letzten Würfe blättern; **Sperren lösen**, **Leeren**
 
 **Pianoroll:** Klick = Note setzen/löschen · Ziehen = Ton ändern · Rechtsklick = Step sperren · Shift+Klick = Slide.
 
-## Rolling Bass + Melodie
+## Entwicklung über den Track
 
-Unter **Rhythmus** → *Rolling Bass + Melodie* (Methode aus dem Bassline-Tutorial):
-
-- **Zwei Schichten:** unten der durchgehende Rolling Bass auf dem Grundton, oben einzelne Melodietöne.
-- **Bass-Rhythmus:** *K-B-B-B* (3 Bassnoten zwischen den Kicks, klassisch), *K-.-B-B* oder *Offbeat*.
-- **Die erste Bassnote nach jeder Kick bleibt immer auf dem Grundton**, die 2. und 3. dürfen hochspringen.
-- **Spannung:** In Takt 2 und 4 kommen Spannungstöne (Ton über bzw. Leitton unter dem Grundton) – danach geht es zurück nach Hause. Tipp: In *Phrygisch* ist der Ton über dem Grundton die kleine Sekunde (z. B. G → G#), sehr psy.
-- **Entwicklung:** Bei *64 Steps* (4 Takte) bleibt es am Anfang statisch, gegen Ende kommt mehr Bewegung.
-- **Bass-Fill:** Übergang am Takt- oder Phrasenende. Varianten: *Absteigend* (in G: D → C → A#), *Aufsteigend*, *Oktav-Wechsel*, *Pendel* (Spannung mit der Sekunde), *Leitton* (Ton unter dem Grundton), *Quint-Fall*, *Dreiklang abwärts* – oder **Zufall**: jedes Würfeln eine andere Variante und Länge. Alle Fills laufen über die Skalen-Stufen und passen damit automatisch zu jeder Skala.
-- **Fill-Länge** (1–3 Beats) und **Fill wo** (am Ende, alle 2 Takte, jeder Takt).
-- **Flach / Wild** steuert, wie oft Melodietöne kommen, **Umfang Okt.** wie hoch sie gehen.
-
-Tipp: Für eine 4-Takt-Bassline **Länge = 64 Steps** und Pattern-Tempo 1/16.
+Damit der Track spannend bleibt, muss sich das Pattern nicht stur wiederholen:
+- **Entwicklung (beim Export):** Bei mehreren **Wiederholungen** bekommt jeder Durchlauf eine eigene Variante – mit der Zeit mehr Bewegung, in der zweiten Hälfte Oktav-Spitzen, vor jedem 4. Durchlauf Spannung und danach wieder nah am Original, damit man es wiedererkennt. Mit **16x** bekommst du z. B. 16 oder 64 Takte, die sich entwickeln.
+- **Entwicklung live** (im PATTERN-Bereich): dasselbe beim Live-Spielen bzw. mit Auto-Play – 8 Varianten laufen nacheinander.
 
 ## Ins Projekt bringen
 

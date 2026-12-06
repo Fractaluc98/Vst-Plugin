@@ -788,6 +788,25 @@ juce::String FractalKeysProcessor::diceSelection (const std::vector<int>& select
     return U8 ("Nur der markierte Bereich neu gewürfelt (Step ") + juce::String (lo + 1) + " - " + juce::String (hi + 1) + U8 (") – der Rest bleibt.");
 }
 
+// Verwandlungen auf das ganze Pattern bzw. den markierten Bereich
+juce::String FractalKeysProcessor::transformPattern (int type, const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    if (p.length() == 0) return {};
+    int lo = 0, hi = p.length() - 1;
+    if (! selection.empty())
+    {
+        lo = juce::jlimit (0, p.length() - 1, *std::min_element (selection.begin(), selection.end()));
+        hi = juce::jlimit (lo, p.length() - 1, *std::max_element (selection.begin(), selection.end()));
+    }
+    if (! psy::transform::apply (p, type, lo, hi, currentKey(), (uint32_t) juce::Random::getSystemRandom().nextInt()))
+        return U8 ("Keine Noten im Bereich.");
+    patternFromImport = true;   // Regler sollen das Ergebnis nicht überschreiben
+    setPattern (p, true);
+    return U8 ("Verwandelt: ") + U8 (psy::transform::names()[(size_t) juce::jlimit (0, (int) psy::transform::NumTypes - 1, type)])
+           + (selection.empty() ? U8 ("  (ganzes Pattern)") : U8 ("  (nur Auswahl)")) + U8 ("  – Cmd+Z = zurück");
+}
+
 // Bass-Fill genau in den markierten Bereich setzen
 juce::String FractalKeysProcessor::fillSelection (const std::vector<int>& selection)
 {

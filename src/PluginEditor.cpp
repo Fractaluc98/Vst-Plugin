@@ -1335,6 +1335,26 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     fillButton.setTooltip (U ("Bass-Fill in den markierten Bereich setzen (Art: Regler Bass-Fill, Zufall = jedes Mal anders)"));
     fillButton.onClick = [this] { showInfo (proc.fillSelection (stepView.selection())); stepView.repaint(); };
     addChildComponent (fillButton);
+    transformButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
+    transformButton.setTooltip (U ("Melodie verwandeln: Spiegel, Umkehrung, Quart/Quint, dehnen … (mit Auswahl nur der markierte Bereich)"));
+    transformButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        const auto& names = psy::transform::names();
+        m.addSectionHeader (stepView.selection().empty() ? U ("Ganzes Pattern verwandeln") : U ("Auswahl verwandeln"));
+        for (int i = 0; i < (int) names.size(); ++i)
+        {
+            if (i == 2 || i == 4 || i == 6 || i == 8 || i == 10) m.addSeparator();
+            m.addItem (i + 1, U (names[(size_t) i]));
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transformButton), [this] (int r)
+        {
+            if (r <= 0) return;
+            showInfo (proc.transformPattern (r - 1, stepView.selection()));
+            stepView.repaint();
+        });
+    };
+    addChildComponent (transformButton);
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
     splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
@@ -2024,7 +2044,7 @@ void FractalKeysEditor::resized()
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton,
+                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton, &transformButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
@@ -2169,25 +2189,34 @@ void FractalKeysEditor::resized()
     expertButton.setBounds (buttons.removeFromLeft (96).reduced (0, 2));
     buttons.removeFromLeft (6);
     for (auto* c : { &swapButton, &splitButton, &mergeButton, &notesButton, &rhythmButton, &varyButton }) c->setVisible (false);
+    // Experten-Werkzeuge in einer eigenen, zweiten Zeile
+    transformButton.setVisible (expert);
+    juce::Rectangle<int> ex;
+    if (expert) ex = g.removeFromTop (32);
+    if (expert)
+    {
+        transformButton.setBounds (ex.removeFromLeft (130).reduced (0, 2));
+        ex.removeFromLeft (8);
+    }
     if (expert && leadView)
     {
         for (auto* c : { &swapButton, &splitButton, &mergeButton, &notesButton }) c->setVisible (true);
-        swapButton.setBounds (buttons.removeFromLeft (124).reduced (0, 2));
-        buttons.removeFromLeft (4);
-        splitButton.setBounds (buttons.removeFromLeft (66).reduced (0, 2));
-        buttons.removeFromLeft (4);
-        mergeButton.setBounds (buttons.removeFromLeft (112).reduced (0, 2));
-        buttons.removeFromLeft (4);
-        notesButton.setBounds (buttons.removeFromLeft (86).reduced (0, 2));
+        swapButton.setBounds (ex.removeFromLeft (124).reduced (0, 2));
+        ex.removeFromLeft (4);
+        splitButton.setBounds (ex.removeFromLeft (66).reduced (0, 2));
+        ex.removeFromLeft (4);
+        mergeButton.setBounds (ex.removeFromLeft (112).reduced (0, 2));
+        ex.removeFromLeft (4);
+        notesButton.setBounds (ex.removeFromLeft (86).reduced (0, 2));
     }
     else if (expert)
     {
         for (auto* c : { &rhythmButton, &notesButton, &varyButton }) c->setVisible (true);
-        rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
-        buttons.removeFromLeft (4);
-        notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
-        buttons.removeFromLeft (4);
-        varyButton.setBounds (buttons.removeFromLeft (80).reduced (0, 2));
+        rhythmButton.setBounds (ex.removeFromLeft (110).reduced (0, 2));
+        ex.removeFromLeft (4);
+        notesButton.setBounds (ex.removeFromLeft (90).reduced (0, 2));
+        ex.removeFromLeft (4);
+        varyButton.setBounds (ex.removeFromLeft (80).reduced (0, 2));
     }
     buttons.removeFromLeft (12);
     backButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
@@ -2206,8 +2235,8 @@ void FractalKeysEditor::resized()
     }
     statusLabel.setBounds (buttons);
 
-    g.removeFromTop (6);
-    auto rollRow = g.removeFromTop (262);
+    g.removeFromTop (expert ? 2 : 6);
+    auto rollRow = g.removeFromTop (expert ? 228 : 262);
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);

@@ -204,3 +204,15 @@ Der Arp ist unabhängig: Oben **ARP** einschalten – er arpeggiert deine Tasten
 - **PLAYBACK**: Thru (Originalnote klingt mit), Offset, Repeats (∞ oder Anzahl), Gate (Länge), Chance.
 - **RETRIGGER**: Launch (neue Phrase), Jede neue Note, Alle 1/2/4 Takte.
 - **STEPS** unten: bis 16 Steps, jeder mit eigener Aktion, Tempo, Chance, Oktave.
+
+## VERWANDELN (Generator → EXPERTE ▸ → VERWANDELN ▾)
+Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, sonst das ganze Pattern. Cmd+Z macht es rückgängig.
+- **Spiegel**: Tonfolge rückwärts, der Groove bleibt auf dem Beat.
+- **Umkehrung (negative DNA)**: jeder Schritt in die Gegenrichtung, Achse = erster Ton.
+- **Transponieren ±1 Stufe**.
+- **Quart-Verwandlung (x5) / Quint-Verwandlung (x7)**: Halbtonschritte werden zu Quarten bzw. Quinten (wie die Strahlen im Stern), danach in deine Skala gelegt.
+- **Intervalle dehnen / stauchen**: alle Abstände zum ersten Ton doppelt bzw. halb so groß.
+- **Rhythmisch verschieben ◀ / ▶**: um einen Step versetzen.
+- **Fragmentieren**: ein kurzes Motiv herausnehmen und wiederholen.
+- **Wiederholen + variieren**: zweite Hälfte = leicht veränderte Wiederholung der ersten.
+- **Skalen-Neukombination**: Rhythmus bleibt, die Töne werden neu verteilt.

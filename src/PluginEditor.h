@@ -211,6 +211,7 @@ private:
     juce::TextButton splitButton { "Teilen" };
     juce::TextButton glitchButton { "GLITCH" };
     juce::TextButton fillButton { "FILL" };
+    juce::TextButton transformButton { juce::String::fromUTF8 ("VERWANDELN ▾") };
     juce::TextButton chapterButtons[7];
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;

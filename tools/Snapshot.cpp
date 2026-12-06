@@ -23,6 +23,8 @@ int main (int argc, char** argv)
         if (cat == 1) proc.setParamIndex ("genLength", 3);
         proc.dice();
         if (cat == 1) proc.glitch (false);
+        if (cat != 1) proc.apvts.state.setProperty ("expert", true, nullptr);   // Experten-Zeile prüfen
+        if (cat == 2) proc.transformPattern (psy::transform::Invert, {});
         proc.playingStep = 5;
 
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());

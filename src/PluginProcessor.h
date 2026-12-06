@@ -10,6 +10,7 @@
 #include "core/Muster.h"
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
+#include "core/Transform.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -86,6 +87,7 @@ public:
     std::atomic<bool> jCluster { false };
     juce::String diceSelection (const std::vector<int>& selection);
     juce::String fillSelection (const std::vector<int>& selection);
+    juce::String transformPattern (int type, const std::vector<int>& selection);
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
     std::atomic<bool> patternHasGlide { false };

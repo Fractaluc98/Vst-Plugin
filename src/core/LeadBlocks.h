@@ -17,7 +17,7 @@ namespace psy
 {
 inline const std::vector<const char*>& leadLevelNames()
 {
-    static const std::vector<const char*> n = { "1 Pro Kick", "2 Geteilt", "3 Achtel", "4 Sechzehntel", "5 Wörter", "6 Fallen" };
+    static const std::vector<const char*> n = { "1 Pro Kick", "2 Geteilt", "3 Achtel", "4 16tel", "5 Wörter", "6 Fallen" };
     return n;
 }
 inline const std::vector<const char*>& leadAnswerNames()

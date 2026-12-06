@@ -233,6 +233,28 @@ void StepView::paint (juce::Graphics& g)
         auto c = (isRoot ? green : magenta).withMultipliedBrightness (0.55f + 0.45f * s.velocity);
         if (i == playing) c = juce::Colours::white;
 
+        if (std::abs (s.ratchet) > 1)
+        {
+            // Roll/Glitch: jede kleine Note einzeln, Helligkeit = ihre Velocity
+            const int rr = std::abs (s.ratchet);
+            const float sw = geo.colW / (float) rr;
+            for (int k = 0; k < rr; ++k)
+            {
+                const float v = ratchetSubVelocity (p, i, k);
+                auto sr = juce::Rectangle<float> (x + 1.0f + (float) k * sw, r.getY(), std::max (2.0f, sw - 1.5f), r.getHeight());
+                const auto sc = (isRoot ? green : magenta).withMultipliedBrightness (0.45f + 0.55f * v);
+                g.setColour (sc.withAlpha (0.3f));
+                g.fillRoundedRectangle (sr.expanded (1.0f), 2.0f);
+                g.setColour (i == playing ? juce::Colours::white : sc);
+                g.fillRoundedRectangle (sr, 1.5f);
+            }
+            if (sel.count (i) > 0)
+            {
+                g.setColour (juce::Colours::white);
+                g.drawRoundedRectangle (r.withWidth (geo.colW - 1.0f).expanded (1.0f), 3.0f, 1.5f);
+            }
+            continue;
+        }
         g.setColour (c.withAlpha (0.25f));                     // Frost-Leuchten
         g.fillRoundedRectangle (r.expanded (1.5f), 4.0f);
         g.setGradientFill (juce::ColourGradient (c.brighter (0.35f), r.getX(), r.getY(), c.darker (0.15f), r.getX(), r.getBottom(), false));
@@ -308,6 +330,19 @@ void StepView::paint (juce::Graphics& g)
             const float bh = vh * juce::jlimit (0.0f, 1.0f, s.velocity);
             const bool isSel = sel.count (i) > 0;
             const auto c = isSel ? juce::Colours::white : (posMod (s.degree, n) == 0 ? green : magenta);
+            if (std::abs (s.ratchet) > 1)
+            {
+                const int rr = std::abs (s.ratchet);
+                for (int k = 0; k < rr; ++k)
+                {
+                    const float sx = x + geo.colW * (float) k / (float) rr;
+                    const float sh = vh * ratchetSubVelocity (p, i, k);
+                    g.setColour (c.withAlpha (0.9f));
+                    g.fillRect (sx + 0.5f, top + vh - sh, 1.8f, sh);
+                    g.fillEllipse (sx - 0.8f, top + vh - sh - 2.0f, 4.0f, 4.0f);
+                }
+                continue;
+            }
             g.setColour (c.withAlpha (0.85f));
             g.fillRect (x + 1.0f, top + vh - bh, 2.5f, bh);                     // Stiel wie in Cubase
             g.fillEllipse (x - 0.5f, top + vh - bh - 2.5f, 5.5f, 5.5f);
@@ -636,6 +671,8 @@ bool StepView::keyPressed (const juce::KeyPress& key)
         return true;
     }
     if (key == juce::KeyPress::escapeKey) { sel.clear(); repaint(); return true; }
+    if (key == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { proc.historyBack(); sel.clear(); repaint(); return true; }
+    if (key == juce::KeyPress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { proc.historyForward(); sel.clear(); repaint(); return true; }
 
     // nur gültige, noch vorhandene Noten behalten
     for (auto it = sel.begin(); it != sel.end();)
@@ -1252,8 +1289,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     infoLabel.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (infoLabel);
     showInfo (U ("Tipp: MIDI-Datei einfach aufs Plugin ziehen – Tonart wird erkannt."));
-    backButton.onClick = [this] { proc.historyBack(); };
-    fwdButton.onClick = [this] { proc.historyForward(); };
+    backButton.onClick = [this] { proc.historyBack(); showInfo (U ("Undo – einen Schritt zurück (auch Cmd + Z in der Pianoroll).")); };
+    fwdButton.onClick = [this] { proc.historyForward(); showInfo (U ("Redo – wieder vor (Cmd + Shift + Z).")); };
+    presetPrev.onClick = [this] { stepPreset (-1); };
+    presetNext.onClick = [this] { stepPreset (+1); };
+    addAndMakeVisible (presetPrev);
+    addAndMakeVisible (presetNext);
     unlockButton.onClick = [this]
     {
         auto pat = proc.getPattern();
@@ -1562,7 +1603,11 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 3; ++i) modeButtons[i].setBounds (modes.removeFromLeft (mw).reduced (2, 0));
         arpButton.setBounds (modes.removeFromLeft (mw).reduced (2, 0).withTrimmedLeft (6));
         row2.removeFromLeft (16);
-        presetBox.setBounds (row2.removeFromLeft (300).reduced (0, 3));
+        presetPrev.setBounds (row2.removeFromLeft (28).reduced (0, 3));
+        row2.removeFromLeft (2);
+        presetBox.setBounds (row2.removeFromLeft (250).reduced (0, 3));
+        row2.removeFromLeft (2);
+        presetNext.setBounds (row2.removeFromLeft (28).reduced (0, 3));
         row2.removeFromLeft (6);
         importButton.setBounds (row2.removeFromLeft (110).reduced (0, 2));
         row2.removeFromLeft (4);
@@ -1708,9 +1753,9 @@ void FractalKeysEditor::resized()
         varyButton.setBounds (buttons.removeFromLeft (80).reduced (0, 2));
     }
     buttons.removeFromLeft (12);
-    backButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
-    historyLabel.setBounds (buttons.removeFromLeft (56));
-    fwdButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
+    backButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
+    historyLabel.setBounds (buttons.removeFromLeft (44));
+    fwdButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
     buttons.removeFromLeft (12);
     unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
     buttons.removeFromLeft (4);
@@ -1816,6 +1861,23 @@ void FractalKeysEditor::refreshLibrary()
         libraryBox.setTextWhenNothingSelected (U ("Bibliothek: erst „Ordner…“ wählen"));
     else
         libraryBox.setTextWhenNothingSelected (U ("Bibliothek: ") + juce::String (libraryList.size()) + U (" Basslines…"));
+}
+
+void FractalKeysEditor::stepPreset (int dir)
+{
+    // alle wählbaren Einträge der Liste (auch in Untermenüs) der Reihe nach
+    std::vector<int> ids;
+    for (int i = 0; i < presetBox.getNumItems(); ++i)
+    {
+        const int id = presetBox.getItemId (i);
+        if (id > 0 && id != 999 && presetBox.isItemEnabled (id)) ids.push_back (id);
+    }
+    if (ids.empty()) return;
+    const int cur = presetBox.getSelectedId();
+    auto it = std::find (ids.begin(), ids.end(), cur);
+    int idx = it == ids.end() ? (dir > 0 ? -1 : 0) : (int) (it - ids.begin());
+    idx = (idx + dir + (int) ids.size()) % (int) ids.size();
+    presetBox.setSelectedId (ids[(size_t) idx], juce::sendNotificationSync);
 }
 
 void FractalKeysEditor::refreshPresetList()

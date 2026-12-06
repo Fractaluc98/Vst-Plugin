@@ -174,7 +174,9 @@ private:
     juce::TextButton glitchButton { "GLITCH" };
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
-    juce::TextButton backButton { "<" }, fwdButton { ">" };
+    juce::TextButton backButton { juce::String::fromUTF8 ("↶ Undo") }, fwdButton { juce::String::fromUTF8 ("Redo ↷") };
+    juce::TextButton presetPrev { juce::String::fromUTF8 ("◀") }, presetNext { juce::String::fromUTF8 ("▶") };
+    void stepPreset (int dir);
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };
     juce::TextButton clearButton { juce::String::fromUTF8 ("Leeren") };
     juce::TextButton saveButton { "MIDI speichern..." };

@@ -795,6 +795,22 @@ private:
 // Pattern -> Notenliste (für MIDI-Export)
 struct NoteEvent { double startSteps, lengthSteps; int note; float velocity; };
 
+// Roll/Glitch: Lautstärke jeder kleinen Note. Folgen mehrere Roll-Noten direkt aufeinander,
+// läuft die Rampe durchgehend über alle (wie ein echter Roll), statt in jeder Note neu zu starten.
+inline float ratchetSubVelocity (const Pattern& p, int i, int k)
+{
+    const auto& s = p.steps[(size_t) i];
+    const int r = std::clamp (std::abs (s.ratchet), 1, 4);
+    if (r <= 1) return s.velocity;
+    const bool falling = s.ratchet < 0;
+    const int prev = (i - 1 + p.length()) % p.length();
+    const auto& ps = p.steps[(size_t) prev];
+    const bool chained = i > 0 && ps.on && std::abs (ps.ratchet) > 1 && ((ps.ratchet < 0) == falling);
+    float from = chained ? ps.velocity : s.velocity * (falling ? 1.25f : 0.45f);
+    const float t = (float) (k + 1) / (float) r;
+    return std::clamp (from + (s.velocity - from) * t, 0.05f, 1.0f);
+}
+
 // Glide-Anteil: genau share * Anzahl Noten bekommen Glide (zufällig verteilt, gleicher Seed = gleiche Auswahl)
 inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
 {
@@ -826,7 +842,6 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
             const int note = key.degreeToNote (baseDegree + s.degree);
             if (note < 0 || note > 127) continue;
             const int r = std::clamp (std::abs (s.ratchet), 1, 4);
-            const bool falling = s.ratchet < 0;
             if (r <= 1)
                 out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
             else
@@ -835,8 +850,7 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
                 const double whole = 1.0;   // ein Step
                 const double sub = whole / r;
                 for (int k = 0; k < r; ++k)
-                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note,
-                                     std::clamp (s.velocity * (0.45f + 0.55f * (float) (falling ? r - k : k + 1) / (float) r), 0.05f, 1.0f) });
+                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note, ratchetSubVelocity (p, i, k) });
             }
         }
     return out;

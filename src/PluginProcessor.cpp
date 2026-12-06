@@ -1027,11 +1027,10 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             {
                 // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt (oder fällt) an
                 const int r = juce::jlimit (2, 4, std::abs (st.ratchet));
-                const bool falling = st.ratchet < 0;
                 const double sub = L * samplesPerBeat / r;
                 for (int k = 0; k < r; ++k)
                 {
-                    const float v = juce::jlimit (0.05f, 1.0f, st.velocity * (0.45f + 0.55f * (float) (falling ? r - k : k + 1) / (float) r));
+                    const float v = ratchetSubVelocity (playPat, idx, k);
                     if (k == 0) seqNoteOn (note, v, sub * 0.8, s, channel);
                     else pendingOns.push_back ({ note, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
                 }

@@ -1,0 +1,148 @@
+#pragma once
+// Step-Arpeggiator: bis zu 16 Steps, jeder mit eigener Aktion, eigenem Tempo,
+// eigener Chance und Oktave. Dazu Wiederholungen, Versatz, Transponieren (Shift/Range),
+// globale Chance und Gate. Plattformunabhängig, im Audio-Thread und beim MIDI-Export nutzbar.
+#include "Theory.h"
+#include <vector>
+#include <random>
+#include <algorithm>
+
+namespace psy
+{
+enum class ArpAction { Next = 0, Prev, Same, Random, Chord, Rest, Tie };
+
+inline const std::vector<const char*>& arpActionNames()
+{
+    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten" };
+    return n;
+}
+// kurze Anzeige im Step-Feld
+inline const std::vector<const char*>& arpActionShort()
+{
+    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten" };
+    return n;
+}
+
+constexpr int kMaxArpSteps = 16;
+
+struct ArpStepDef
+{
+    int action = 0;        // ArpAction
+    int rate = -1;         // -1 = globales Tempo, sonst Index in die Tempo-Liste
+    float chance = 1.0f;   // 0..1
+    int oct = 0;           // -2..+2
+};
+
+struct ArpSettings
+{
+    int numSteps = 8;
+    double globalBeats = 0.25;   // Länge eines Steps beim globalen Tempo (in Vierteln)
+    double gate = 0.5;           // Anteil der Step-Länge
+    float chance = 1.0f;
+    int repeats = 0;             // 0 = endlos, sonst so viele Durchläufe der Steps
+    int offset = 0;              // Start-Step
+    int shift = 0;               // Transponieren pro Durchlauf durch die Töne (Skalen-Stufen)
+    int range = 0;               // nach so vielen Durchläufen zurück auf 0 (0 = aus)
+    ArpStepDef steps[kMaxArpSteps];
+};
+
+struct ArpEvent
+{
+    std::vector<int> notes;      // leer = Pause
+    double lengthBeats = 0.25;   // bis zum nächsten Step
+    double gateBeats = 0.125;    // wie lang die Noten klingen
+    bool tie = false;            // vorige Noten weiterklingen lassen
+    int step = 0;
+};
+
+class StepArpEngine
+{
+public:
+    void reset (const ArpSettings& s)
+    {
+        stepIdx = std::max (0, s.offset) % std::max (1, s.numSteps);
+        ptr = -1; transposePasses = 0; stepCount = 0; done = false;
+    }
+
+    bool finished() const { return done; }
+
+    // rateBeats(index) -> Länge in Vierteln für einen Tempo-Index
+    template <typename RateFn>
+    ArpEvent next (const std::vector<int>& pool, const ArpSettings& s, const Key& key, std::mt19937& rng, RateFn rateBeats)
+    {
+        ArpEvent ev;
+        const int n = std::max (1, std::min (kMaxArpSteps, s.numSteps));
+        if (stepIdx >= n) stepIdx = 0;
+        const auto& st = s.steps[stepIdx];
+        ev.step = stepIdx;
+        ev.lengthBeats = st.rate < 0 ? s.globalBeats : rateBeats (st.rate);
+        ev.gateBeats = ev.lengthBeats * std::clamp (s.gate, 0.02, 1.5);
+
+        const int size = (int) pool.size();
+        if (! done && size > 0)
+        {
+            auto advance = [&] (int dir)
+            {
+                if (ptr < 0) { ptr = dir >= 0 ? 0 : size - 1; return; }
+                const int np = ptr + dir;
+                if (np >= size || np < 0) wrap();
+                ptr = ((np % size) + size) % size;
+            };
+            std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+            const auto action = (ArpAction) st.action;
+            std::vector<int> notes;
+            switch (action)
+            {
+                case ArpAction::Next:   advance (1);  notes.push_back (pool[(size_t) ptr]); break;
+                case ArpAction::Prev:   advance (-1); notes.push_back (pool[(size_t) ptr]); break;
+                case ArpAction::Same:   if (ptr < 0) ptr = 0; notes.push_back (pool[(size_t) ptr]); break;
+                case ArpAction::Random:
+                    ptr = std::uniform_int_distribution<int> (0, size - 1) (rng);
+                    notes.push_back (pool[(size_t) ptr]);
+                    break;
+                case ArpAction::Chord:
+                {
+                    for (int v : pool)
+                        if (std::find (notes.begin(), notes.end(), v) == notes.end()) notes.push_back (v);
+                    std::sort (notes.begin(), notes.end());
+                    if (notes.size() > 8) notes.resize (8);
+                    break;
+                }
+                case ArpAction::Rest: break;
+                case ArpAction::Tie:  ev.tie = true; break;
+            }
+
+            const bool play = uni (rng) < st.chance * s.chance;
+            if (play)
+            {
+                const int trans = s.range > 0 ? (transposePasses % (s.range + 1)) * s.shift : transposePasses * s.shift;
+                for (int v : notes)
+                {
+                    int out = v;
+                    if (trans != 0)
+                        out = key.degreeToNote (key.nearestDegree (v) + trans);
+                    out += 12 * st.oct;
+                    if (out >= 0 && out <= 127) ev.notes.push_back (out);
+                }
+            }
+            else
+                ev.tie = false;
+        }
+
+        // nächster Step
+        ++stepIdx;
+        if (stepIdx >= n)
+        {
+            stepIdx = 0;
+            ++stepCount;
+            if (s.repeats > 0 && stepCount >= s.repeats) done = true;
+        }
+        return ev;
+    }
+
+private:
+    int stepIdx = 0, ptr = -1, transposePasses = 0, stepCount = 0;
+    bool done = false;
+    void wrap() { ++transposePasses; if (transposePasses > 64) transposePasses = 0; }
+};
+} // namespace psy

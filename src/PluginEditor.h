@@ -74,6 +74,32 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Arp-Sequenzer: Steps mit Aktion, Tempo, Chance und Oktave + Vorschau der Noten
+class ArpStepView : public juce::Component
+{
+public:
+    explicit ArpStepView (FractalKeysProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    std::function<void (const juce::String&)> onInfo;
+
+private:
+    FractalKeysProcessor& proc;
+    enum Row { RowNumber, RowAction, RowRate, RowChance, RowOct, RowPreview, RowNone };
+    struct Layout { float colW, x0; juce::Rectangle<float> rows[6]; };
+    Layout layout() const;
+    Row rowAt (juce::Point<float>, int& col) const;
+    void setStepParam (int step, const char* field, float value);
+    float stepParam (int step, const char* field) const;
+    int dragCol = -1;
+    Row dragRow = RowNone;
+    float dragStartVal = 0.0f;
+    float dragStartY = 0.0f;
+};
+
+// ---------------------------------------------------------------------------
 // Feld, aus dem man das Pattern als MIDI-Clip nach Cubase zieht
 class MidiDragBox : public juce::Component
 {
@@ -123,7 +149,12 @@ private:
     PsyLook look;
     std::map<juce::String, Ctrl> ctrls;
 
-    juce::TextButton modeButtons[4];
+    juce::TextButton modeButtons[3];
+    juce::TextButton arpButton { "ARP" };
+    std::unique_ptr<APVTS::ButtonAttachment> arpButtonAtt;
+    juce::Rectangle<int> panelArpSeq;
+    int lastModeShown = -1;
+    int arpTick = 0;
     juce::TextButton catButtons[3];
     int lastCategory = -1;
     void setCategory (int c);
@@ -152,6 +183,7 @@ private:
     juce::Label historyLabel;
     juce::Label statusLabel;
     StepView stepView;
+    ArpStepView arpView;
     MidiDragBox dragBox;
     std::unique_ptr<juce::FileChooser> chooser;
 

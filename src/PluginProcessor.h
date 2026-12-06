@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "core/Melody.h"
+#include "core/StepArp.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -87,6 +88,10 @@ public:
     float value (const char* id) const;
     void setParamIndex (const char* id, int index);
 
+    psy::ArpSettings currentArpSettings() const;
+    std::vector<psy::NoteEvent> renderArp (double totalBeats, uint32_t seed) const;   // Vorschau / Export
+    std::atomic<int> playingArpStep { -1 };
+
     static juce::StringArray rateNames();
     static double rateToBeats (int index);
 
@@ -118,6 +123,12 @@ private:
     int arpIndex = 0;
     int64_t patIndex = 0;
     bool restartSeq = false;
+    psy::StepArpEngine arpEngine;
+    std::mt19937 arpRng { 12345u };
+    double arpNextBeat = 0.0;
+    bool arpRunning = false;
+    bool lastArpOn = false;
+    std::vector<int> lastArpNotes;
 
     double sr = 44100.0;
     int64_t sampleClock = 0;
@@ -144,6 +155,8 @@ private:
     void runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
                        bool hostPlaying, int mode, int channel);
     std::vector<int> notesForArp() const;
+    std::vector<int> arpPool (const std::vector<int>& notes) const;
+    void runArp (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
     const std::vector<HeldKey>& activeKeys() const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)

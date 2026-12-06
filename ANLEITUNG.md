@@ -51,6 +51,31 @@ Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen 
 - **Preset speichern…** speichert alles (Tonart, Pattern, alle Regler) in `Dokumente/FractalKeys/Presets`. Eigene Presets erscheinen in der Liste unter „Eigene Presets“.
 - Hinweis: MIDI-Dateien bekannter Songs sind urheberrechtlich geschützt. Für dich privat zum Üben/Experimentieren kannst du sie laden; in veröffentlichten Tracks bräuchtest du für erkennbar übernommene Melodien die Erlaubnis der Rechteinhaber.
 
+## Modi & ARP
+
+Oben gibt es drei Modi: **NOTEN**, **AKKORDE** und **PATTERN**. Daneben ist der **ARP**-Knopf, ein An/Aus-Schalter.
+
+- **NOTEN + ARP:** Die gehaltenen Tasten werden arpeggiert.
+- **AKKORDE + ARP:** Jede Taste wird zum Akkord, und der Akkord wird arpeggiert.
+- **PATTERN:** Taste halten spielt das Pattern aus der Pianoroll, so wie es dort angezeigt wird. C3 bzw. der Grundton in Oktave 3 spielt es unverändert, andere Tasten transponieren es.
+
+In NOTEN und AKKORDE zeigt der untere Bereich den **ARP-SEQUENZER** mit bis zu 16 Steps. Pro Step stellst du ein:
+
+- **Aktion:** Weiter, Zurück, Gleich, Zufall, Akkord (alle Töne), Pause, Halten (vorige Note klingt weiter)
+- **Tempo:** „—“ = Arp-Tempo, oder ein eigener Notenwert nur für diesen Step
+- **Chance:** Wahrscheinlichkeit, dass der Step spielt. Über mehrere Balken ziehen „malt“ die Werte.
+- **Oktave:** −2 bis +2
+
+Globale Regler:
+
+- **Steps:** Anzahl der Steps
+- **Chance:** gilt für alle Steps
+- **Repeats:** ∞ oder eine feste Anzahl Durchläufe
+- **Offset:** Start-Step
+- **Transpose / Range:** Der Arp steigt pro Durchlauf um Skalen-Stufen und springt nach *Range* Durchläufen zurück.
+
+Die Vorschau unten zeigt, was aus dem Grundton bzw. Grundakkord wird. Ist ARP an, exportieren das Drag-Feld und „MIDI speichern“ den Arp (1 Takt pro Wiederholung).
+
 ## Generator – drei Kategorien
 
 Oben im Generator wählst du die **Kategorie**. Jede zeigt nur ihre passenden Regler, hat ihre eigene Oktave und würfelt beim Umschalten sofort ein passendes Pattern.

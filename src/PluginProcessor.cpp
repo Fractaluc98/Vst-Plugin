@@ -216,6 +216,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("journeyBars", "Reise: Länge pro Kapitel", StringArray { String::fromUTF8 ("Natürlich"), "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 0);
     integer ("journeyOct", "Reise: Oktave", -2, 2, 0);
     boolean ("journeySoft", "Reise: Cluster weich", true);
+    real ("journeyChaos", "Reise: Intelligenz <-> Chaos", 0.0f, 1.0f, 0.0f);
+    boolean ("journeyEvolve", "Reise: Entwickeln", false);
     for (int c = 0; c < 7; ++c)
         boolean (("jCh" + juce::String (c)).toRawUTF8(), (String::fromUTF8 ("Reise-Kapitel ") + juce::String (c + 1)).toRawUTF8(), true);
     choice ("chordLen", "Akkord-Länge", StringArray { String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte" }, 1);
@@ -727,7 +729,16 @@ psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
         if (flag (("jCh" + juce::String (c)).toRawUTF8())) s.chapterMask |= 1u << c;
     s.softCluster = flag ("journeySoft");
     s.snap = flag ("musterSnap");
+    s.chaos = value ("journeyChaos");
+    s.seed = jSeed.load();
     return s;
+}
+
+void FractalKeysProcessor::journeyDice()
+{
+    jSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    apvts.state.setProperty ("jSeed", (int) jSeed.load(), nullptr);
+    jRebuild = true;
 }
 
 std::vector<NoteEvent> FractalKeysProcessor::renderJourney() const
@@ -749,14 +760,32 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
     const auto& keys = activeKeys();
     if (keys.empty()) { jRunning = false; jChapter = -1; jMask = 0; journeyNotes.clear(); return; }
     const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    auto buildEvents = [this] (int pass)
+    {
+        auto st = currentJourneySettings();
+        st.pass = pass;
+        jEvents = psy::journey::build (jRootNote, st, currentKey());
+        jTotal = psy::journey::totalLength (jEvents);
+        jLastChaos = st.chaos;
+    };
     if (! jRunning)
     {
-        jEvents = psy::journey::build (keys.front().inNote + 12 * param ("journeyOct"), currentJourneySettings(), currentKey());
-        jTotal = psy::journey::totalLength (jEvents);
+        jRootNote = keys.front().inNote + 12 * param ("journeyOct");
+        jPass = 0;
+        jRebuild = false;
+        buildEvents (0);
         if (jEvents.empty() || jTotal <= 0.0) return;
         jRunning = true;
         jStartBeat = beatFrom;
         jNext = 0;
+    }
+    else if (jRebuild.exchange (false) || std::abs (value ("journeyChaos") - jLastChaos) > 0.005f)
+    {
+        // NEU WÜRFELN bzw. Chaos-Regler gedreht: neue Melodie, Position im Ablauf bleibt
+        buildEvents (jPass);
+        if (jEvents.empty() || jTotal <= 0.0) { jRunning = false; return; }
+        jNext = 0;
+        while (jNext < jEvents.size() && jStartBeat + jEvents[jNext].start < beatFrom) ++jNext;
     }
     if (jStartBeat > beatTo + 8.0 || jStartBeat + jTotal < beatFrom - 8.0) { jStartBeat = beatFrom; jNext = 0; }
     int vMin = param ("velMin"), vMax = param ("velMax");
@@ -765,7 +794,17 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
     int guard = 0;
     while (guard++ < 256)
     {
-        if (jNext >= jEvents.size()) { jStartBeat += jTotal; jNext = 0; }
+        if (jNext >= jEvents.size())
+        {
+            jStartBeat += jTotal;
+            jNext = 0;
+            // Entwickeln: jeder Durchlauf ein Stück anders (nur mit Chaos)
+            if (flag ("journeyEvolve") && value ("journeyChaos") > 0.001f)
+            {
+                buildEvents (++jPass);
+                if (jEvents.empty() || jTotal <= 0.0) { jRunning = false; break; }
+            }
+        }
         const auto& e = jEvents[jNext];
         const double at = jStartBeat + e.start;
         if (at >= beatTo) break;
@@ -2469,6 +2508,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
         apvts.replaceState (state);
+        if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
         {
             const auto toks = juce::StringArray::fromTokens (state.getProperty ("lfoPts").toString(), ",", "");
             for (int a = 0; a < psy::lfo::numLfos; ++a)

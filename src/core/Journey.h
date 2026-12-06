@@ -9,7 +9,9 @@
 //  7 Torus           – die Spitzen der Pole verbinden sich: weich atmende Dreiklänge, am Ende die leere Mitte
 // Zeit in Beats (Viertel). Alles relativ zur gespielten Taste.
 #include "Muster.h"
+#include <algorithm>
 #include <cmath>
+#include <random>
 #include <vector>
 
 namespace psy::journey
@@ -43,6 +45,10 @@ struct Settings
     unsigned chapterMask = 0x7f; // welche Kapitel laufen
     bool softCluster = true;     // Zusammenklänge auf höchstens 4 Töne begrenzen
     bool snap = false;           // in die Skala einrasten
+    // Intelligenz <-> Chaos: 0 = die Reise wie gebaut, höher = neue Melodien aus dem Material (immer in der Skala)
+    float chaos = 0.0f;
+    uint32_t seed = 1;           // NEU WÜRFELN
+    int pass = 0;                // "Entwickeln": Nummer des Durchlaufs
 };
 
 namespace detail
@@ -155,6 +161,293 @@ namespace detail
     }
 }
 
+// ============================================================================
+//  Intelligenz <-> Chaos: aus dem Material eines Kapitels neue Melodien bauen.
+//  Regeln: nur Skalentöne, Akkordtöne auf schweren Zählzeiten, Motive mit Frage/Antwort,
+//  keine Sprünge über eine Oktave, nach großem Sprung Gegenbewegung, Phrasenende auf Grundton/Quinte.
+//  Die Länge jedes Kapitels bleibt gleich -> passt weiter ins Arrangement.
+// ============================================================================
+namespace chaos
+{
+    struct Step { bool on = false; int len = 1; int deg = 0; float vel = 0.8f; };
+
+    inline int third (int n) { return (int) std::lround (2.0 * n / 7.0); }
+    inline int fifth (int n) { return (int) std::lround (4.0 * n / 7.0); }
+    inline bool chordTone (int d, int rootDeg, int n)
+    {
+        const int p = posMod (d - rootDeg, n);
+        return p == 0 || p == third (n) || p == fifth (n);
+    }
+    inline int nearestChordTone (int d, int rootDeg, int n)
+    {
+        for (int k = 0; k <= n; ++k)
+        {
+            if (chordTone (d - k, rootDeg, n)) return d - k;   // bei Gleichstand nach unten (löst auf)
+            if (chordTone (d + k, rootDeg, n)) return d + k;
+        }
+        return d;
+    }
+    // Grundton oder Quinte, nahe am letzten Ton
+    inline int resolveTone (int d, int rootDeg, int n)
+    {
+        int best = d, bestDist = 1000;
+        for (int o = -2; o <= 3; ++o)
+            for (int t : { 0, fifth (n) })
+            {
+                const int c = rootDeg + o * n + t;
+                if (std::abs (c - d) < bestDist) { bestDist = std::abs (c - d); best = c; }
+            }
+        return best;
+    }
+    inline int fold (int d, int lo, int hi, int n)
+    {
+        while (d < lo) d += n;
+        while (d > hi) d -= n;
+        return d;
+    }
+
+    struct Walker
+    {
+        std::mt19937& r; int n; int rootDeg; float chaos; int lo, hi;
+        int lastMove = 0;
+        float uni() { return std::uniform_real_distribution<float> (0.0f, 1.0f) (r); }
+
+        int next (int prev, bool strong)
+        {
+            // Schritte bevorzugt, Sprünge mit mehr Chaos häufiger, nie mehr als eine Oktave
+            struct Opt { int mv; float w; };
+            std::vector<Opt> opts {
+                { 0, 0.8f }, { 1, 5.0f }, { -1, 5.0f }, { 2, 3.0f }, { -2, 3.0f }, { 3, 1.2f }, { -3, 1.2f },
+                { 4, 0.3f + 1.0f * chaos }, { -4, 0.3f + 1.0f * chaos }, { n, 0.6f * chaos }, { -n, 0.6f * chaos } };
+            float sum = 0.0f;
+            for (auto& o : opts)
+            {
+                if (std::abs (lastMove) >= 3 && o.mv * lastMove > 0) o.w = 0.0f;   // nach großem Sprung: Gegenbewegung
+                const int c = prev + o.mv;
+                if (c < lo || c > hi) o.w = 0.0f;
+                sum += o.w;
+            }
+            int d = prev;
+            if (sum > 0.0f)
+            {
+                float x = uni() * sum;
+                for (auto& o : opts) if ((x -= o.w) <= 0.0f) { d = prev + o.mv; break; }
+            }
+            if (strong && ! chordTone (d, rootDeg, n) && uni() < 0.8f - 0.4f * chaos)
+                d = nearestChordTone (d, rootDeg, n);
+            d = fold (d, lo, hi, n);
+            lastMove = d - prev;
+            return d;
+        }
+    };
+
+    // Eine Melodie-Strecke (nur Einzeltöne) neu erfinden. Raster u Beats, startBeat für schwere Zählzeiten.
+    inline std::vector<Step> melody (const std::vector<Step>& orig, double u, double startBeat,
+                                     int rootDeg, int n, float chaos, std::mt19937& r, int prevDeg = -100000)
+    {
+        const int N = (int) orig.size();
+        std::vector<Step> out ((size_t) N);
+        if (N == 0) return out;
+        Walker w { r, n, rootDeg, chaos, rootDeg - n, rootDeg + 2 * n };
+        auto uni = [&] { return w.uni(); };
+        auto strongAt = [&] (int i) { const double b = startBeat + i * u; return std::abs (b - std::round (b)) < 1e-4; };
+
+        const int stepsPerBeat = std::max (1, (int) std::lround (1.0 / u));
+        const int M = std::max (1, std::min (N, stepsPerBeat * (N >= 8 * stepsPerBeat ? 4 : 2)));   // Motiv: 1 Takt (lange Strecken) bzw. 2 Viertel
+        std::vector<Step> motif;                 // erstes neues Motiv (relativ zum ersten Ton)
+        int prev = orig[0].deg;
+        for (int s = 0, k = 0; s < N; s += M, ++k)
+        {
+            const int size = std::min (M, N - s);
+            const bool fresh = uni() < chaos * 1.15f;
+            if (! fresh)
+            {
+                // Variation des Originals: mit wenig Chaos nur leicht verändert
+                for (int i = 0; i < size; ++i)
+                {
+                    auto st = orig[(size_t) (s + i)];
+                    if (st.on && i > 0 && uni() < chaos * 0.3f) st.on = false;                       // Pause
+                    if (st.on && uni() < chaos * 0.45f) st.deg = w.next (prev, strongAt (s + i));    // anderer Ton
+                    else if (st.on && uni() < chaos * 0.2f) st.deg += (uni() < 0.5f ? n : -n);       // Oktave
+                    if (st.on) { st.deg = fold (st.deg, w.lo, w.hi, n); prev = st.deg; }
+                    out[(size_t) (s + i)] = st;
+                }
+            }
+            else if (! motif.empty() && uni() < 0.55f)
+            {
+                // Motiv wiederholen (auf neuem Ton) – das Ende antwortet neu
+                const int shift = prev - motif[0].deg + (uni() < 0.5f ? 0 : (uni() < 0.5f ? 1 : -1));
+                const int keepTo = size - 1 - (int) (uni() * 2.0f);
+                for (int i = 0; i < size; ++i)
+                {
+                    Step st = i < (int) motif.size() ? motif[(size_t) i] : Step {};
+                    if (st.on)
+                    {
+                        st.deg = (i <= keepTo) ? fold (st.deg + shift, w.lo, w.hi, n) : w.next (prev, strongAt (s + i));
+                        prev = st.deg;
+                    }
+                    out[(size_t) (s + i)] = st;
+                }
+            }
+            else
+            {
+                // ganz neues Motiv
+                std::vector<Step> blk ((size_t) size);
+                const float density = 0.9f - 0.35f * chaos;
+                for (int i = 0; i < size; ++i)
+                {
+                    Step st;
+                    st.on = (i == 0) || strongAt (s + i) ? uni() < 0.95f || i == 0 : uni() < density;
+                    if (st.on) { st.deg = w.next (prev, strongAt (s + i)); prev = st.deg; }
+                    blk[(size_t) i] = st;
+                }
+                if (motif.empty()) motif = blk;
+                for (int i = 0; i < size; ++i) out[(size_t) (s + i)] = blk[(size_t) i];
+            }
+        }
+        if (! out[0].on) { out[0].on = true; out[0].deg = orig[0].deg; }
+
+        // Längen: bis zum nächsten Ton (max. 2 Schritte, mit Chaos auch länger/kürzer)
+        int lastOn = -1;
+        for (int i = 0; i < N; ++i)
+        {
+            if (! out[(size_t) i].on) continue;
+            int j = i + 1;
+            while (j < N && ! out[(size_t) j].on) ++j;
+            out[(size_t) i].len = std::max (1, std::min (j - i, uni() < chaos * 0.4f ? 4 : 2));
+            out[(size_t) i].vel = strongAt (i) ? 1.0f : 0.74f + 0.12f * uni();
+            lastOn = i;
+        }
+        // Phrasenende: Grundton oder Quinte
+        if (lastOn >= 0)
+        {
+            auto& e = out[(size_t) lastOn];
+            e.deg = resolveTone (e.deg, rootDeg, n);
+            e.len = N - lastOn;
+            e.vel = 0.95f;
+        }
+        // keine Sprünge über eine Oktave (auch nicht zum Ton davor)
+        int p = prevDeg;
+        for (auto& st : out)
+            if (st.on)
+            {
+                if (p > -100000) { while (st.deg - p > n) st.deg -= n; while (p - st.deg > n) st.deg += n; }
+                p = st.deg;
+            }
+        return out;
+    }
+}
+
+namespace detail
+{
+    inline void reimagine (std::vector<Event>& ev, int rootNote, const Settings& s, const Key& key)
+    {
+        if (s.chaos <= 0.001f || ev.empty()) return;
+        const float ch = std::clamp (s.chaos, 0.0f, 1.0f);
+        std::mt19937 r (s.seed * 2654435761u + (uint32_t) s.pass * 40503u + 977u);
+        auto uni = [&] { return std::uniform_real_distribution<float> (0.0f, 1.0f) (r); };
+        const int n = std::max (1, key.size());
+        const int rootDeg = key.nearestDegree (rootNote);
+        auto toNote = [&] (int d) { return std::clamp (key.degreeToNote (d), 0, 127); };
+
+        std::vector<Event> out;
+        size_t i = 0;
+        int lastDeg = -100000, lastChapter = -1;
+        while (i < ev.size())
+        {
+            if (ev[i].chapter != lastChapter) { lastDeg = -100000; lastChapter = ev[i].chapter; }
+            // eine zusammenhängende Strecke Einzeltöne desselben Kapitels
+            if (ev[i].cluster || ev[i].notes.size() != 1)
+            {
+                auto e = ev[i++];
+                // Akkord: mit Chaos manchmal gebrochen (als Arpeggio), sonst Umkehrung
+                if (e.notes.size() >= 2 && uni() < ch * 0.5f)
+                {
+                    std::vector<int> degs;
+                    for (int nn : e.notes) degs.push_back (key.nearestDegree (nn));
+                    std::sort (degs.begin(), degs.end());
+                    const double u = e.length >= 2.0 ? 0.5 : 0.25;
+                    const int cnt = std::max (1, (int) std::floor (e.length / u + 1e-6));
+                    const int shape = (int) (uni() * 3.0f);   // auf, ab, auf-ab
+                    for (int k = 0; k < cnt; ++k)
+                    {
+                        int idx = k % (int) degs.size();
+                        if (shape == 1) idx = (int) degs.size() - 1 - idx;
+                        if (shape == 2) { const int per = 2 * ((int) degs.size() - 1); const int q = per > 0 ? k % per : 0; idx = q < (int) degs.size() ? q : per - q; }
+                        Event a = e;
+                        a.start = e.start + k * u;
+                        a.length = (k == cnt - 1) ? e.start + e.length - a.start : u;
+                        int d = degs[(size_t) idx];
+                        if (lastDeg > -100000) { while (d - lastDeg > n) d -= n; while (lastDeg - d > n) d += n; }   // nie mehr als eine Oktave
+                        a.notes = { toNote (d) };
+                        lastDeg = d;
+                        a.cluster = false;
+                        a.velocity = k == 0 ? e.velocity : e.velocity * 0.85f;
+                        out.push_back (a);
+                    }
+                    continue;
+                }
+                if (e.notes.size() >= 2 && uni() < ch * 0.4f)
+                {
+                    std::sort (e.notes.begin(), e.notes.end());
+                    if (e.notes.front() + 12 <= 127) { e.notes.push_back (e.notes.front() + 12); e.notes.erase (e.notes.begin()); }
+                }
+                out.push_back (e);
+                lastDeg = -100000;   // nach einem Zusammenklang darf die Melodie frei ansetzen
+                continue;
+            }
+            size_t j = i;
+            while (j < ev.size() && ! ev[j].cluster && ev[j].notes.size() == 1 && ev[j].chapter == ev[i].chapter) ++j;
+            double u = 1e9;
+            for (size_t k = i; k < j; ++k) u = std::min (u, ev[k].length);
+            const double t0 = ev[i].start, t1 = ev[j - 1].start + ev[j - 1].length;
+            const int N = std::max (1, (int) std::floor ((t1 - t0) / u + 1e-6));
+            std::vector<chaos::Step> orig ((size_t) N);
+            for (size_t k = i; k < j; ++k)
+            {
+                const int st = std::clamp ((int) std::lround ((ev[k].start - t0) / u), 0, N - 1);
+                orig[(size_t) st] = { true, 1, key.nearestDegree (ev[k].notes[0]), ev[k].velocity };
+            }
+            int gapDeg = orig[0].deg;
+            for (auto& o : orig) { if (o.on) gapDeg = o.deg; else o.deg = gapDeg; }   // Lücken: Ton des Vorgängers merken
+
+            const auto mel = chaos::melody (orig, u, t0, rootDeg, n, ch, r, lastDeg);
+            for (auto& st : mel) if (st.on) lastDeg = st.deg;
+            for (int k = 0; k < N; ++k)
+            {
+                const auto& st = mel[(size_t) k];
+                if (! st.on) continue;
+                const auto& src = ev[std::min (j - 1, i + (size_t) std::min (k, (int) (j - i) - 1))];
+                const double start = t0 + k * u;
+                double len = st.len * u;
+                if (k + st.len >= N) len = t1 - start;   // letzter Ton füllt bis zum Ende der Strecke
+                // Ratchet bei viel Chaos: lange Töne doppelt anschlagen
+                if (ch > 0.6f && st.len >= 2 && uni() < (ch - 0.6f) * 1.2f)
+                {
+                    Event a = src; a.start = start; a.length = len * 0.5; a.notes = { toNote (st.deg) }; a.velocity = st.vel; a.cluster = false;
+                    Event b = a; b.start = start + len * 0.5; b.length = len - a.length; b.velocity = st.vel * 0.72f;
+                    out.push_back (a); out.push_back (b);
+                    continue;
+                }
+                Event a = src;
+                a.start = start; a.length = len; a.notes = { toNote (st.deg) }; a.velocity = st.vel; a.cluster = false;
+                out.push_back (a);
+            }
+            i = j;
+        }
+        std::stable_sort (out.begin(), out.end(), [] (const Event& a, const Event& b) { return a.start < b.start; });
+        // Position im Kapitel neu zählen (für die Ansicht)
+        for (size_t k = 0; k < out.size();)
+        {
+            size_t m = k;
+            while (m < out.size() && out[m].chapter == out[k].chapter) ++m;
+            for (size_t q = k; q < m; ++q) { out[q].index = (int) (q - k); out[q].count = (int) (m - k); }
+            k = m;
+        }
+        ev = std::move (out);
+    }
+}
+
 inline double naturalChapterSteps (int c, int root = 60)
 {
     double t = 0.0;
@@ -191,7 +484,7 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
             ev.length = (e.steps + (idx == (int) raw.size() - 1 ? padSteps : 0.0)) * unit;
             for (int n : e.notes)
             {
-                const int m = snapToKey (n, key, s.snap);
+                const int m = snapToKey (n, key, s.snap || s.chaos > 0.001f);   // mit Chaos immer in der Skala
                 if (m >= 0 && m <= 127 && std::find (ev.notes.begin(), ev.notes.end(), m) == ev.notes.end()) ev.notes.push_back (m);
             }
             ev.velocity = e.vel;
@@ -205,6 +498,7 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
             out.push_back (ev);
         }
     }
+    detail::reimagine (out, rootNote, s, key);
     return out;
 }
 

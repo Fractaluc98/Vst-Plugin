@@ -89,6 +89,8 @@ public:
     bool journeyActive() const;
     psy::journey::Settings currentJourneySettings() const;
     std::vector<psy::NoteEvent> renderJourney() const;
+    void journeyDice();                         // Stern-Reise: NEU WÜRFELN (Chaos-Melodie)
+    std::atomic<uint32_t> jSeed { 1 };
     // Zustand der Stern-Reise für die Ansicht
     std::atomic<int> jChapter { -1 }, jIndex { 0 }, jCount { 1 }, jRay { -1 }, jPole { 1 }, jMask { 0 };
     std::atomic<bool> jCluster { false };
@@ -225,6 +227,9 @@ private:
     double jStartBeat = 0.0, jTotal = 0.0;
     size_t jNext = 0;
     bool jRunning = false;
+    int jRootNote = 60, jPass = 0;
+    float jLastChaos = 0.0f;
+    std::atomic<bool> jRebuild { false };
     std::atomic<double> lastBpm { 140.0 };
     void runJourney (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
     void runDialog (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);

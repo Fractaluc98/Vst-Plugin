@@ -268,6 +268,7 @@ private:
     juce::TextButton transformButton { juce::String::fromUTF8 ("VERWANDELN ▾") };
     juce::TextButton intervalButton { juce::String::fromUTF8 ("INTERVALLE ▾") };
     juce::TextButton chapterButtons[7];
+    juce::TextButton jDiceButton { juce::String::fromUTF8 ("NEU WÜRFELN") };
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;
     juce::TextButton flatButton { "FLAT" };

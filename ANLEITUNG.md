@@ -194,6 +194,9 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 - **Länge pro Kapitel**: Natürlich (auf ganze Takte aufgefüllt) oder genau 1/2/4/8 Takte – passt ins Arrangement.
 - **Kapitel-Knöpfe** unten: an/aus. Nur eins an = dieses Kapitel in Schleife (z. B. „Dur & Moll“ als Pad).
 - **Oktave**, **Cluster weich** (Zusammenklänge max. 4 Töne), **In meine Skala einrasten**, Velocity Min/Max gilt auch hier.
+- **Intelligenz ↔ Chaos**: 0 = die Reise wie gebaut. Höher = aus den Tönen der Sterne entstehen neue Melodien (Motive mit Frage & Antwort, neue Rhythmen, Oktaven, gebrochene Akkorde), 100 % = ganz neu, mit Ratchets. Immer in deiner Skala, Akkordtöne auf den schweren Zählzeiten, Phrasen enden auf Grundton oder Quinte, keine Sprünge über eine Oktave. Die Länge der Kapitel bleibt gleich.
+- **NEU WÜRFELN**: neue Melodie bei gleicher Einstellung – das Ergebnis wird mit dem Projekt gespeichert.
+- **Entwickeln**: (mit Chaos über 0) jeder Durchlauf der Reise klingt ein Stück anders.
 - Loslassen stoppt; mit „Halten (Latch)“ läuft sie weiter. **MIDI speichern / ziehen** exportiert die ganze Reise.
 
 ## Auswahl: Würfeln & Fill

@@ -196,11 +196,12 @@ void StepView::paint (juce::Graphics& g)
                     juce::Rectangle<float> (2, y, geo.gutter - 6, geo.rowH), juce::Justification::centredRight);
     }
 
-    // Spalten-Linien (Beat = 4 Steps, Takt = 16)
+    // Spalten-Linien (Beat / Takt – passt sich dem Raster an, z. B. Triolen = 3 pro Beat)
+    const int spb = std::max (1, juce::roundToInt (1.0 / FractalKeysProcessor::rateToBeats (proc.param ("patRate"))));
     for (int i = 0; i <= geo.steps; ++i)
     {
         const float x = geo.gutter + (float) i * geo.colW;
-        g.setColour (i % 16 == 0 ? cyan.withAlpha (0.35f) : i % 4 == 0 ? line.brighter (0.35f) : line.withAlpha (0.45f));
+        g.setColour (i % (spb * 4) == 0 ? cyan.withAlpha (0.35f) : i % spb == 0 ? line.brighter (0.35f) : line.withAlpha (0.45f));
         g.drawVerticalLine ((int) x, 0.0f, h);
     }
 
@@ -238,6 +239,12 @@ void StepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (r, 3.0f);
         g.setColour (juce::Colours::white.withAlpha (0.35f));  // Glanzkante oben
         g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2, r.getRight() - 2);
+        if (s.ratchet > 1)   // Roll: Unterteilungen sichtbar machen
+        {
+            g.setColour (bg.withAlpha (0.8f));
+            for (int k = 1; k < s.ratchet; ++k)
+                g.drawVerticalLine ((int) (x + geo.colW * (float) k / (float) s.ratchet), r.getY() + 1.5f, r.getBottom() - 1.5f);
+        }
         if (s.locked)
         {
             g.setColour (gold);
@@ -627,6 +634,15 @@ bool StepView::keyPressed (const juce::KeyPress& key)
     if (sel.empty()) return false;
     const int n = std::max (1, proc.currentKey().size());
 
+    if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R')
+    {
+        // Roll: 1 -> 2 -> 3 -> 4 -> 1
+        const int next = p.steps[(size_t) *sel.begin()].ratchet % 4 + 1;
+        for (int i : sel) p.steps[(size_t) i].ratchet = next;
+        commit (p, true);
+        if (onInfo) onInfo (next == 1 ? juce::String ("Roll aus") : "Roll: Note " + juce::String (next) + "x zerhackt");
+        return true;
+    }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         for (int i : sel) p.steps[(size_t) i].on = false;
@@ -1050,7 +1066,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("genStructure", "Struktur");
     addCombo ("genTone", U ("Töne"));
     addToggle ("genEnding", "Abschluss");
-    addCombo ("genRoll", "Bass-Rhythmus");
+    addCombo ("genRoll", "Bass-Stil");
+    addCombo ("genBar2", "Takt 2");
+    addKnob ("genShift", "Beat-Wechsel");
+    addKnob ("genRatchet", "Roll");
     addKnob ("genTension", "Spannung");
     addToggle ("genEvolve", "Entwicklung");
     addCombo ("genFill", "Bass-Fill");
@@ -1120,6 +1139,32 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     addAndMakeVisible (presetBox);
     refreshPresetList();
+    libraryBox.setTextWhenNothingSelected (U ("Bibliothek: Bassline wählen…"));
+    libraryBox.onChange = [this]
+    {
+        const int id = libraryBox.getSelectedId();
+        if (id <= 0 || id - 1 >= libraryList.size()) return;
+        const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
+        showInfo (proc.loadLibraryFile (libraryList[id - 1]));
+    };
+    libFolderButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (U ("Ordner mit Bassline-MIDIs wählen"),
+                                                       FractalKeysProcessor::libraryFolder().isDirectory() ? FractalKeysProcessor::libraryFolder()
+                                                           : juce::File::getSpecialLocation (juce::File::userDesktopDirectory));
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto d = fc.getResult();
+                                  if (! d.isDirectory()) return;
+                                  FractalKeysProcessor::setLibraryFolder (d);
+                                  refreshLibrary();
+                                  showInfo (juce::String (libraryList.size()) + U (" Basslines gefunden – oben im Feld auswählen."));
+                              });
+    };
+    addAndMakeVisible (libraryBox);
+    addAndMakeVisible (libFolderButton);
+    refreshLibrary();
     infoLabel.setColour (juce::Label::textColourId, cyan);
     infoLabel.setFont (juce::FontOptions (12.5f));
     addAndMakeVisible (infoLabel);
@@ -1465,6 +1510,9 @@ void FractalKeysEditor::resized()
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
+    const bool bassView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
+    libraryBox.setVisible (bassView);
+    libFolderButton.setVisible (bassView);
     rhythmButton.setVisible (genView && ! leadView);
     varyButton.setVisible (genView && ! leadView);
     arpView.setVisible (! genView);
@@ -1492,7 +1540,7 @@ void FractalKeysEditor::resized()
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet" };
         for (auto* id : allGenIds) showCtrl (id, false);
         a.removeFromTop (22);
         auto knobs = a.removeFromTop (84);
@@ -1535,6 +1583,13 @@ void FractalKeysEditor::resized()
     unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
     buttons.removeFromLeft (4);
     clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
+    if (bassView)
+    {
+        buttons.removeFromLeft (10);
+        libraryBox.setBounds (buttons.removeFromLeft (std::min (250, buttons.getWidth() - 80)).reduced (0, 3));
+        buttons.removeFromLeft (4);
+        libFolderButton.setBounds (buttons.removeFromLeft (72).reduced (0, 2));
+    }
     statusLabel.setBounds (buttons);
 
     g.removeFromTop (6);
@@ -1557,15 +1612,15 @@ void FractalKeysEditor::resized()
                                     "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                     "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                     "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                    "genLevel", "genAnswer" };
+                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet" };
     for (auto* id : allGen) showCtrl (id, false);
 
     std::vector<const char*> comboIds, toggleIds, knobIdList;
     if (cat == 1)        // BASSLINE
     {
-        comboIds   = { "genLength", "genRoll", "genFill", "genFillWhere" };
+        comboIds   = { "genRoll", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genTension", "genLegato", "genFillLen", "genRange", "genLowOct", "genStaccato", "genVelRand", "genGateRand" };
+        knobIdList = { "genJump", "genShift", "genRatchet", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
         setCtrlLabel ("genLegato", U ("Glide"));
     }
@@ -1610,6 +1665,25 @@ void FractalKeysEditor::resized()
         showCtrl (id, true);
         place (id, knobs.removeFromLeft (kw));
     }
+}
+
+void FractalKeysEditor::refreshLibrary()
+{
+    libraryBox.clear (juce::dontSendNotification);
+    libraryList = FractalKeysProcessor::libraryFiles();
+    const auto root = FractalKeysProcessor::libraryFolder();
+    juce::String lastGroup;
+    for (int i = 0; i < libraryList.size(); ++i)
+    {
+        const auto& f = libraryList[i];
+        const auto group = f.getParentDirectory().getRelativePathFrom (root);
+        if (group != lastGroup) { libraryBox.addSectionHeading (group == "." ? root.getFileName() : group); lastGroup = group; }
+        libraryBox.addItem (f.getFileNameWithoutExtension(), i + 1);
+    }
+    if (libraryList.isEmpty())
+        libraryBox.setTextWhenNothingSelected (U ("Bibliothek: erst „Ordner…“ wählen"));
+    else
+        libraryBox.setTextWhenNothingSelected (U ("Bibliothek: ") + juce::String (libraryList.size()) + U (" Basslines…"));
 }
 
 void FractalKeysEditor::refreshPresetList()
@@ -1673,11 +1747,12 @@ void FractalKeysEditor::setCategory (int c)
     {
         const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
         proc.setParamIndex ("cat", c);
+        if (c == 1 && proc.param ("genLength") < 2) proc.setParamIndex ("genLength", 2);   // Bass: 2-Takt-Phrasen
     }
     proc.dice();   // sofort ein passendes Pattern für die neue Kategorie
     static const char* hints[] = {
         "LEAD: erst Rhythmus, dann Töne – Stufe wählen, WÜRFELN, Blöcke tauschen/teilen; Töne kommen danach.",
-        "BASSLINE: Rolling Bass, erste Note nach der Kick = Grundton, oben Melodie, Fills am Ende.",
+        "BASSLINE: gelernt aus deinen Basslines – Stil wählen, WÜRFELN. Rechts: eigene Bibliothek (Ordner…).",
         "SCHNELLE MELODIE: kurzes Motiv in 1/16 oder 1/32, wandert durch die Skala." };
     showInfo (U (hints[juce::jlimit (0, 2, c)]));
 }
@@ -1731,7 +1806,10 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "genVelRand",  "Velocity-Zufall: wie unterschiedlich laut die Noten sind." },
         { "genAccent",   "Akzente: betonte Noten auf den Beats." },
         { "genGateRand", "Längen-Zufall: wie unterschiedlich lang die Noten sind." },
-        { "genRoll",     "Bass-Rhythmus: wie viele Bassnoten zwischen den Kicks liegen." },
+        { "genRoll",     "Bass-Stil: Rolling (K-B-B-B), Offbeat, Broken oder Triolen – gelernt aus deinen Basslines." },
+        { "genBar2",     "Takt 2: gleich wie Takt 1, anderes Ende (wie meist in deinen Dateien) oder mehr Variation." },
+        { "genShift",    "Beat-Wechsel: ganze Beats rücken auf einen Nachbar-Grundton (z. B. H H H | C C C | A A A) – wie in den VB-1-Dateien." },
+        { "genRatchet",  "Roll: Noten werden in schnelle 32stel/64stel zerhackt, vor allem am Phrasenende. Taste R in der Pianoroll = Roll für ausgewählte Noten." },
         { "genFill",     "Bass-Fill: Übergang am Takt-/Phrasenende – bei „Zufall“ jedes Würfeln anders." },
         { "genFillWhere","Fill wo: nur am Ende, alle 2 Takte oder in jedem Takt." },
         { "genEvolve",   "Entwicklung: am Anfang statisch, gegen Ende mehr Bewegung." },

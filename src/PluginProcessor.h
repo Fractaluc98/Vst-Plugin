@@ -5,6 +5,7 @@
 #include "core/Melody.h"
 #include "core/StepArp.h"
 #include "core/LeadBlocks.h"
+#include "core/BassStyles.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -56,6 +57,13 @@ public:
     juce::String leadBlockAction (int which);   // 0 = tauschen, 1 = teilen, 2 = zusammenfügen
     psy::LeadSettings currentLeadSettings() const;
     bool isLead() const;
+    bool isBass() const;
+    psy::BassSettings currentBassSettings() const;
+    // Bassline-Bibliothek (eigener MIDI-Ordner, bleibt auf dem Rechner)
+    static juce::File libraryFolder();
+    static void setLibraryFolder (const juce::File& dir);
+    static juce::Array<juce::File> libraryFiles();
+    juce::String loadLibraryFile (const juce::File& file);
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }
@@ -115,6 +123,8 @@ private:
     psy::lead::Blocks leadOverride;
     int leadOverrideLevel = 0, leadOverridePhrase = 0;
     psy::Pattern makeLeadPattern();
+    psy::Pattern makeBassPattern();
+    uint32_t bassSeed = 77;
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };
@@ -124,6 +134,8 @@ private:
     std::array<int, 128> refCount {};              // Ausgangsnoten (direkt)
     struct PendingOff { int note; int64_t time; };
     std::vector<PendingOff> pendingOffs;           // Sequenzer-Noten
+    struct PendingOn { int note; float vel; double lengthSamples; int64_t time; };
+    std::vector<PendingOn> pendingOns;             // Roll/Ratchet: spätere Wiederholungen
     std::array<bool, 128> seqSounding {};
 
     std::vector<int> arpSeq;
@@ -159,6 +171,7 @@ private:
     void directNoteOff (int note, int sample, int channel);
     void seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel);
     void emitPendingOffs (int fromSample, int toSample, int channel);
+    void emitPendingOns (int fromSample, int toSample, int channel);
     void allNotesOff (int sample, int channel);
     void runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
                        bool hostPlaying, int mode, int channel);

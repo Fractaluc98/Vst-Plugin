@@ -177,6 +177,10 @@ private:
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };
     juce::ComboBox presetBox;
+    juce::ComboBox libraryBox;                       // Bassline-Bibliothek (eigener Ordner)
+    juce::TextButton libFolderButton { juce::String::fromUTF8 ("Ordner…") };
+    juce::Array<juce::File> libraryList;
+    void refreshLibrary();
     juce::Label infoLabel;
     juce::Array<juce::File> userPresetFiles;
     bool dropHighlight = false;

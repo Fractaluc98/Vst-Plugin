@@ -1,0 +1,288 @@
+#pragma once
+// BASSLINE – gelernt aus der Analyse von 100 Basslines + 90 Grooves (Outerverse-Ordner des Nutzers).
+// Es stecken nur Regeln/Häufigkeiten im Code, keine Original-Patterns.
+//
+//  Rolling (K-B-B-B): 3 Sechzehntel nach jeder Kick
+//    1. Note nach der Kick = Grundton (96 %)
+//    2. Note = "Melodie-Platz": Grundton, Oktave, Quinte, kl. Sexte, gr. Septime, kl. None, kl. Terz ...
+//    3. Note = meist wieder Grundton (52 %), sonst Quinte, Oktave, Terz, Sexte
+//  Takt 2: oft gleich (42 %), sonst ändert sich vor allem der letzte Beat (Positionen 14/15, dann 10, 6/7)
+//  Grooves: Offbeat (Achtel zwischen den Kicks), Broken (Sechzehntel/Achtel gemischt, Lücken),
+//           Triolen (2 Triolen-Achtel nach jeder Kick)
+#include "Pattern.h"
+#include <algorithm>
+#include <random>
+#include <utility>
+#include <vector>
+
+namespace psy
+{
+inline const std::vector<const char*>& bassStyleNames()
+{
+    static const std::vector<const char*> n = { "Rolling (K-B-B-B)", "Offbeat", "Broken", "Triolen" };
+    return n;
+}
+inline const std::vector<const char*>& bassBar2Names()
+{
+    static const std::vector<const char*> n = { "Gleich", "Ende anders", "Mehr Variation" };
+    return n;
+}
+
+struct BassSettings
+{
+    int style = 0;               // bassStyleNames
+    int length = 32;             // Steps gesamt (bei Triolen: 1/8T-Steps)
+    float melody = 0.5f;         // 0 = fast nur Grundton, 1 = viel Melodie
+    int bar2 = 1;                // 0 gleich, 1 Ende anders, 2 mehr Variation
+    bool evolve = true;          // jede 2-Takt-Phrase bekommt ein neues Ende
+    int fillType = 0;            // wie fillTypeNames (0 = aus, 1 = Zufall)
+    int fillBeats = 2;
+    int fillWhere = 0;
+    float legato = 0.0f;         // Glide bei Tonwechsel
+    float beatShift = 0.15f;     // ganze Beats rücken auf einen Nachbar-Grundton (H H H | C C C | A A A)
+    float ratchet = 0.15f;       // Roll: Noten in 32stel/64stel zerhacken (vor allem am Phrasenende)
+    float staccato = 0.35f;
+    float velRandom = 0.0f;
+    int lowestOctave = 0;
+    std::vector<int> scaleSteps { 0, 1, 3, 5, 7, 8, 10 };   // Halbtöne der Skala
+};
+
+namespace bass
+{
+using Table = std::vector<std::pair<int, float>>;   // Halbton über dem Grundton -> Häufigkeit
+
+// Häufigkeiten aus den Dateien (Position im Beat nach der Kick)
+inline const Table& slot1() { static const Table t { { 0, 772 }, { 3, 7 }, { 8, 6 }, { 2, 4 }, { 12, 3 }, { 7, 2 } }; return t; }
+inline const Table& slot2()
+{
+    static const Table t { { 0, 180 }, { 12, 157 }, { 7, 90 }, { 8, 68 }, { 11, 60 }, { 13, 60 }, { 3, 59 }, { 10, 39 },
+                           { 2, 22 }, { 5, 20 }, { 6, 12 }, { 15, 10 }, { -1, 7 }, { 1, 7 }, { 14, 4 }, { 4, 3 } };
+    return t;
+}
+inline const Table& slot3()
+{
+    static const Table t { { 0, 416 }, { 7, 77 }, { 12, 72 }, { 3, 65 }, { 8, 48 }, { 11, 19 }, { 13, 19 }, { 10, 17 },
+                           { 6, 16 }, { 2, 13 }, { 5, 9 }, { 15, 7 }, { -1, 6 }, { 1, 6 }, { 14, 6 }, { 4, 4 } };
+    return t;
+}
+// Offbeat/Triolen bewegen sich mehr stufenweise in der Skala
+inline const Table& offbeatTable()
+{
+    static const Table t { { 0, 40 }, { 2, 8 }, { 3, 10 }, { 5, 12 }, { 7, 12 }, { 8, 8 }, { 1, 5 }, { 10, 4 }, { 12, 6 } };
+    return t;
+}
+
+// Beat-Wechsel (aus den VB-1-Dateien): kleine Sekunde hoch, Ganzton runter, Terz hoch ...
+inline const Table& shiftTable() { static const Table t { { 1, 5 }, { -2, 4 }, { 3, 2 }, { 2, 2 }, { -1, 1 }, { 4, 1 } }; return t; }
+
+// Halbton -> Skalen-Stufe (nur wenn der Ton in der Skala liegt)
+inline bool toDegree (int semis, const std::vector<int>& steps, int& degree)
+{
+    const int n = (int) steps.size();
+    if (n == 0) return false;
+    const int oct = floorDiv (semis, 12);
+    const int r = posMod (semis, 12);
+    for (int d = 0; d < n; ++d)
+        if (steps[(size_t) d] == r) { degree = oct * n + d; return true; }
+    return false;
+}
+
+// Ton ziehen: Grundton-Gewicht abhängig vom Melodie-Anteil, Töne außerhalb der Skala fallen weg
+inline int pick (const Table& t, const BassSettings& s, std::mt19937& r, bool allowRootBoost = true)
+{
+    std::vector<std::pair<int, float>> opts;
+    float sum = 0.0f;
+    for (auto [semis, w] : t)
+    {
+        int d = 0;
+        if (! toDegree (semis, s.scaleSteps, d)) continue;
+        float ww = w;
+        if (allowRootBoost)
+            ww *= (semis == 0) ? (1.6f - 1.3f * s.melody) : (0.25f + 1.5f * s.melody);
+        opts.push_back ({ d, ww });
+        sum += ww;
+    }
+    if (opts.empty() || sum <= 0.0f) return 0;
+    float x = std::uniform_real_distribution<float> (0.0f, sum) (r);
+    for (auto& [d, w] : opts) { if ((x -= w) <= 0.0f) return d; }
+    return opts.back().first;
+}
+
+struct Note { int pos; float len; int slot; };   // slot 1..3 = Position nach der Kick
+
+// Rhythmus eines Takts. stepsPerBeat = 4 (Sechzehntel) oder 3 (Triolen-Achtel)
+inline std::vector<Note> barRhythm (int style, std::mt19937& r)
+{
+    std::vector<Note> out;
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    for (int beat = 0; beat < 4; ++beat)
+    {
+        switch (style)
+        {
+            case 1:   // Offbeat: Achtel auf dem "und", manchmal ein Sechzehntel danach
+                if (uni (r) < 0.15f) { out.push_back ({ beat * 4 + 2, 1.0f, 2 }); out.push_back ({ beat * 4 + 3, 1.0f, 3 }); }
+                else out.push_back ({ beat * 4 + 2, 2.0f, 2 });
+                break;
+            case 2:   // Broken: Varianten aus den Grooves
+            {
+                static const std::vector<std::vector<std::pair<int, float>>> tpl {
+                    { { 1, 1 }, { 2, 1 }, { 3, 1 } },   // wie Rolling
+                    { { 1, 1 }, { 2, 2 } },             // kurz + Achtel
+                    { { 2, 1 }, { 3, 1 } },             // Lücke nach der Kick
+                    { { 2, 2 } },                       // nur Achtel
+                    { { 1, 2 }, { 3, 1 } },             // Achtel + kurz
+                    { { 1, 1 }, { 3, 1 } },             // kurz, Lücke, kurz
+                };
+                static const float w[] = { 3.0f, 2.5f, 2.0f, 1.5f, 1.2f, 1.2f };
+                float sum = 0; for (float x : w) sum += x;
+                float x = uni (r) * sum; int k = 0;
+                while (k < 5 && (x -= w[k]) > 0.0f) ++k;
+                for (auto [p, l] : tpl[(size_t) k]) out.push_back ({ beat * 4 + p, l, p });
+                break;
+            }
+            case 3:   // Triolen: 2 Triolen-Achtel nach der Kick (Raster 3 pro Beat)
+                out.push_back ({ beat * 3 + 1, 1.0f, 1 });
+                out.push_back ({ beat * 3 + 2, 1.0f, 2 });
+                break;
+            default:  // Rolling K-B-B-B
+                for (int p = 1; p <= 3; ++p) out.push_back ({ beat * 4 + p, 1.0f, p });
+                break;
+        }
+    }
+    return out;
+}
+
+inline int pitchFor (const Note& n, const BassSettings& s, std::mt19937& r)
+{
+    if (s.style == 1) return pick (offbeatTable(), s, r);
+    if (s.style == 3) return n.slot == 1 ? pick (slot1(), s, r) : pick (slot2(), s, r);
+    if (s.style == 2 && n.len >= 2.0f) return pick (offbeatTable(), s, r);
+    return n.slot == 1 ? pick (slot1(), s, r, false) : n.slot == 2 ? pick (slot2(), s, r) : pick (slot3(), s, r);
+}
+
+inline int fillDeg (int type, int b, int k, int beats, int n)
+{
+    const int top = std::min (4, n - 1);
+    switch (type)
+    {
+        case 2: return std::max (0, std::min (top, beats + 1) - b);
+        case 3: return std::min (top, top - beats + 1 + b);
+        case 4: return (k % 2 == 0) ? 0 : n;
+        case 5: return (k % 2 == 0) ? 1 : 0;
+        case 6: return (b == beats - 1) ? -1 : (k % 2 == 0 ? 0 : -1);
+        case 7: return (b % 2 == 0) ? top : top - n;
+        case 8: { const int arp[3] = { top, std::min (2, top), 0 }; return arp[k % 3]; }
+        default: return 0;
+    }
+}
+
+inline Pattern build (const BassSettings& s, uint32_t seed)
+{
+    const int n = std::max (1, (int) s.scaleSteps.size());
+    const int spb = s.style == 3 ? 3 : 4;              // Steps pro Beat
+    const int barSteps = spb * 4;
+    Pattern p;
+    p.steps.assign ((size_t) std::max (barSteps, s.length), Step {});
+    std::mt19937 rr (seed), pr (seed ^ 0x2545f491u), vr (seed ^ 0x68e31da4u);
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+
+    // Takt 1
+    const auto rhythm = barRhythm (s.style, rr);
+    std::vector<int> pitch;
+    for (auto& nt : rhythm) pitch.push_back (pitchFor (nt, s, pr));
+
+    // Takt 2 = Antwort: gleich oder mit anderem Ende (wie in den Dateien: zuerst letzter Beat, dann Beat 3/2)
+    auto makeBar2 = [&] (int mode, std::mt19937& r)
+    {
+        std::vector<int> b2 = pitch;
+        if (mode == 0) return b2;
+        for (size_t i = 0; i < rhythm.size(); ++i)
+        {
+            const int beat = rhythm[i].pos / spb;
+            const bool slot1 = rhythm[i].slot == 1;
+            float chance = beat == 3 ? 0.85f : beat == 2 ? 0.3f : beat == 1 ? 0.2f : 0.0f;
+            if (mode == 2) chance = std::min (1.0f, chance + 0.35f);
+            if (slot1 && s.style == 0) chance *= 0.1f;   // erste Note nach der Kick bleibt Grundton
+            if (uni (r) < chance) b2[i] = pitchFor (rhythm[i], s, r);
+        }
+        if (b2 == pitch)   // wirklich anders machen
+            for (size_t i = rhythm.size(); i-- > 0;)
+                if (rhythm[i].slot != 1 || s.style != 0) { b2[i] = pitchFor (rhythm[i], s, r); if (b2[i] != pitch[i]) break; }
+        return b2;
+    };
+
+    // Beat-Wechsel: pro Beat (nicht der erste) evtl. auf einen Nachbar-Grundton rücken
+    std::vector<int> shift (4, 0);
+    if (s.style != 1)
+        for (int b = 1; b < 4; ++b)
+            if (uni (pr) < s.beatShift * 0.8f) shift[(size_t) b] = pick (shiftTable(), s, pr, false);
+
+    const int bars = std::max (1, p.length() / barSteps);
+    std::vector<int> bar2 = makeBar2 (s.bar2, pr);
+    const int lo = s.lowestOctave * n;
+    for (int bar = 0; bar < bars; ++bar)
+    {
+        if (s.evolve && bar >= 2 && bar % 2 == 1) bar2 = makeBar2 (std::max (1, s.bar2), pr);   // jede Phrase neues Ende
+        const auto& pv = (bar % 2 == 1) ? bar2 : pitch;
+        for (size_t i = 0; i < rhythm.size(); ++i)
+        {
+            const int pos = bar * barSteps + rhythm[i].pos;
+            if (pos >= p.length()) continue;
+            auto& st = p.steps[(size_t) pos];
+            st.on = true;
+            const int beatInBar = rhythm[i].pos / spb;
+            st.degree = lo + pv[i] + shift[(size_t) beatInBar];
+            st.gate = std::max (0.25f, rhythm[i].len * (1.0f - 0.6f * s.staccato));
+            st.velocity = std::clamp (0.9f + (uni (vr) - 0.5f) * 0.4f * s.velRandom, 0.3f, 1.0f);
+            st.ratchet = 1;
+            // Roll: vor allem im letzten Beat einer 2-Takt-Phrase, selten auch mittendrin
+            const bool phraseEnd = (bar % 2 == 1 || bars == 1) && beatInBar == 3;
+            if (s.ratchet > 0.0f && uni (vr) < (phraseEnd ? s.ratchet : s.ratchet * 0.08f))
+                st.ratchet = uni (vr) < 0.6f ? 2 : 4;
+        }
+    }
+
+    // Bass-Fills am Phrasenende
+    if (s.fillType > 0 && bars >= 1)
+    {
+        const int every = s.fillWhere == 2 ? 1 : s.fillWhere == 1 ? 2 : bars;
+        for (int bar = every - 1; bar < bars; bar += every)
+        {
+            int type = s.fillType, beats = std::clamp (s.fillBeats, 1, 3);
+            if (type == 1) { type = 2 + (int) (uni (rr) * 7.0f) % 7; beats = 1 + (int) (uni (rr) * 3.0f) % 3; }
+            if (bar != bars - 1 && beats > 2) beats = 2;
+            for (int b = 0; b < beats; ++b)
+            {
+                const int beat = (bar + 1) * 4 - beats + b;
+                int k = 0;
+                for (int i = beat * spb; i < (beat + 1) * spb && i < p.length(); ++i)
+                    if (p.steps[(size_t) i].on) p.steps[(size_t) i].degree = lo + fillDeg (type, b, k++, beats, n);
+            }
+        }
+    }
+
+    // Glide bei Tonwechsel
+    if (s.legato > 0.0f)
+        for (int i = 0; i < p.length(); ++i)
+        {
+            auto& st = p.steps[(size_t) i];
+            if (! st.on) continue;
+            const int d = p.distanceToNextNote (i);
+            if (p.steps[(size_t) ((i + d) % p.length())].degree != st.degree && uni (vr) < s.legato) st.legato = true;
+        }
+    return p;
+}
+
+// Grundton-Tonhöhe einer importierten Bassline: häufigste Tonklasse, tiefstes Vorkommen
+inline int guessRootNote (const std::vector<int>& notes)
+{
+    if (notes.empty()) return 36;
+    int count[12] = {};
+    for (int x : notes) ++count[posMod (x, 12)];
+    const int pc = (int) (std::max_element (count, count + 12) - count);
+    int lowest = 128;
+    for (int x : notes) if (posMod (x, 12) == pc) lowest = std::min (lowest, x);
+    return lowest;
+}
+} // namespace bass
+} // namespace psy

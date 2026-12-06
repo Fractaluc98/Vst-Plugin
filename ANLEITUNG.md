@@ -101,12 +101,19 @@ Methode „erst Rhythmus, dann Töne“. Am Anfang liegen alle Noten auf dem Gru
 8. **Töne** erst danach: *Ein Ton* → *Oktaven* → *Grundton-Quinte-Oktave* → *Melodie*. „Nur Töne“ würfelt neue Töne, der Rhythmus bleibt.
 
 ### BASSLINE (Oktave 0)
-Rolling Bass in zwei Schichten:
-- **Bass-Rhythmus:** *K-B-B-B* (3 Bassnoten zwischen den Kicks), *K-.-B-B* oder *Offbeat*
-- Die **erste Bassnote nach jeder Kick bleibt immer der Grundton**, die anderen dürfen nach oben in die Melodie.
-- **Melodie-Anteil:** wie oft obere Melodietöne kommen. **Spannung:** Spannungstöne in Takt 2 und 4, danach zurück nach Hause.
-- **Entwicklung:** bei 4 Takten erst statisch, dann mehr Bewegung.
-- **Bass-Fill:** *Absteigend* (in G: D → C → A#), *Aufsteigend*, *Oktav-Wechsel*, *Pendel*, *Leitton*, *Quint-Fall*, *Dreiklang abwärts* oder *Zufall*. **Fill-Länge** 1–3 Beats, **Fill wo**: am Ende / alle 2 Takte / jeder Takt.
+Gelernt aus deinen Basslines (Outerverse + VB-1). Im Plugin stecken nur die Regeln, keine Original-Patterns.
+
+- **Bass-Stil:**
+  - *Rolling (K-B-B-B):* Die erste Note nach der Kick ist fast immer der Grundton, auf den anderen Plätzen liegen Oktave, Quinte, Sexte, Septime oder None.
+  - *Offbeat*
+  - *Broken*
+  - *Triolen:* Das Tempo springt dabei automatisch auf 1/8 T.
+- **Länge:** Standard 2 Takte. **Takt 2:** *Gleich*, *Ende anders* (der letzte Beat ändert sich, wie meist in den Dateien) oder *Mehr Variation*.
+- **Melodie-Anteil:** wie oft die Bassline vom Grundton weggeht.
+- **Beat-Wechsel:** Ganze Beats rücken auf einen Nachbar-Grundton, z. B. H H H | C C C | A A A.
+- **Roll:** Noten werden in schnelle 32stel/64stel zerhackt, vor allem am Phrasenende. In der Pianoroll: Noten auswählen und **R** drücken.
+- **Glide**, **Bass-Fill**, **Fill wo**, **Entwicklung** wie gehabt.
+- **Bibliothek:** „Ordner…“ wählt deinen MIDI-Ordner. Danach stehen alle Basslines nach Unterordner sortiert in der Liste. Ein Klick lädt die Bassline **in deine Tonart und Skala**. Die Dateien bleiben nur auf deinem Rechner.
 
 ### SCHNELLE MELODIE (Oktave 4)
 Viele kurze Noten: Ein kleines **Motiv** (2–8 Töne) läuft durchgehend und wandert durch die Skala.

@@ -127,7 +127,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genGateRand", String::fromUTF8 ("Längen-Zufall").toRawUTF8(), 0.0f, 1.0f, 0.15f);
     real ("genLegato", "Legato / Slide", 0.0f, 1.0f, 0.0f);
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
-    choice ("genRoll", "Bass-Rhythmus", toSA (rollStyleNames()), 0);
+    choice ("genRoll", "Bass-Stil", toSA (bassStyleNames()), 0);
+    choice ("genBar2", "Takt 2", toSA (bassBar2Names()), 1);
+    real ("genShift", "Beat-Wechsel", 0.0f, 1.0f, 0.15f);
+    real ("genRatchet", "Roll", 0.0f, 1.0f, 0.15f);
     real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
     boolean ("genEvolve", "Entwicklung", true);
     choice ("genFill", "Bass-Fill", toSA (fillTypeNames()), 1);
@@ -162,6 +165,8 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
 {
     sr = sampleRate;
     preview.prepare (sampleRate);
+    pendingOns.reserve (256);
+    pendingOffs.reserve (256);
 }
 
 int   FractalKeysProcessor::param (const char* id) const { return (int) std::lround (apvts.getRawParameterValue (id)->load()); }
@@ -254,6 +259,7 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     // Varianten für "Entwicklung live" vorberechnen (GUI-Thread, nicht im Audio-Thread)
     std::vector<Pattern> cycles;
     const bool bass = (Category) param ("cat") == Category::Bassline;
+    (void) bass;
     const uint32_t seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     for (int c = 0; c < numLiveCycles; ++c)
         cycles.push_back (evolveCycle (p, c, numLiveCycles, currentKey().size(), bass, seed));
@@ -284,6 +290,118 @@ LeadSettings FractalKeysProcessor::currentLeadSettings() const
     s.accent = g.accent;
     s.legato = g.legato;
     return s;
+}
+
+BassSettings FractalKeysProcessor::currentBassSettings() const
+{
+    const auto g = currentGeneratorSettings();
+    BassSettings s;
+    s.style = param ("genRoll");
+    s.length = s.style == 3 ? g.length * 3 / 4 : g.length;   // Triolen: 12 Steps pro Takt
+    s.melody = g.jumpiness;
+    s.bar2 = param ("genBar2");
+    s.evolve = g.evolve;
+    s.fillType = g.fillType;
+    s.fillBeats = g.fillBeats;
+    s.fillWhere = g.fillWhere;
+    s.legato = g.legato;
+    s.staccato = g.staccato;
+    s.velRandom = g.velRandom;
+    s.lowestOctave = g.lowestOctave;
+    s.beatShift = value ("genShift");
+    s.ratchet = value ("genRatchet");
+    s.scaleSteps = currentKey().steps();
+    return s;
+}
+
+bool FractalKeysProcessor::isBass() const { return (Category) param ("cat") == Category::Bassline; }
+
+Pattern FractalKeysProcessor::makeBassPattern()
+{
+    const auto s = currentBassSettings();
+    // Triolen brauchen das 1/8-T-Raster, alles andere 1/16
+    const int rate = param ("patRate");
+    if (s.style == 3 && rate != 2) setParamIndex ("patRate", 2);
+    if (s.style != 3 && rate == 2) setParamIndex ("patRate", 3);
+    return bass::build (s, bassSeed);
+}
+
+juce::File FractalKeysProcessor::libraryFolder()
+{
+    auto f = presetFolder().getParentDirectory().getChildFile ("bassline-bibliothek.txt");
+    const auto path = f.loadFileAsString().trim();
+    return path.isNotEmpty() ? juce::File (path) : juce::File();
+}
+
+void FractalKeysProcessor::setLibraryFolder (const juce::File& dir)
+{
+    presetFolder().getParentDirectory().getChildFile ("bassline-bibliothek.txt").replaceWithText (dir.getFullPathName());
+}
+
+juce::Array<juce::File> FractalKeysProcessor::libraryFiles()
+{
+    juce::Array<juce::File> out;
+    const auto dir = libraryFolder();
+    if (dir.isDirectory())
+        out = dir.findChildFiles (juce::File::findFiles, true, "*.mid;*.midi");
+    std::sort (out.begin(), out.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFullPathName().compareNatural (b.getFullPathName()) < 0; });
+    return out;
+}
+
+// Bassline aus der eigenen Bibliothek laden: in DEINE Tonart/Skala und Bass-Oktave umsetzen
+juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
+{
+    juce::FileInputStream in (file);
+    juce::MidiFile mf;
+    if (! in.openedOk() || ! mf.readFrom (in) || mf.getTimeFormat() <= 0)
+        return U8 ("Konnte die MIDI-Datei nicht lesen.");
+    const int tpq = mf.getTimeFormat();
+    std::vector<MelodyNote> notes;
+    std::vector<int> pitches;
+    for (int t = 0; t < mf.getNumTracks(); ++t)
+    {
+        juce::MidiMessageSequence sq (*mf.getTrack (t));
+        sq.updateMatchedPairs();
+        for (int i = 0; i < sq.getNumEvents(); ++i)
+        {
+            auto* ev = sq.getEventPointer (i);
+            if (! ev->message.isNoteOn() || ev->message.getChannel() == 10) continue;
+            const double st = ev->message.getTimeStamp() / tpq;
+            double en = st + 0.25;
+            if (ev->noteOffObject != nullptr) en = ev->noteOffObject->message.getTimeStamp() / tpq;
+            notes.push_back ({ st, std::max (0.02, en - st), ev->message.getNoteNumber(), ev->message.getFloatVelocity() });
+            pitches.push_back (ev->message.getNoteNumber());
+        }
+    }
+    if (notes.empty()) return U8 ("Keine Noten gefunden.");
+
+    // Triolen erkennen (Starts liegen auf Drittel-Beats)
+    int trip = 0, six = 0;
+    for (auto& n : notes)
+    {
+        const double x4 = n.startBeats * 4.0, x3 = n.startBeats * 3.0;
+        if (std::abs (x3 - std::round (x3)) < 0.06 && std::abs (x4 - std::round (x4)) > 0.1) ++trip;
+        if (std::abs (x4 - std::round (x4)) < 0.06) ++six;
+    }
+    const bool triplets = trip > six;
+    setParamIndex ("patRate", triplets ? 2 : 3);
+
+    // Grundton der Datei -> Grundton deiner Tonart in der Bass-Oktave
+    const auto key = currentKey();
+    const int n = key.size();
+    const int base = (baseOctave() + 2) * n;
+    const int srcRoot = bass::guessRootNote (pitches);
+    const int dstRoot = key.degreeToNote (base);
+    for (auto& nt : notes) nt.note = nt.note - srcRoot + dstRoot;
+
+    auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
+    setPattern (p, true);
+    patternFromImport = true;
+    lastPresetName = file.getFileNameWithoutExtension();
+    return file.getParentDirectory().getFileName() + " / " + file.getFileNameWithoutExtension()
+           + U8 (" geladen – in ") + juce::String (noteNames()[(size_t) key.root]) + " " + U8 (allScales()[(size_t) key.scale].name)
+           + (triplets ? U8 (" (Triolen, Tempo 1/8 T)") : juce::String());
 }
 
 bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
@@ -329,6 +447,13 @@ juce::String FractalKeysProcessor::leadBlockAction (int which)
 
 void FractalKeysProcessor::dice()
 {
+    if (isBass())
+    {
+        bassSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+        patternFromImport = false;
+        setPattern (makeBassPattern(), true);
+        return;
+    }
     if (isLead())
     {
         auto& rnd = juce::Random::getSystemRandom();
@@ -352,6 +477,7 @@ bool FractalKeysProcessor::regeneratePreview()
     // Gleicher Zufallswert wie beim letzten Würfeln -> beim Drehen ändert sich nur, was der Regler beeinflusst.
     if (patternFromImport) return false;
     if (isLead()) { setPattern (makeLeadPattern(), false); return true; }
+    if (isBass()) { setPattern (makeBassPattern(), false); return true; }
     const auto old = getPattern();
     generator.setSeed (genSeed);
     setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), false);
@@ -365,6 +491,7 @@ void FractalKeysProcessor::commitPreview()
 
 void FractalKeysProcessor::diceRhythm()
 {
+    if (isBass()) { dice(); return; }
     if (isLead())
     {
         leadRhythmSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
@@ -379,6 +506,18 @@ void FractalKeysProcessor::diceRhythm()
 
 void FractalKeysProcessor::diceNotes()
 {
+    if (isBass())
+    {
+        // gleicher Rhythmus, neue Töne
+        auto p = getPattern();
+        const auto fresh = (bassSeed = (uint32_t) juce::Random::getSystemRandom().nextInt(), makeBassPattern());
+        if (fresh.length() == p.length())
+            for (int i = 0; i < p.length(); ++i)
+                if (p.steps[(size_t) i].on && fresh.steps[(size_t) i].on && ! p.steps[(size_t) i].locked)
+                    p.steps[(size_t) i].degree = fresh.steps[(size_t) i].degree;
+        setPattern (fresh.length() == p.length() ? p : fresh, true);
+        return;
+    }
     if (isLead())
     {
         // neue Töne, gleicher Rhythmus (auch nach Tauschen/Teilen)
@@ -632,6 +771,22 @@ void FractalKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples,
     lastOutputNote = note;
 }
 
+void FractalKeysProcessor::emitPendingOns (int fromSample, int toSample, int channel)
+{
+    for (auto it = pendingOns.begin(); it != pendingOns.end();)
+    {
+        const int64_t rel = it->time - sampleClock;
+        if (rel < toSample)
+        {
+            const int s = (int) juce::jlimit<int64_t> (fromSample, std::max (fromSample, toSample - 1), rel);
+            const auto on = *it;
+            it = pendingOns.erase (it);
+            seqNoteOn (on.note, on.vel, on.lengthSamples, s, channel);
+        }
+        else ++it;
+    }
+}
+
 void FractalKeysProcessor::emitPendingOffs (int fromSample, int toSample, int channel)
 {
     for (auto it = pendingOffs.begin(); it != pendingOffs.end();)
@@ -659,6 +814,7 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
         directOut[(size_t) n].clear();
     }
     pendingOffs.clear();
+    pendingOns.clear();
 }
 
 std::vector<int> FractalKeysProcessor::notesForArp() const
@@ -814,7 +970,20 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             const auto& st = playPat.steps[(size_t) idx];
             if (! st.on) continue;
             const int note = key.degreeToNote (base + st.degree);
-            seqNoteOn (note, st.velocity, playPat.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
+            if (st.ratchet > 1)
+            {
+                // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt an
+                const int r = juce::jlimit (2, 4, st.ratchet);
+                const double sub = L * samplesPerBeat / r;
+                for (int k = 0; k < r; ++k)
+                {
+                    const float v = juce::jlimit (0.05f, 1.0f, st.velocity * (0.45f + 0.55f * (float) (k + 1) / (float) r));
+                    if (k == 0) seqNoteOn (note, v, sub * 0.8, s, channel);
+                    else pendingOns.push_back ({ note, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
+                }
+            }
+            else
+                seqNoteOn (note, st.velocity, playPat.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
         }
     }
 }
@@ -1007,7 +1176,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         // Transport gestoppt -> Sequenzer-Noten beenden
         for (int n = 0; n < 128; ++n)
             if (seqSounding[(size_t) n]) { outEvents.push_back ({ 0, 0, juce::MidiMessage::noteOff (channel, n) }); seqSounding[(size_t) n] = false; }
-        pendingOffs.clear();
+        pendingOffs.clear(); pendingOns.clear();
         playingStep = -1;
     }
     wasHostPlaying = hostPlaying;
@@ -1026,6 +1195,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (to > pos)
         {
             runSequencer (blockBeat + pos / spb, blockBeat + to / spb, pos, spb, hostPlaying, mode, channel);
+            emitPendingOns (pos, to, channel);
             emitPendingOffs (pos, to, channel);
         }
         pos = std::max (pos, to);

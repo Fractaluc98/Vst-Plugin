@@ -25,6 +25,7 @@ struct Step
     float gate = 0.5f;   // Notenlänge in Steps (0.1 .. 16) – kann über mehrere Steps gehen
     bool legato = false; // Note läuft bis in die nächste Note (Slide bei Mono-Synths)
     bool locked = false; // beim Würfeln behalten
+    int ratchet = 1;     // 1 = normal, 2/3/4 = Note wird in schnelle Wiederholungen zerhackt (Roll)
 };
 
 struct Pattern
@@ -54,10 +55,10 @@ struct Pattern
     std::string serialise() const
     {
         std::ostringstream o;
-        o << steps.size();
+        o << "v2 " << steps.size();
         for (auto& s : steps)
             o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
-              << (int) s.legato << ' ' << (int) s.locked;
+              << (int) s.legato << ' ' << (int) s.locked << ' ' << s.ratchet;
         return o.str();
     }
 
@@ -65,6 +66,8 @@ struct Pattern
     {
         std::istringstream in (str);
         size_t n = 0;
+        bool v2 = false;
+        if (str.rfind ("v2 ", 0) == 0) { std::string tag; in >> tag; v2 = true; }
         if (! (in >> n) || n == 0 || n > 256) return false;
         Pattern p;
         p.steps.assign (n, {});
@@ -73,6 +76,8 @@ struct Pattern
             int on, lg, lk;
             if (! (in >> on >> s.degree >> s.velocity >> s.gate >> lg >> lk)) return false;
             s.on = on != 0; s.legato = lg != 0; s.locked = lk != 0;
+            if (v2 && ! (in >> s.ratchet)) return false;
+            s.ratchet = std::clamp (s.ratchet, 1, 4);
         }
         out = p;
         return true;
@@ -801,7 +806,18 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
             if (! s.on) continue;
             const int note = key.degreeToNote (baseDegree + s.degree);
             if (note < 0 || note > 127) continue;
-            out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
+            const int r = std::clamp (s.ratchet, 1, 4);
+            if (r <= 1)
+                out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
+            else
+            {
+                // Roll: Note zerhackt, Lautstärke steigt an
+                const double whole = 1.0;   // ein Step
+                const double sub = whole / r;
+                for (int k = 0; k < r; ++k)
+                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note,
+                                     std::clamp (s.velocity * (0.45f + 0.55f * (float) (k + 1) / (float) r), 0.05f, 1.0f) });
+            }
         }
     return out;
 }

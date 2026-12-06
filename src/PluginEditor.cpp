@@ -295,6 +295,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("keymap", "Tasten");
     addKnob ("channel", "Kanal");
     addToggle ("preview", U ("Vorhören"));
+    addKnob ("noteLen", U ("Notenlänge"));
+    addKnob ("octShift", "Oktave");
     addKnob ("previewVol", "Lautst.");
 
     const char* modeNames[] = { "NOTEN", "AKKORDE", "ARP", "PATTERN" };
@@ -350,7 +352,6 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("genAccent", "Akzente");
     addKnob ("genGateRand", U ("Längen-Zuf."));
     addKnob ("genLegato", "Legato");
-    addKnob ("expOct", "Export-Okt.");
     addCombo ("expLoops", "Wiederh.");
 
     // Generator-Buttons
@@ -358,6 +359,50 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     diceButton.onClick = [this] { proc.dice(); };
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     notesButton.onClick = [this] { proc.diceNotes(); };
+    varyButton.onClick = [this] { proc.vary(); showInfo (U ("Variation: Rhythmus bleibt, einige Töne bewegen sich in der Skala.")); };
+    importButton.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("MIDI-Datei laden",
+            juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.mid;*.midi");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  auto f = fc.getResult();
+                                  if (f.existsAsFile()) showInfo (proc.importMidiFile (f));
+                              });
+    };
+    savePresetButton.onClick = [this]
+    {
+        const auto suggested = proc.lastPresetName.isNotEmpty() ? proc.lastPresetName : juce::String ("Mein Preset");
+        chooser = std::make_unique<juce::FileChooser> ("Preset speichern",
+            FractalKeysProcessor::presetFolder().getChildFile (juce::File::createLegalFileName (suggested) + ".fkpreset"), "*.fkpreset");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  auto f = fc.getResult();
+                                  if (f == juce::File()) return;
+                                  showInfo (proc.saveUserPreset (f) ? U ("Preset gespeichert: ") + f.getFileNameWithoutExtension()
+                                                                    : U ("Preset konnte nicht gespeichert werden."));
+                                  refreshPresetList();
+                              });
+    };
+    presetBox.setTextWhenNothingSelected (U ("Preset wählen…"));
+    presetBox.onChange = [this]
+    {
+        const int id = presetBox.getSelectedId();
+        if (id <= 0) return;
+        if (id < 1000)
+            showInfo (proc.loadFactoryMelody (id - 1));
+        else if (id - 1000 < userPresetFiles.size())
+            showInfo (proc.loadUserPreset (userPresetFiles[id - 1000]));
+    };
+    addAndMakeVisible (presetBox);
+    refreshPresetList();
+    infoLabel.setColour (juce::Label::textColourId, cyan);
+    infoLabel.setFont (juce::FontOptions (12.5f));
+    addAndMakeVisible (infoLabel);
+    showInfo (U ("Tipp: MIDI-Datei einfach aufs Plugin ziehen – Tonart wird erkannt."));
     backButton.onClick = [this] { proc.historyBack(); };
     fwdButton.onClick = [this] { proc.historyForward(); };
     unlockButton.onClick = [this]
@@ -385,7 +430,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &diceButton, &rhythmButton, &notesButton, &backButton, &fwdButton, &unlockButton, &clearButton, &saveButton })
+    for (auto* b : { &diceButton, &rhythmButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+                     &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
 
     historyLabel.setJustificationType (juce::Justification::centred);
@@ -399,7 +445,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addAndMakeVisible (stepView);
     addAndMakeVisible (dragBox);
 
-    setSize (1120, 760);
+    setSize (1120, 800);
     startTimerHz (30);
 }
 
@@ -517,29 +563,53 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (11.5f));
     g.drawText (U ("Klick: Note setzen/löschen · Ziehen: Ton ändern · Rechtsklick: Step sperren · Shift+Klick: Slide"),
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
+
+    if (dropHighlight)
+    {
+        g.setColour (cyan.withAlpha (0.12f));
+        g.fillRect (getLocalBounds());
+        g.setColour (cyan);
+        g.drawRect (getLocalBounds(), 3);
+        g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+        g.drawText (U ("MIDI-Datei loslassen zum Laden"), getLocalBounds(), juce::Justification::centred);
+    }
 }
 
 void FractalKeysEditor::resized()
 {
     auto area = getLocalBounds();
-    header = area.removeFromTop (62);
+    header = area.removeFromTop (106);
 
-    // ---- Kopfzeile ----
+    // ---- Kopfzeile, Reihe 1: Tonart & globale Regler ----
     {
         auto h = header.reduced (10, 6);
-        h.removeFromLeft (190);
-        place ("root", h.removeFromLeft (90).withTrimmedRight (8));
-        place ("scale", h.removeFromLeft (170).withTrimmedRight (8));
-        place ("keymap", h.removeFromLeft (140).withTrimmedRight (14));
+        auto row1 = h.removeFromTop (58);
+        row1.removeFromLeft (190);
+        place ("root", row1.removeFromLeft (100).withTrimmedRight (8));
+        place ("scale", row1.removeFromLeft (230).withTrimmedRight (8));
+        place ("keymap", row1.removeFromLeft (150).withTrimmedRight (14));
+        place ("noteLen", row1.removeFromLeft (70));
+        place ("octShift", row1.removeFromLeft (64));
 
-        auto modes = h.removeFromLeft (300).withTrimmedTop (14).withHeight (32);
+        place ("previewVol", row1.removeFromRight (56));
+        auto pv = row1.removeFromRight (90);
+        place ("preview", pv.withTrimmedTop (18));
+        place ("channel", row1.removeFromRight (56));
+
+        // ---- Reihe 2: Modus & Presets ----
+        h.removeFromTop (4);
+        auto row2 = h.removeFromTop (32);
+        auto modes = row2.removeFromLeft (330);
         const int mw = modes.getWidth() / 4;
         for (int i = 0; i < 4; ++i) modeButtons[i].setBounds (modes.removeFromLeft (mw).reduced (2, 0));
-
-        place ("previewVol", h.removeFromRight (56));
-        auto pv = h.removeFromRight (90);
-        place ("preview", pv.withTrimmedTop (18));
-        place ("channel", h.removeFromRight (56));
+        row2.removeFromLeft (16);
+        presetBox.setBounds (row2.removeFromLeft (300).reduced (0, 3));
+        row2.removeFromLeft (6);
+        importButton.setBounds (row2.removeFromLeft (110).reduced (0, 2));
+        row2.removeFromLeft (4);
+        savePresetButton.setBounds (row2.removeFromLeft (130).reduced (0, 2));
+        row2.removeFromLeft (10);
+        infoLabel.setBounds (row2);
     }
 
     area.reduce (10, 8);
@@ -595,12 +665,14 @@ void FractalKeysEditor::resized()
     rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
     buttons.removeFromLeft (4);
     notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    varyButton.setBounds (buttons.removeFromLeft (80).reduced (0, 2));
     buttons.removeFromLeft (12);
     backButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
     historyLabel.setBounds (buttons.removeFromLeft (56));
     fwdButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
     buttons.removeFromLeft (12);
-    unlockButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+    unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
     buttons.removeFromLeft (4);
     clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     statusLabel.setBounds (buttons);
@@ -614,9 +686,7 @@ void FractalKeysEditor::resized()
     side.removeFromTop (6);
     saveButton.setBounds (side.removeFromTop (28));
     side.removeFromTop (4);
-    auto exp = side;
-    place ("expOct", exp.removeFromLeft (75).withHeight (72));
-    place ("expLoops", exp.withTrimmedLeft (4));
+    place ("expLoops", side.removeFromTop (46));
 
     g.removeFromTop (20);
     auto combos = g.removeFromTop (46);
@@ -637,6 +707,46 @@ void FractalKeysEditor::resized()
                               "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato" };
     const int kw = knobs.getWidth() / 12;
     for (auto* id : knobIds) place (id, knobs.removeFromLeft (kw));
+}
+
+void FractalKeysEditor::refreshPresetList()
+{
+    presetBox.clear (juce::dontSendNotification);
+    presetBox.addSectionHeading (U ("Werks-Presets (gemeinfreie Melodien)"));
+    const auto& fm = factoryMelodies();
+    for (int i = 0; i < (int) fm.size(); ++i)
+        presetBox.addItem (U (fm[(size_t) i].name), 1 + i);
+    userPresetFiles = FractalKeysProcessor::userPresets();
+    presetBox.addSectionHeading (U ("Eigene Presets"));
+    if (userPresetFiles.isEmpty())
+        presetBox.addItem (U ("(noch keine – „Preset speichern…“)"), 999);
+    for (int i = 0; i < userPresetFiles.size(); ++i)
+        presetBox.addItem (userPresetFiles[i].getFileNameWithoutExtension(), 1000 + i);
+    presetBox.setItemEnabled (999, false);
+}
+
+void FractalKeysEditor::showInfo (const juce::String& text)
+{
+    infoLabel.setText (text, juce::dontSendNotification);
+}
+
+bool FractalKeysEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".mid") || f.endsWithIgnoreCase (".midi")) return true;
+    return false;
+}
+
+void FractalKeysEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dropHighlight = false;
+    repaint();
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".mid") || f.endsWithIgnoreCase (".midi"))
+        {
+            showInfo (proc.importMidiFile (juce::File (f)));
+            return;
+        }
 }
 
 void FractalKeysEditor::timerCallback()
@@ -667,8 +777,8 @@ void FractalKeysEditor::timerCallback()
     }
 
     // Generator-Regler sofort sichtbar machen (Raster passt sich an)
-    static int lastGenHash = 0;
     const auto gs = proc.currentGeneratorSettings();
-    const int hash = gs.rangeOctaves * 31 + gs.lowestOctave * 7 + (int) gs.tone + juce::roundToInt (proc.apvts.getRawParameterValue ("expOct")->load()) * 131 + proc.currentKey().scale * 17;
+    const int hash = gs.rangeOctaves * 31 + gs.lowestOctave * 7 + (int) gs.tone * 3 + (int) gs.rhythm * 1009
+                   + proc.baseOctave() * 131 + proc.currentKey().scale * 17 + proc.currentKey().root * 4001;
     if (hash != lastGenHash) { lastGenHash = hash; stepView.repaint(); }
 }

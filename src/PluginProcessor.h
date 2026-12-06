@@ -2,7 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
-#include "core/Pattern.h"
+#include "core/Melody.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -58,6 +58,19 @@ public:
     psy::GeneratorSettings currentGeneratorSettings() const;
     double stepLengthBeats (const juce::String& rateParamId) const;
     int exportBaseDegree() const;
+    int baseOctave() const;
+    float noteLengthFactor() const;
+
+    // MIDI-Import, Variieren, Presets (GUI-Thread)
+    juce::String importMelody (const std::vector<psy::MelodyNote>& notes, const psy::Key* forcedKey, const juce::String& name);
+    juce::String importMidiFile (const juce::File& file);
+    juce::String loadFactoryMelody (int index);
+    void vary();
+    static juce::File presetFolder();
+    static juce::Array<juce::File> userPresets();
+    bool saveUserPreset (const juce::File& target);
+    juce::String loadUserPreset (const juce::File& file);
+    juce::String lastPresetName;
     juce::File writeMidiFile() const;
 
     // Anzeige
@@ -65,6 +78,11 @@ public:
     std::atomic<int> lastInputNote { -1 };
     std::atomic<int> lastOutputNote { -1 };
     std::atomic<int> patternVersion { 0 };
+
+    int  param (const char* id) const;
+    bool flag (const char* id) const;
+    float value (const char* id) const;
+    void setParamIndex (const char* id, int index);
 
     static juce::StringArray rateNames();
     static double rateToBeats (int index);
@@ -108,9 +126,6 @@ private:
     struct OutEvent { int sample; int order; juce::MidiMessage msg; };
     std::vector<OutEvent> outEvents;
 
-    int  param (const char* id) const;
-    bool flag (const char* id) const;
-    float value (const char* id) const;
 
     void handleNoteOn  (int note, float vel, int sample, int mode, int channel);
     void handleNoteOff (int note, int sample, int mode, int channel);

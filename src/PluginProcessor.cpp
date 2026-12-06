@@ -3,6 +3,8 @@
 
 using namespace psy;
 
+static juce::String U8 (const char* t) { return juce::String::fromUTF8 (t); }
+
 // ============================================================================
 //  Parameter
 // ============================================================================
@@ -45,11 +47,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
 
     // Allgemein
     choice ("root",    "Grundton", roots, 6);
-    choice ("scale",   "Skala", scales, 0);
+    choice ("scale",   "Skala", scales, std::max (0, scaleIndexByName ("Phrygisch")));
     choice ("keymap",  "Tasten", StringArray { String ("Aus (frei)"), String ("Einrasten"), String::fromUTF8 ("Nur weiße Tasten") }, 1);
     choice ("mode",    "Modus", { "Noten", "Akkorde", "Arp", "Pattern" }, 0);
     integer ("channel", "MIDI-Kanal", 1, 16, 1);
     boolean ("preview", String::fromUTF8 ("Vorhören").toRawUTF8(), false);
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "noteLen", 1 }, String::fromUTF8 ("Notenlänge"),
+                                                  NormalisableRange<float> (10.0f, 200.0f, 1.0f), 100.0f,
+                                                  AudioParameterFloatAttributes().withLabel ("%")));
+    integer ("octShift", "Oktave verschieben", -2, 2, 0);
     real ("previewVol", "Vorhör-Lautstärke", 0.0f, 1.0f, 0.6f);
 
     // Akkorde
@@ -98,7 +104,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("genFillWhere", "Fill wo", toSA (fillWhereNames()), 0);
 
     // Export
-    integer ("expOct", "Export-Oktave", -1, 6, 2);
     choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x" }, 0);
 
     return l;
@@ -174,10 +179,17 @@ double FractalKeysProcessor::stepLengthBeats (const juce::String& rateParamId) c
     return rateToBeats (param (rateParamId.toRawUTF8()));
 }
 
+int FractalKeysProcessor::baseOctave() const
+{
+    // Bass (Rolling Bass) startet in Oktave 0 (z. B. G0 ~ 49 Hz), Leads in Oktave 3 (C3 = MIDI 60).
+    const bool bass = (RhythmMode) param ("genRhythm") == RhythmMode::RollingBass;
+    return (bass ? 0 : 3) + param ("octShift");
+}
+
 int FractalKeysProcessor::exportBaseDegree() const
 {
-    // Cubase: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
-    return (param ("expOct") + 2) * currentKey().size();
+    // Cubase/Ableton-Zählung: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
+    return (baseOctave() + 2) * currentKey().size();
 }
 
 // ============================================================================
@@ -232,7 +244,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     for (auto& n : patternToNotes (p, key, exportBaseDegree(), loops))
     {
         const double on  = n.startSteps * stepBeats * ppq;
-        const double off = (n.startSteps + n.lengthSteps) * stepBeats * ppq;
+        const double off = (n.startSteps + n.lengthSteps * noteLengthFactor()) * stepBeats * ppq;
         auto mOn = juce::MidiMessage::noteOn (ch, n.note, n.velocity);
         mOn.setTimeStamp (on);
         auto mOff = juce::MidiMessage::noteOff (ch, n.note);
@@ -259,6 +271,131 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     if (auto out = f.createOutputStream())
         file.writeTo (*out);
     return f;
+}
+
+// ============================================================================
+//  MIDI-Import, Variieren, Presets (GUI-Thread)
+// ============================================================================
+float FractalKeysProcessor::noteLengthFactor() const
+{
+    return juce::jlimit (0.1f, 2.0f, value ("noteLen") / 100.0f);
+}
+
+void FractalKeysProcessor::setParamIndex (const char* id, int index)
+{
+    if (auto* p = apvts.getParameter (id))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) index));
+        p->endChangeGesture();
+    }
+}
+
+juce::String FractalKeysProcessor::importMelody (const std::vector<MelodyNote>& notes, const Key* forcedKey,
+                                                 const juce::String& name)
+{
+    if (notes.empty())
+        return U8 ("Keine Noten gefunden.");
+
+    Key key;
+    juce::String keyInfo;
+    if (forcedKey != nullptr)
+        key = *forcedKey;
+    else
+    {
+        const auto guess = detectKey (notes);
+        key = guess.key;
+        if (guess.outOfScale > 0)
+            keyInfo = U8 (" · ") + juce::String (guess.outOfScale) + U8 (" Töne an die Skala angepasst");
+    }
+    setParamIndex ("root", key.root);
+    setParamIndex ("scale", key.scale);
+
+    const int base = (baseOctave() + 2) * key.size();
+    auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
+    setPattern (p, true);
+    lastPresetName = name;
+
+    return name + U8 (" geladen: ") + juce::String (noteNames()[(size_t) key.root]) + " "
+           + U8 (allScales()[(size_t) key.scale].name) + U8 (", ") + juce::String (p.length()) + " Steps" + keyInfo;
+}
+
+juce::String FractalKeysProcessor::importMidiFile (const juce::File& file)
+{
+    juce::FileInputStream in (file);
+    juce::MidiFile mf;
+    if (! in.openedOk() || ! mf.readFrom (in))
+        return U8 ("Konnte die MIDI-Datei nicht lesen.");
+
+    const int tpq = mf.getTimeFormat();
+    if (tpq <= 0)
+        return U8 ("Dieses MIDI-Zeitformat (SMPTE) wird nicht unterstützt.");
+
+    std::vector<MelodyNote> notes;
+    for (int t = 0; t < mf.getNumTracks(); ++t)
+    {
+        juce::MidiMessageSequence seqCopy (*mf.getTrack (t));
+        seqCopy.updateMatchedPairs();
+        for (int i = 0; i < seqCopy.getNumEvents(); ++i)
+        {
+            auto* ev = seqCopy.getEventPointer (i);
+            if (! ev->message.isNoteOn()) continue;
+            if (ev->message.getChannel() == 10) continue;            // Drums ignorieren
+            const double start = ev->message.getTimeStamp() / tpq;
+            double end = start + 0.25;
+            if (ev->noteOffObject != nullptr) end = ev->noteOffObject->message.getTimeStamp() / tpq;
+            notes.push_back ({ start, std::max (0.02, end - start), ev->message.getNoteNumber(),
+                               ev->message.getFloatVelocity() });
+        }
+    }
+    return importMelody (notes, nullptr, file.getFileNameWithoutExtension());
+}
+
+juce::String FractalKeysProcessor::loadFactoryMelody (int index)
+{
+    const auto& all = factoryMelodies();
+    if (index < 0 || index >= (int) all.size()) return {};
+    const auto& fm = all[(size_t) index];
+    Key k { fm.root, std::max (0, scaleIndexByName (fm.scale)) };
+    return importMelody (factoryMelodyNotes (fm), &k, U8 (fm.name));
+}
+
+void FractalKeysProcessor::vary()
+{
+    setPattern (varyPattern (getPattern(), currentKey().size(), 0.3f, (uint32_t) juce::Random::getSystemRandom().nextInt()), true);
+}
+
+juce::File FractalKeysProcessor::presetFolder()
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("FractalKeys").getChildFile ("Presets");
+    dir.createDirectory();
+    return dir;
+}
+
+juce::Array<juce::File> FractalKeysProcessor::userPresets()
+{
+    auto files = presetFolder().findChildFiles (juce::File::findFiles, false, "*.fkpreset");
+    files.sort();
+    return files;
+}
+
+bool FractalKeysProcessor::saveUserPreset (const juce::File& target)
+{
+    juce::MemoryBlock mb;
+    getStateInformation (mb);
+    auto f = target.withFileExtension ("fkpreset");
+    lastPresetName = f.getFileNameWithoutExtension();
+    return f.replaceWithData (mb.getData(), mb.getSize());
+}
+
+juce::String FractalKeysProcessor::loadUserPreset (const juce::File& file)
+{
+    juce::MemoryBlock mb;
+    if (! file.loadFileAsData (mb)) return U8 ("Preset konnte nicht geladen werden.");
+    setStateInformation (mb.getData(), (int) mb.getSize());
+    lastPresetName = file.getFileNameWithoutExtension();
+    return U8 ("Preset geladen: ") + lastPresetName;
 }
 
 // ============================================================================
@@ -450,7 +587,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 note = arpSeq[(size_t) (arpIndex % (int) arpSeq.size())];
             ++arpIndex;
             const float vel = keys.empty() ? 0.8f : keys.back().velocity;
-            seqNoteOn (note, vel, value ("arpGate") * L * samplesPerBeat, s, channel);
+            seqNoteOn (note, vel, value ("arpGate") * noteLengthFactor() * L * samplesPerBeat, s, channel);
         }
         else // ---------- Pattern ----------
         {
@@ -478,7 +615,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             const auto& st = audioPattern.steps[(size_t) idx];
             if (! st.on) continue;
             const int note = key.degreeToNote (base + st.degree);
-            seqNoteOn (note, st.velocity, audioPattern.playedLength (idx) * L * samplesPerBeat, s, channel);
+            seqNoteOn (note, st.velocity, audioPattern.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
         }
     }
 }

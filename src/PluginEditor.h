@@ -70,7 +70,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-class FractalKeysEditor : public juce::AudioProcessorEditor, private juce::Timer
+class FractalKeysEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit FractalKeysEditor (FractalKeysProcessor&);
@@ -78,6 +78,12 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    // MIDI-Dateien direkt aufs Plugin ziehen
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { dropHighlight = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dropHighlight = false; repaint(); }
 
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
@@ -103,6 +109,16 @@ private:
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };
     juce::TextButton clearButton { juce::String::fromUTF8 ("Leeren") };
     juce::TextButton saveButton { "MIDI speichern..." };
+    juce::TextButton varyButton { "Variieren" };
+    juce::TextButton importButton { "MIDI laden..." };
+    juce::TextButton savePresetButton { "Preset speichern..." };
+    juce::ComboBox presetBox;
+    juce::Label infoLabel;
+    juce::Array<juce::File> userPresetFiles;
+    bool dropHighlight = false;
+    int lastGenHash = 0;
+    void refreshPresetList();
+    void showInfo (const juce::String& text);
     juce::Label historyLabel;
     juce::Label statusLabel;
     StepView stepView;

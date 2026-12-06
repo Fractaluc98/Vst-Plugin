@@ -26,18 +26,30 @@ Jetzt spielst du auf dem Keyboard, FractalKeys korrigiert bzw. erzeugt die Noten
 
 Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen Sound, damit du auch ohne zweite Spur etwas hörst.
 
-## Oben: Tonart und Modus
+## Oben: Tonart, Notenlänge, Oktave
 
-- **Grundton + Skala:** z. B. F# Phrygisch. 50 Skalen, die Psy-Favoriten stehen oben.
+**Reihe 1:**
+- **Grundton + Skala:** 50 Skalen, sortiert: zuerst die gängigen (Dur, Moll, Moll-/Dur-Pentatonik, Blues, Harmonisch/Melodisch Moll), dann Kirchentonarten (Phrygisch, Dorisch …), dann Psy/orientalisch (Phrygisch-Dur, Ungarisch Moll, Doppelt Harmonisch …), dann exotische.
 - **Tasten:**
   - *Einrasten* – jede Taste ist erlaubt, falsche Töne werden auf den nächsten passenden Ton korrigiert.
-  - *Nur weiße Tasten* – jede weiße Taste ist ein Ton der Skala. **C3 = Grundton**, D3 = 2. Stufe usw. Schwarze Tasten sind stumm. Ideal, wenn man nicht Klavier spielt.
+  - *Nur weiße Tasten* – jede weiße Taste ist ein Ton der Skala. **C3 = Grundton**, D3 = 2. Stufe usw. Schwarze Tasten sind stumm.
   - *Aus* – keine Korrektur.
-- **Modus:**
-  - **NOTEN** – einzelne Noten, immer richtig.
-  - **AKKORDE** – ein Finger spielt einen ganzen Akkord aus der Skala.
-  - **ARP** – gehaltene Tasten (oder deren Akkorde) werden im Songtempo arpeggiert.
-  - **PATTERN** – Taste halten → die Lead-Sequenz aus dem Generator läuft ab diesem Ton. Andere Taste → Sequenz läuft von dort weiter, immer in der Skala.
+- **Notenlänge** (10–200 %): macht alle erzeugten Noten kürzer oder länger – Pattern, Arp und MIDI-Export. 100 % = wie im Pattern, über 100 % überlappen die Noten (Legato/Slide bei Mono-Synths).
+- **Oktave** (−2 … +2): verschiebt alles. Ausgangspunkt automatisch: **Rolling Bass in Oktave 0** (z. B. G0), **Leads/Melodien in Oktave 3** (C3).
+
+**Reihe 2:** Modus (Noten / Akkorde / Arp / Pattern) und **Presets**.
+
+- **NOTEN** – einzelne Noten, immer richtig.
+- **AKKORDE** – ein Finger spielt einen ganzen Akkord aus der Skala.
+- **ARP** – gehaltene Tasten (oder deren Akkorde) werden im Songtempo arpeggiert.
+- **PATTERN** – Taste halten → die Sequenz aus dem Generator läuft ab diesem Ton.
+
+## Presets & MIDI laden
+
+- **MIDI-Datei aufs Plugin ziehen** (oder **MIDI laden…**): FractalKeys erkennt Grundton und Skala, stellt sie oben ein und macht aus der Melodie ein Pattern (bis 8 Takte, höchste Note = Melodie, Drums werden ignoriert). Danach kannst du es mit **Variieren**, **Nur Töne**, **Nur Rhythmus** oder in der Pianoroll weiterentwickeln.
+- **Werks-Presets:** gemeinfreie Melodien (Korobeiniki/Tetris, Ode an die Freude, Bach-Toccata, Menuett in G, Alle meine Entchen).
+- **Preset speichern…** speichert alles (Tonart, Pattern, alle Regler) in `Dokumente/FractalKeys/Presets`. Eigene Presets erscheinen in der Liste unter „Eigene Presets“.
+- Hinweis: MIDI-Dateien bekannter Songs sind urheberrechtlich geschützt. Für dich privat zum Üben/Experimentieren kannst du sie laden; in veröffentlichten Tracks bräuchtest du für erkennbar übernommene Melodien die Erlaubnis der Rechteinhaber.
 
 ## Generator – „erst Rhythmus, dann Töne“
 
@@ -58,6 +70,7 @@ Der Generator arbeitet nach der Methode aus dem Rhythmus-Tutorial:
 
 **Buttons:**
 - **WÜRFELN** – neues Pattern (gesperrte Steps bleiben).
+- **Variieren** – Rhythmus bleibt, einige Töne wandern in der Skala (ideal, um geladene Melodien weiterzuentwickeln).
 - **Nur Rhythmus** / **Nur Töne** – nur einen Teil neu würfeln.
 - **< >** – durch die letzten Würfe blättern.
 - **Sperren lösen**, **Leeren**.
@@ -83,7 +96,7 @@ Tipp: Für eine 4-Takt-Bassline **Länge = 64 Steps** und Pattern-Tempo 1/16.
 
 - Das Feld **„MIDI-Clip hierher ziehen“** mit der Maus direkt auf eine Spur in Cubase ziehen.
 - Oder **MIDI speichern…** und die Datei importieren.
-- **Export-Okt.** legt die Oktave fest, **Wiederh.** wie oft das Pattern im Clip wiederholt wird.
+- **Wiederh.** legt fest, wie oft das Pattern im Clip wiederholt wird. Die Oktave kommt vom Regler **Oktave** oben.
 
 ## Auto-Play
 

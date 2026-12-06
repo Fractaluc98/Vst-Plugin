@@ -6,6 +6,7 @@
 #include "core/StepArp.h"
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
+#include "core/BassPresets.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -58,12 +59,15 @@ public:
     psy::LeadSettings currentLeadSettings() const;
     bool isLead() const;
     bool isBass() const;
+    psy::Pattern withGlide (psy::Pattern p) const;   // Glide-Anteil anwenden
+    void applyGlideToCurrent();
     psy::BassSettings currentBassSettings() const;
     // Bassline-Bibliothek (eigener MIDI-Ordner, bleibt auf dem Rechner)
     static juce::File libraryFolder();
     static void setLibraryFolder (const juce::File& dir);
     static juce::Array<juce::File> libraryFiles();
     juce::String loadLibraryFile (const juce::File& file);
+    juce::String loadBassPreset (int index);
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }
@@ -125,6 +129,8 @@ private:
     psy::Pattern makeLeadPattern();
     psy::Pattern makeBassPattern();
     uint32_t bassSeed = 77;
+    uint32_t glideSeed = 4242;
+    int lastGlideCC = -1;
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };

@@ -265,7 +265,8 @@ void StepView::paint (juce::Graphics& g)
         if (! s.on || ! s.legato) continue;
         const int dist = p.distanceToNextNote (i);
         const int nx = (i + dist) % p.length();
-        const float x0 = geo.gutter + ((float) i + (float) dist * 0.55f) * geo.colW;   // Glide beginnt gegen Ende der Note
+        const float gt = juce::jlimit (0.0f, 1.0f, proc.value ("genGlide"));
+        const float x0 = geo.gutter + ((float) i + (float) dist * (0.9f - 0.75f * gt)) * geo.colW;   // längere Glide-Zeit = früher losgleiten
         float x1 = geo.gutter + (float) (i + dist) * geo.colW + 2.0f;
         const float y0 = centreY (s.degree);
         const float y1 = centreY (p.steps[(size_t) nx].degree);
@@ -1084,7 +1085,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("genVelRand", "Vel.-Zufall");
     addKnob ("genAccent", "Akzente");
     addKnob ("genGateRand", U ("Längen-Zuf."));
-    addKnob ("genLegato", "Legato");
+    addKnob ("genLegato", "Glide-Anteil");
+    addKnob ("genGlide", "Glide-Zeit");
     addCombo ("expLoops", "Wiederh.");
 
     // Generator-Buttons
@@ -1132,7 +1134,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         const int id = presetBox.getSelectedId();
         if (id <= 0) return;
         const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
-        if (id < 1000)
+        if (id >= 500 && id < 1000)
+            showInfo (proc.loadBassPreset (id - 500));
+        else if (id < 500)
             showInfo (proc.loadFactoryMelody (id - 1));
         else if (id - 1000 < userPresetFiles.size())
             showInfo (proc.loadUserPreset (userPresetFiles[id - 1000]));
@@ -1255,10 +1259,12 @@ void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& tex
     {
         if (! sl->isMouseOverOrDragging()) return;            // nur echte Bewegungen durch dich
         showInfo (describe (id) + U ("   [") + sl->getTextFromValue (sl->getValue()) + U ("]"));
-        if (id.startsWith ("gen") && ! suppressRegen) requestRegen (false);
+        if (id == "genLegato") { proc.applyGlideToCurrent(); stepView.repaint(); }        // Glide-Anteil: sofort sichtbar, auch bei geladenen Patterns
+        else if (id == "genGlide") stepView.repaint();                                     // Glide-Zeit: nur Anzeige + CC 5
+        else if (id.startsWith ("gen") && ! suppressRegen) requestRegen (false);
         if (id == "noteLen" || id == "octShift") stepView.repaint();
     };
-    s->onDragEnd = [this, id] { if (id.startsWith ("gen") && ! proc.patternFromImport) proc.commitPreview(); };
+    s->onDragEnd = [this, id] { if ((id.startsWith ("gen") && ! proc.patternFromImport) || id == "genLegato") proc.commitPreview(); };
     s->addMouseListener (this, true);
     c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
     c.label->setFont (juce::FontOptions (12.0f));
@@ -1540,7 +1546,7 @@ void FractalKeysEditor::resized()
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide" };
         for (auto* id : allGenIds) showCtrl (id, false);
         a.removeFromTop (22);
         auto knobs = a.removeFromTop (84);
@@ -1612,7 +1618,7 @@ void FractalKeysEditor::resized()
                                     "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                     "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                     "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet" };
+                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide" };
     for (auto* id : allGen) showCtrl (id, false);
 
     std::vector<const char*> comboIds, toggleIds, knobIdList;
@@ -1620,26 +1626,26 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genRoll", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genShift", "genRatchet", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
+        knobIdList = { "genJump", "genShift", "genRatchet", "genLegato", "genGlide", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
-        setCtrlLabel ("genLegato", U ("Glide"));
+        setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
     else if (cat == 2)   // SCHNELLE MELODIE
     {
         comboIds   = { "genLength", "genPhrase", "genStructure", "genContour" };
         toggleIds  = {};
         knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
-                       "genVelRand", "genAccent", "genLegato" };
+                       "genVelRand", "genAccent", "genLegato", "genGlide" };
         setCtrlLabel ("genJump", U ("Sprünge"));
-        setCtrlLabel ("genLegato", U ("Glide"));
+        setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
     else                 // LEAD
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genLegato" };
+        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genLegato", "genGlide" };
         setCtrlLabel ("genJump", U ("Sprünge"));
-        setCtrlLabel ("genLegato", U ("Legato"));
+        setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
 
     g.removeFromTop (20);
@@ -1693,6 +1699,9 @@ void FractalKeysEditor::refreshPresetList()
     const auto& fm = factoryMelodies();
     for (int i = 0; i < (int) fm.size(); ++i)
         presetBox.addItem (U (fm[(size_t) i].name), 1 + i);
+    presetBox.addSectionHeading (U ("Bassline-Presets (FractalKeys, 50)"));
+    for (int i = 0; i < (int) bassPresets().size(); ++i)
+        presetBox.addItem (U (bassPresets()[(size_t) i].name), 500 + i);
     userPresetFiles = FractalKeysProcessor::userPresets();
     presetBox.addSectionHeading (U ("Eigene Presets"));
     if (userPresetFiles.isEmpty())
@@ -1823,9 +1832,10 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         return U (cat == 1 ? "Melodie-Anteil: wie oft die Bassline nach oben in die Melodie springt."
                  : cat == 2 ? "Sprünge: wie oft Oktav-Spitzen und größere Sprünge vorkommen."
                             : "Flach / Wild: links kleine Schritte und Wiederholungen, rechts große Sprünge.");
+    if (id == "genGlide")
+        return U ("Glide-Zeit: wie lang die Töne ineinander gleiten – die Linie wird länger. Wird als MIDI-CC 5 gesendet: in Serum Porta per Rechtsklick → MIDI Learn auf CC 5 legen.");
     if (id == "genLegato")
-        return U (cat == 0 ? "Legato: Anteil der Noten, die in die nächste übergehen – sichtbar als Linie."
-                           : "Glide: Noten gleiten in die nächste Tonhöhe – die Linie zeigt den Pitch-Verlauf. Im Synth Mono + Portamento/Legato aktivieren.");
+        return U ("Glide-Anteil: bei wie vielen Noten geglitten wird – halb = zufällig jede zweite, voll = alle. Im Synth Mono + Legato + Porta aktivieren.");
     auto it = d.find (id);
     return it != d.end() ? U (it->second) : juce::String();
 }

@@ -795,6 +795,23 @@ private:
 // Pattern -> Notenliste (für MIDI-Export)
 struct NoteEvent { double startSteps, lengthSteps; int note; float velocity; };
 
+// Glide-Anteil: genau share * Anzahl Noten bekommen Glide (zufällig verteilt, gleicher Seed = gleiche Auswahl)
+inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
+{
+    std::vector<std::pair<uint32_t, int>> notes;
+    for (int i = 0; i < p.length(); ++i)
+        if (p.steps[(size_t) i].on)
+        {
+            uint32_t h = seed ^ (uint32_t) (i + 1) * 2654435761u;
+            h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+            notes.push_back ({ h, i });
+        }
+    std::sort (notes.begin(), notes.end());
+    const int k = (int) std::lround (std::clamp (share, 0.0f, 1.0f) * (float) notes.size());
+    for (size_t j = 0; j < notes.size(); ++j)
+        p.steps[(size_t) notes[j].second].legato = (int) j < k;
+}
+
 inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1)
 {
     std::vector<NoteEvent> out;

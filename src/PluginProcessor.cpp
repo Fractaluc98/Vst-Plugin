@@ -125,7 +125,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genVelRand", "Velocity-Zufall", 0.0f, 1.0f, 0.3f);
     real ("genAccent", "Akzente", 0.0f, 1.0f, 0.3f);
     real ("genGateRand", String::fromUTF8 ("Längen-Zufall").toRawUTF8(), 0.0f, 1.0f, 0.15f);
-    real ("genLegato", "Legato / Slide", 0.0f, 1.0f, 0.0f);
+    real ("genLegato", "Glide-Anteil", 0.0f, 1.0f, 0.0f);
+    real ("genGlide", "Glide-Zeit", 0.0f, 1.0f, 0.3f);
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
     choice ("genRoll", "Bass-Stil", toSA (bassStyleNames()), 0);
     choice ("genBar2", "Takt 2", toSA (bassBar2Names()), 1);
@@ -209,7 +210,7 @@ GeneratorSettings FractalKeysProcessor::currentGeneratorSettings() const
     g.velRandom    = value ("genVelRand");
     g.accent       = value ("genAccent");
     g.gateRandom   = value ("genGateRand");
-    g.legato       = value ("genLegato");
+    g.legato       = 0.0f;   // Glide kommt separat über withGlide() (Glide-Anteil)
     g.structure    = (Structure) param ("genStructure");
     g.rollStyle    = param ("genRoll");
     g.tension      = value ("genTension");
@@ -404,6 +405,34 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
            + (triplets ? U8 (" (Triolen, Tempo 1/8 T)") : juce::String());
 }
 
+Pattern FractalKeysProcessor::withGlide (Pattern p) const
+{
+    applyGlideShare (p, value ("genLegato"), glideSeed);
+    return p;
+}
+
+void FractalKeysProcessor::applyGlideToCurrent()
+{
+    setPattern (withGlide (getPattern()), false);
+}
+
+juce::String FractalKeysProcessor::loadBassPreset (int index)
+{
+    const auto& all = bassPresets();
+    if (index < 0 || index >= (int) all.size()) return {};
+    const auto& bp = all[(size_t) index];
+    Pattern p;
+    if (! Pattern::deserialise (bp.pattern, p)) return U8 ("Preset defekt.");
+    setParamIndex ("cat", (int) Category::Bassline);
+    setParamIndex ("genRoll", bp.style);
+    setParamIndex ("patRate", bp.triplets ? 2 : 3);
+    setPattern (p, true);
+    patternFromImport = true;          // Regler würfeln es nicht weg – WÜRFELN erzeugt Neues
+    lastPresetName = U8 (bp.name);
+    return U8 ("Bassline-Preset „") + U8 (bp.name) + U8 ("“ – ") + U8 (bassStyleNames()[(size_t) bp.style])
+           + U8 (", in deiner Tonart. Glide-Anteil drehen = Glide dazu.");
+}
+
 bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
 
 Pattern FractalKeysProcessor::makeLeadPattern()
@@ -435,7 +464,7 @@ juce::String FractalKeysProcessor::leadBlockAction (int which)
     leadOverrideLevel = s.level;
     leadOverridePhrase = s.phrase;
     patternFromImport = false;
-    setPattern (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed), true);
+    setPattern (withGlide (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed)), true);
     if (blocks == before)
         return juce::String::fromUTF8 (which == 0 ? "Bei diesen Blöcken gibt es keine andere passende Reihenfolge – erst Teilen."
                                      : which == 1 ? "Nichts mehr zu teilen – alles sind schon Sechzehntel."
@@ -447,11 +476,12 @@ juce::String FractalKeysProcessor::leadBlockAction (int which)
 
 void FractalKeysProcessor::dice()
 {
+    glideSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     if (isBass())
     {
         bassSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
         patternFromImport = false;
-        setPattern (makeBassPattern(), true);
+        setPattern (withGlide (makeBassPattern()), true);
         return;
     }
     if (isLead())
@@ -462,25 +492,25 @@ void FractalKeysProcessor::dice()
         leadAnswerSeed = (uint32_t) rnd.nextInt();
         leadOverride.clear();
         patternFromImport = false;
-        setPattern (makeLeadPattern(), true);
+        setPattern (withGlide (makeLeadPattern()), true);
         return;
     }
     const auto old = getPattern();
     genSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     generator.setSeed (genSeed);
     patternFromImport = false;
-    setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), true);
+    setPattern (withGlide (generator.generate (currentGeneratorSettings(), currentKey().size(), &old)), true);
 }
 
 bool FractalKeysProcessor::regeneratePreview()
 {
     // Gleicher Zufallswert wie beim letzten Würfeln -> beim Drehen ändert sich nur, was der Regler beeinflusst.
     if (patternFromImport) return false;
-    if (isLead()) { setPattern (makeLeadPattern(), false); return true; }
-    if (isBass()) { setPattern (makeBassPattern(), false); return true; }
+    if (isLead()) { setPattern (withGlide (makeLeadPattern()), false); return true; }
+    if (isBass()) { setPattern (withGlide (makeBassPattern()), false); return true; }
     const auto old = getPattern();
     generator.setSeed (genSeed);
-    setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), false);
+    setPattern (withGlide (generator.generate (currentGeneratorSettings(), currentKey().size(), &old)), false);
     return true;
 }
 
@@ -498,10 +528,10 @@ void FractalKeysProcessor::diceRhythm()
         leadAnswerSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
         leadOverride.clear();
         patternFromImport = false;
-        setPattern (makeLeadPattern(), true);
+        setPattern (withGlide (makeLeadPattern()), true);
         return;
     }
-    setPattern (generator.rerollRhythm (currentGeneratorSettings(), getPattern()), true);
+    setPattern (withGlide (generator.rerollRhythm (currentGeneratorSettings(), getPattern())), true);
 }
 
 void FractalKeysProcessor::diceNotes()
@@ -515,7 +545,7 @@ void FractalKeysProcessor::diceNotes()
             for (int i = 0; i < p.length(); ++i)
                 if (p.steps[(size_t) i].on && fresh.steps[(size_t) i].on && ! p.steps[(size_t) i].locked)
                     p.steps[(size_t) i].degree = fresh.steps[(size_t) i].degree;
-        setPattern (fresh.length() == p.length() ? p : fresh, true);
+        setPattern (withGlide (fresh.length() == p.length() ? p : fresh), true);
         return;
     }
     if (isLead())
@@ -527,10 +557,10 @@ void FractalKeysProcessor::diceNotes()
         leadOverridePhrase = s.phrase;
         leadPitchSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
         patternFromImport = false;
-        setPattern (makeLeadPattern(), true);
+        setPattern (withGlide (makeLeadPattern()), true);
         return;
     }
-    setPattern (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern()), true);
+    setPattern (withGlide (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern())), true);
 }
 
 void FractalKeysProcessor::historyBack()    { if (auto* p = history.back())    setPattern (*p, false); }
@@ -694,7 +724,7 @@ juce::String FractalKeysProcessor::loadFactoryMelody (int index)
 
 void FractalKeysProcessor::vary()
 {
-    setPattern (varyPattern (getPattern(), currentKey().size(), 0.3f, (uint32_t) juce::Random::getSystemRandom().nextInt()), true);
+    setPattern (withGlide (varyPattern (getPattern(), currentKey().size(), 0.3f, (uint32_t) juce::Random::getSystemRandom().nextInt())), true);
 }
 
 juce::File FractalKeysProcessor::presetFolder()
@@ -1182,6 +1212,16 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     wasHostPlaying = hostPlaying;
 
     double blockBeat = hostPlaying ? ppq : freeBeatAtBlockStart;
+
+    // --- Glide-Zeit als Portamento-CC (CC 5) an den Synth, z. B. Serum per MIDI-Learn ---
+    {
+        const int cc = juce::roundToInt (value ("genGlide") * 127.0f);
+        if (cc != lastGlideCC)
+        {
+            outEvents.push_back ({ 0, 2, juce::MidiMessage::controllerEvent (channel, 5, cc) });
+            lastGlideCC = cc;
+        }
+    }
 
     // --- Eingehendes MIDI einsammeln ---
     struct InEvent { int sample; juce::MidiMessage msg; };

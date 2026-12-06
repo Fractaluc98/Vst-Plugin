@@ -666,8 +666,11 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
             s.gate = juce::jlimit (0.05f, 16.0f, origPattern.steps[(size_t) i].gate + delta);
             // Überlappung zu einer anderen Tonhöhe = Glide, zurückgezogen = kein Glide
             const int nx = (i + p.distanceToNextNote (i)) % p.length();
-            const bool over = (double) s.gate >= p.distanceToNextNote (i) - 0.02;
+            const double dNext = p.distanceToNextNote (i);
+            const bool over = (double) s.gate >= dNext - 0.02;
             s.legato = over && p.steps[(size_t) nx].degree != s.degree;
+            // bis an/über die nächste Note gezogen = sicher überlappen (sonst trifft Note-Aus genau auf Note-An -> kein Glide)
+            if (s.legato) s.gate = std::max (s.gate, (float) dNext + 0.25f);
         }
         lastLength = newGate;
         if (onInfo && shown >= dist - 0.02f)

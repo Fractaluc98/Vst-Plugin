@@ -858,9 +858,16 @@ inline void bakeSubVelocities (Pattern& p)
 inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
 {
     std::vector<std::pair<uint32_t, int>> notes;
-    for (auto& st : p.steps) st.legato = false;
+    // von Hand über die nächste Note gezogene Noten (deutlich überlappend) bleiben immer Glide
+    auto manual = [&p] (int i)
+    {
+        const auto& st = p.steps[(size_t) i];
+        return st.on && (double) st.gate > p.distanceToNextNote (i) + 0.1
+               && p.steps[(size_t) ((i + p.distanceToNextNote (i)) % p.length())].degree != st.degree;
+    };
+    for (int i = 0; i < p.length(); ++i) p.steps[(size_t) i].legato = manual (i);
     for (int i = 0; i < p.length(); ++i)
-        if (p.steps[(size_t) i].on
+        if (p.steps[(size_t) i].on && ! manual (i)
             && p.steps[(size_t) ((i + p.distanceToNextNote (i)) % p.length())].degree != p.steps[(size_t) i].degree)   // nur bei Tonwechsel
         {
             uint32_t h = seed ^ (uint32_t) (i + 1) * 2654435761u;
@@ -870,7 +877,7 @@ inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
     std::sort (notes.begin(), notes.end());
     const int k = (int) std::lround (std::clamp (share, 0.0f, 1.0f) * (float) notes.size());
     for (size_t j = 0; j < notes.size(); ++j)
-        p.steps[(size_t) notes[j].second].legato = (int) j < k;
+        if ((int) j < k) p.steps[(size_t) notes[j].second].legato = true;
 }
 
 inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0)

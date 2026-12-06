@@ -280,6 +280,9 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
         const juce::SpinLock::ScopedLockType sl (patternLock);
         pattern = p;
         patternCycles = std::move (cycles);
+        bool hasGlide = false;
+        for (auto& st : p.steps) if (st.on && st.legato) hasGlide = true;
+        patternHasGlide = hasGlide;
     }
     if (addToHistory) history.push (p);
     patternVersion++;
@@ -1420,7 +1423,10 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // --- Glide-Zeit als Portamento-CC (CC 5) an den Synth, z. B. Serum per MIDI-Learn ---
     {
-        const int cc = juce::roundToInt (value ("genGlide") * 127.0f);
+        // Glide-Regler auf 0, aber Glide-Noten gezeichnet -> trotzdem eine hörbare Glide-Zeit schicken
+        float gl = value ("genGlide");
+        if (gl < 0.01f && param ("mode") == 2 && patternHasGlide.load()) gl = 0.35f;
+        const int cc = juce::roundToInt (gl * 127.0f);
         if (cc != lastGlideCC)
         {
             outEvents.push_back ({ 0, 2, juce::MidiMessage::controllerEvent (channel, 5, cc) });

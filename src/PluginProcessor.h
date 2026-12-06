@@ -77,6 +77,7 @@ public:
     bool progressionActive() const;
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
+    std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();
     void historyForward();

@@ -233,3 +233,11 @@ Auf der Seite DIALOG hört das Plugin zu (der Generator ist dort aus). Du musst 
 - **Gegenstimme live**: während du spielst, läuft eine zweite Stimme im eingestellten Tempo in Gegenbewegung (Terzen, Sexten, Quinten).
 - **Intelligenz ↔ Chaos**: 0 = streng in Skala und Harmonie, Mitte = sinnvolle Überraschungen, 100 % = experimentell.
 - **Tempo / Raster**, **Oktave**, **Eigene Noten hören** (Thru). MIDI speichern / ziehen exportiert die Antwort bzw. den gewählten Weg.
+
+## Seite STIMMEN (Multi-Layer)
+Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jede Stimme baut ein Motiv (Struktur) und entwickelt es bei jeder Wiederholung ein wenig weiter.
+- **Art**: Schnelle Melodie, Spiegel von 1, Parallel zu 1 (Terz/Quarte/Quinte/Sexte/Oktave), Echo von 1, Begleitung, Puls (Grundton).
+- **Tempo** pro Stimme (1/1 … 1/32, Triolen) und **Länge** (Steps pro Loop) – verschiedene Längen = Polyrhythmus/Polymeter (z. B. 16 gegen 12).
+- **Dichte**, **Wahrscheinlichkeit**, **Chaos**, **Oktave** pro Stimme; Häkchen „Stimme n“ = an/aus.
+- **NEU WÜRFELN**: alle Motive neu. **Eigene Noten hören**: deine Taste klingt mit.
+- MIDI speichern / ziehen exportiert alle aktiven Stimmen zusammen (Länge = „Wiederh.“ in Takten).

@@ -1016,3 +1016,58 @@ private:
     FractalKeysProcessor& proc;
     float phase = 0.0f, laneH = 40.0f, lanesTop = 0.0f;
 };
+
+// ============================================================================
+//  STIMMEN-ANSICHT: 5 Bahnen, jedes Motiv als leuchtende Punkte, Abspielposition hell
+// ============================================================================
+class VoicesView : public juce::Component
+{
+public:
+    explicit VoicesView (FractalKeysProcessor& p) : proc (p) {}
+    void tick() { phase += 0.033f; if (isShowing()) repaint(); }
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        auto r = getLocalBounds().toFloat();
+        g.setColour (space0.withAlpha (0.8f));
+        g.fillRoundedRectangle (r, 8.0f);
+        const auto v = proc.getVoicesView();
+        static const juce::Colour cols[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff4fe3c1), juce::Colour (0xff6bea6b), juce::Colour (0xffff5a6e) };
+        const float h = r.getHeight() / 5.0f;
+        for (int k = 0; k < 5; ++k)
+        {
+            auto lane = juce::Rectangle<float> (r.getX(), r.getY() + h * (float) k, r.getWidth(), h).reduced (6.0f, 6.0f);
+            const auto s = proc.voiceSettings (k);
+            g.setColour (cols[k].withAlpha (s.on ? 0.07f : 0.02f));
+            g.fillRoundedRectangle (lane, 6.0f);
+            const auto& m = v.motifs[(size_t) k];
+            const int len = std::max (1, (int) (m.empty() ? s.loopLen : (int) m.size()));
+            int lo = 127, hi = 0;
+            for (int n : m) if (n >= 0) { lo = std::min (lo, n); hi = std::max (hi, n); }
+            if (lo > hi) { lo = 60; hi = 72; }
+            lo -= 1; hi += 1;
+            const float dx = lane.getWidth() / (float) len;
+            for (int i = 0; i < len; ++i)
+            {
+                const float x = lane.getX() + dx * (float) i;
+                g.setColour (juce::Colours::white.withAlpha (i % 4 == 0 ? 0.08f : 0.03f));
+                g.drawVerticalLine ((int) x, lane.getY(), lane.getBottom());
+                if (i >= (int) m.size() || m[(size_t) i] < 0) continue;
+                const float y = lane.getBottom() - 5.0f - (lane.getHeight() - 10.0f) * (float) (m[(size_t) i] - lo) / (float) std::max (1, hi - lo);
+                const bool now = s.on && i == v.pos[(size_t) k];
+                g.setColour ((now ? juce::Colours::white : cols[k]).withAlpha (s.on ? 0.9f : 0.25f));
+                g.fillRoundedRectangle (x + 1.0f, y - 3.0f, std::max (3.0f, dx - 2.0f), 6.0f, 2.5f);
+                if (now) glowDot (g, { x + dx * 0.5f, y }, 3.0f, juce::Colours::white, 1.2f);
+            }
+            if (m.empty())
+            {
+                g.setFont (juce::FontOptions (11.0f));
+                g.setColour (dimC);
+                g.drawText (juce::String::fromUTF8 ("Taste halten …"), lane, juce::Justification::centred);
+            }
+        }
+    }
+private:
+    FractalKeysProcessor& proc;
+    float phase = 0.0f;
+};

@@ -12,6 +12,7 @@
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
 #include "core/Dialog.h"
+#include "core/Voices.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -98,6 +99,14 @@ public:
     std::vector<psy::NoteEvent> renderDialog() const;
     void regenerateDialog();      // GUI: Antwort/Wege neu würfeln
     void dialogDemo();            // nur für Screenshots
+    // ---- STIMMEN ----
+    bool voicesActive() const { return flag ("voicesOn"); }
+    psy::voices::Settings voiceSettings (int v) const;
+    struct VoicesView { std::array<std::vector<int>, 5> motifs; std::array<int, 5> pos {}; };
+    VoicesView getVoicesView() const { const juce::SpinLock::ScopedLockType sl (vLock); return vView; }
+    std::vector<psy::NoteEvent> renderVoices (double beats) const;
+    std::atomic<bool> voicesReseed { false };
+    void voicesDemo();   // nur für Screenshots
     std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
@@ -223,6 +232,16 @@ private:
     mutable juce::SpinLock dlgLock;
     DialogView dlgView;
     void publishDialogView();
+    // Stimmen (Audio-Thread)
+    void runVoices (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    struct VoiceRt { std::vector<int> motif; int pos = 0; double next = 0.0; uint32_t hash = 0; };
+    std::array<VoiceRt, 5> vRt;
+    bool vRunning = false;
+    int vRoot = -1;
+    uint32_t vSeed = 11;
+    std::mt19937 vRng { 99u };
+    mutable juce::SpinLock vLock;
+    VoicesView vView;
     psy::Pattern freshDicePattern();
     bool lastArpOn = false;
     std::vector<int> lastArpNotes;

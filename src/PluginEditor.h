@@ -209,7 +209,7 @@ private:
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[3];
-    juce::TextButton pageButtons[4];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
+    juce::TextButton pageButtons[5];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     int page = 0;
     juce::Rectangle<int> tabBar;
     void setPage (int p);
@@ -309,6 +309,9 @@ private:
     ChordWheel chordWheel;
     ProgressionStrip progStrip;
     DialogView dialogView;
+    VoicesView voicesView;
+    juce::TextButton voicesPower { "STIMMEN" }, voicesNew { juce::String::fromUTF8 ("NEU WÜRFELN") };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> voicesPowerAtt;
     juce::TextButton dlgPower { "DIALOG" }, dlgNew { juce::String::fromUTF8 ("NEU ANTWORTEN") };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dlgPowerAtt;
     juce::Rectangle<int> dlgPanels[2];

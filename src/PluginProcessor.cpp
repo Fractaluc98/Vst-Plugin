@@ -110,6 +110,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("patRate", "Pattern-Tempo", rateNames(), 3);
     real ("swing", "Swing", 0.0f, 0.6f, 0.0f);
     boolean ("dlgOn", "Dialog an", false);
+    boolean ("voicesOn", "Stimmen an", false);
+    boolean ("voicesThru", "Stimmen: eigene Noten hören", true);
+    {
+        //                     an    Art                         Tempo Länge Dichte Chaos Intervall
+        const bool on[]    = { true, true, true, false, false };
+        const int type[]   = { 0, 1, 5, 4, 3 };
+        const int rate[]   = { 3, 1, 3, 0, 5 };
+        const int len[]    = { 16, 12, 16, 4, 16 };
+        const float dens[] = { 0.85f, 0.7f, 0.75f, 1.0f, 0.6f };
+        for (int v = 0; v < 5; ++v)
+        {
+            const String p = "v" + String (v + 1);
+            const String n = "Stimme " + String (v + 1) + " ";
+            l.add (std::make_unique<AudioParameterBool> (ParameterID { p + "On", 1 }, n + "an", on[v]));
+            l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Type", 1 }, n + "Art", toSA (psy::voices::typeNames()), type[v]));
+            l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Rate", 1 }, n + "Tempo", rateNames(), rate[v]));
+            l.add (std::make_unique<AudioParameterInt> (ParameterID { p + "Len", 1 }, n + String::fromUTF8 ("Länge"), 2, 32, len[v]));
+            l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Prob", 1 }, n + "Wahrscheinlichkeit", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
+            l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Dens", 1 }, n + "Dichte", NormalisableRange<float> (0.0f, 1.0f, 0.01f), dens[v]));
+            l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Chaos", 1 }, n + "Chaos", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.3f));
+            l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Iv", 1 }, n + "Intervall", toSA (psy::voices::intervalNames()), 0));
+            l.add (std::make_unique<AudioParameterInt> (ParameterID { p + "Oct", 1 }, n + "Oktave", -2, 2, v == 2 ? -1 : (v == 3 ? -1 : 0)));
+        }
+    }
     choice ("dlgMode", "Dialog-Modus", StringArray { "Antwort (Call & Response)", "Wege (aus einer Note)", "Gegenstimme live" }, 0);
     choice ("dlgType", "Antwort-Art", toSA (psy::dialog::responseNames()), 0);
     choice ("dlgLen", "Phrasen-Länge", StringArray { "Wie gespielt", "1 Takt", "2 Takte", "4 Takte" }, 0);
@@ -1046,6 +1070,128 @@ std::vector<NoteEvent> FractalKeysProcessor::renderDialog() const
     return out;
 }
 
+// ================= STIMMEN =================
+psy::voices::Settings FractalKeysProcessor::voiceSettings (int v) const
+{
+    const juce::String p = "v" + juce::String (v + 1);
+    psy::voices::Settings s;
+    s.on = apvts.getRawParameterValue (p + "On")->load() > 0.5f;
+    s.type = (int) std::lround (apvts.getRawParameterValue (p + "Type")->load());
+    s.loopLen = (int) std::lround (apvts.getRawParameterValue (p + "Len")->load());
+    s.prob = apvts.getRawParameterValue (p + "Prob")->load();
+    s.density = apvts.getRawParameterValue (p + "Dens")->load();
+    s.chaos = apvts.getRawParameterValue (p + "Chaos")->load();
+    s.interval = (int) std::lround (apvts.getRawParameterValue (p + "Iv")->load());
+    s.octave = (int) std::lround (apvts.getRawParameterValue (p + "Oct")->load());
+    return s;
+}
+
+void FractalKeysProcessor::runVoices (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& keys = activeKeys();
+    if (keys.empty()) { vRunning = false; return; }
+    const auto key = currentKey();
+    const int root = key.degreeToNote (key.nearestDegree (keys.back().inNote));
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    const bool reseed = voicesReseed.exchange (false);
+    if (! vRunning || reseed) vSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+    bool changed = false;
+    for (int v = 0; v < 5; ++v)
+    {
+        const auto s = voiceSettings (v);
+        const juce::String p = "v" + juce::String (v + 1);
+        auto& rt = vRt[(size_t) v];
+        const uint32_t h = (uint32_t) (s.type * 131 + s.loopLen * 7 + (int) (s.density * 50) * 17 + (int) (s.chaos * 50) * 29 + s.interval * 3 + root * 1009)
+                           ^ (uint32_t) (apvts.getRawParameterValue (p + "Rate")->load() * 977.0f);
+        const double L = rateToBeats ((int) std::lround (apvts.getRawParameterValue (p + "Rate")->load()));
+        if (! vRunning || reseed || h != rt.hash || root != vRoot)
+        {
+            rt.motif = psy::voices::buildMotif (root, s, key, vSeed + (uint32_t) v * 101u, vRt[0].motif);
+            rt.hash = h;
+            if (! vRunning) { rt.pos = 0; rt.next = std::ceil (beatFrom / L - 1e-7) * L; }
+            changed = true;
+        }
+        if (rt.next < beatFrom - 8.0 || rt.next > beatTo + 8.0) rt.next = std::ceil (beatFrom / L - 1e-7) * L;
+        int guard = 0;
+        while (rt.next < beatTo && guard++ < 256)
+        {
+            const int len = std::max (1, (int) rt.motif.size());
+            const int idx = rt.pos % len;
+            const int n = rt.motif.empty() ? -1 : rt.motif[(size_t) idx];
+            if (s.on && n >= 0 && juce::Random::getSystemRandom().nextFloat() < s.prob)
+            {
+                int smp = sampleFrom + (int) std::lround ((std::max (rt.next, beatFrom) - beatFrom) * spb);
+                smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+                const float accent = idx == 0 ? 1.0f : (idx % 4 == 0 ? 0.85f : 0.65f);
+                const float vel = ((float) vMin + accent * (float) (vMax - vMin)) / 127.0f;
+                const double gate = s.type == psy::voices::Accomp ? 0.95 : 0.7;
+                seqNoteOn (juce::jlimit (0, 127, n + 12 * s.octave), vel, L * gate * spb, smp, channel);
+            }
+            ++rt.pos;
+            if (rt.pos % len == 0)
+            {
+                psy::voices::evolve (rt.motif, root, s, key, vRng);   // jede Wiederholung entwickelt sich ein wenig
+                changed = true;
+            }
+            rt.next += L;
+        }
+    }
+    vRoot = root;
+    vRunning = true;
+    // Ansicht
+    {
+        VoicesView vv;
+        for (int v = 0; v < 5; ++v) { if (changed) vv.motifs[(size_t) v] = vRt[(size_t) v].motif; vv.pos[(size_t) v] = vRt[(size_t) v].motif.empty() ? 0 : vRt[(size_t) v].pos % (int) vRt[(size_t) v].motif.size(); }
+        const juce::SpinLock::ScopedTryLockType sl (vLock);
+        if (sl.isLocked())
+        {
+            if (changed) vView.motifs = vv.motifs;
+            vView.pos = vv.pos;
+        }
+    }
+}
+
+void FractalKeysProcessor::voicesDemo()
+{
+    const auto key = currentKey();
+    std::vector<int> lead;
+    for (int v = 0; v < 5; ++v)
+    {
+        vRt[(size_t) v].motif = psy::voices::buildMotif (66, voiceSettings (v), key, 50u + (uint32_t) v, lead);
+        if (v == 0) lead = vRt[0].motif;
+        vView.motifs[(size_t) v] = vRt[(size_t) v].motif;
+        vView.pos[(size_t) v] = 3;
+    }
+}
+
+std::vector<NoteEvent> FractalKeysProcessor::renderVoices (double beats) const
+{
+    std::vector<NoteEvent> out;
+    const auto key = currentKey();
+    const int root = 60 + key.root + (baseOctave() - 3) * 12;
+    std::vector<int> lead;
+    std::mt19937 rng (1234u);
+    for (int v = 0; v < 5; ++v)
+    {
+        const auto s = voiceSettings (v);
+        const double L = rateToBeats ((int) std::lround (apvts.getRawParameterValue ("v" + juce::String (v + 1) + "Rate")->load()));
+        auto m = psy::voices::buildMotif (root, s, key, 777u + (uint32_t) v * 101u, lead);
+        if (v == 0) lead = m;
+        if (! s.on) continue;
+        int pos = 0;
+        for (double b = 0.0; b < beats - 1e-6; b += L, ++pos)
+        {
+            const int idx = pos % (int) m.size();
+            if (m[(size_t) idx] >= 0)
+                out.push_back ({ b, L * (s.type == psy::voices::Accomp ? 0.95 : 0.7), juce::jlimit (0, 127, m[(size_t) idx] + 12 * s.octave), idx == 0 ? 0.95f : 0.75f });
+            if ((pos + 1) % (int) m.size() == 0) psy::voices::evolve (m, root, s, key, rng);
+        }
+    }
+    return out;
+}
+
 // Verwandlungen auf das ganze Pattern bzw. den markierten Bereich
 juce::String FractalKeysProcessor::transformPattern (int type, const std::vector<int>& selection)
 {
@@ -1179,7 +1325,12 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
     double unitBeats = stepBeats;
     const bool dialogExport = dialogActive();
-    if (dialogExport)
+    if (voicesActive())
+    {
+        notes = renderVoices (16.0 * loops / 4.0 * 1.0 + 0.0);   // so viele Takte wie "Wiederh."
+        unitBeats = 1.0;
+    }
+    else if (dialogExport)
     {
         notes = renderDialog();
         unitBeats = 1.0;
@@ -1525,6 +1676,16 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
+    if (voicesActive())
+    {
+        if (flag ("voicesThru"))
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+        }
+        return;
+    }
     if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
@@ -1579,6 +1740,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
 {
     if (beatTo <= beatFrom) return;
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
+    if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
     {
         if (journeyActive())

@@ -241,3 +241,11 @@ Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jed
 - **Dichte**, **Wahrscheinlichkeit**, **Chaos**, **Oktave** pro Stimme; Häkchen „Stimme n“ = an/aus.
 - **NEU WÜRFELN**: alle Motive neu. **Eigene Noten hören**: deine Taste klingt mit.
 - MIDI speichern / ziehen exportiert alle aktiven Stimmen zusammen (Länge = „Wiederh.“ in Takten).
+
+## Seite LFO
+4 LFOs wie in Serum, unten die Matrix „Quelle → Ziel → Stärke“ mit Live-Anzeige.
+- **Form**: Sinus, Dreieck, Säge auf/ab, Rechteck, S&H (Zufall), S&H Smooth, Sample & Glide, **Eigene** (direkt in die Anzeige zeichnen).
+- **Tempo**: zum Song (8 Takte … 1/32, Triolen, punktiert) oder **Hz** (Häkchen).
+- **Smooth** (glättet), **Rise** (einblenden in Beats), **Delay** (wartet in Beats), **Phase**, **Retrigger** (frei zum Song oder pro Taste).
+- **Matrix** (8 Zeilen): Quelle LFO 1–4 → Ziel **MIDI CC** (Nummer wählen), **Pitchbend**, **Velocity** oder **Notenlänge**, Stärke −100 … +100 %.
+- **Serum steuern**: Ziel „MIDI CC“, z. B. CC 21. In Serum Rechtsklick auf den Regler (z. B. Cutoff) → **MIDI Learn**, dann in FractalKeys bei der Zeile kurz die Stärke bewegen oder eine Taste spielen – Serum lernt den CC. Fertig.

@@ -43,7 +43,7 @@ int main (int argc, char** argv)
                            { "ui_5.png", 0, 6, 5, true, 1, 40, 68, 5, 1 }, { "ui_6.png", 0, 6, 5, true, 5, 9, 30, 4, 1 },
                            { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 }, { "ui_8.png", 9, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_9.png", 10, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_10.png", 11, 1, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -61,7 +61,14 @@ int main (int argc, char** argv)
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
-        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : sh.sub == 12 ? 4 : sh.sub >= 10 ? 3 : 1, nullptr);
+        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : sh.sub == 13 ? 5 : sh.sub == 12 ? 4 : sh.sub >= 10 ? 3 : 1, nullptr);
+        if (sh.sub == 13)
+        {
+            proc.setParamIndex ("m1Src", 1); proc.setParamIndex ("m2Src", 2); proc.setParamIndex ("m2Tgt", 2);
+            proc.setParamIndex ("lfo4Shape", 8); setFloat (proc, "lfo3HzMode", 1.0f);
+            for (int i = 0; i < 4; ++i) { proc.lfoValUi[(size_t) i] = 0.6f - 0.4f * (float) i; proc.lfoPhaseUi[(size_t) i] = 0.2f * (float) (i + 1); }
+            proc.slotValUi[0] = 0.4f; proc.slotValUi[1] = -0.3f;
+        }
         proc.apvts.state.setProperty ("arpSub", sh.sub >= 9 ? 0 : sh.sub, nullptr);
         if (sh.sub == 12) { setFloat (proc, "voicesOn", 1.0f); proc.voicesDemo(); }
         else if (sh.sub >= 10) { setFloat (proc, "dlgOn", 1.0f); proc.setParamIndex ("dlgMode", sh.sub == 10 ? 0 : 1); proc.dialogDemo(); }

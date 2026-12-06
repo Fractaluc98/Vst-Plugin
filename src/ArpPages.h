@@ -1071,3 +1071,151 @@ private:
     FractalKeysProcessor& proc;
     float phase = 0.0f;
 };
+
+// ============================================================================
+//  LFO-ANZEIGE: eine Periode der Form, leuchtender Punkt läuft mit; bei "Eigene" zeichnen
+// ============================================================================
+class LfoScope : public juce::Component
+{
+public:
+    LfoScope (FractalKeysProcessor& p, int index) : proc (p), idx (index) {}
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        auto r = getLocalBounds().toFloat();
+        g.setColour (space0.withAlpha (0.85f));
+        g.fillRoundedRectangle (r, 6.0f);
+        const auto s = proc.lfoSettings (idx);
+        const auto pts = proc.lfoPoints (idx);
+        static const juce::Colour cols[] = { juce::Colour (0xffffc857), juce::Colour (0xff4fe3c1), juce::Colour (0xff9b7bff), juce::Colour (0xffff5a6e) };
+        const auto col = cols[idx % 4];
+        auto inner = r.reduced (6.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.drawHorizontalLine ((int) inner.getCentreY(), inner.getX(), inner.getRight());
+        juce::Path wave;
+        const bool random = s.shape >= psy::lfo::SampleHold && s.shape <= psy::lfo::SampleGlide;
+        for (int k = 0; k <= 200; ++k)
+        {
+            const double p = (double) k / 200.0;
+            float v;
+            if (random)
+            {
+                // Beispiel-Verlauf zeigen
+                static const float demo[] = { 0.6f, -0.3f, 0.9f, -0.7f, 0.2f };
+                const int seg = (int) (p * 4.0) % 4;
+                const double f = p * 4.0 - std::floor (p * 4.0);
+                const float a = demo[seg], b = demo[seg + 1];
+                v = s.shape == psy::lfo::SampleHold ? b : s.shape == psy::lfo::SampleHoldSmooth ? a + (b - a) * (float) (0.5 - 0.5 * std::cos (f * 3.14159))
+                                                                                      : a + (b - a) * (float) std::min (1.0, f / 0.35);
+            }
+            else v = psy::lfo::Engine::shapeAt (s.shape, p + s.phase, pts);
+            const float x = inner.getX() + inner.getWidth() * (float) p;
+            const float y = inner.getCentreY() - v * inner.getHeight() * 0.45f;
+            if (k == 0) wave.startNewSubPath (x, y); else wave.lineTo (x, y);
+        }
+        glowStroke (g, wave, col, 1.6f, 0.8f);
+        if (s.shape == psy::lfo::Custom)
+            for (int k = 0; k < psy::lfo::numPoints; ++k)
+            {
+                const float x = inner.getX() + inner.getWidth() * ((float) k / (float) psy::lfo::numPoints);
+                const float y = inner.getCentreY() - (pts[(size_t) k] * 2.0f - 1.0f) * inner.getHeight() * 0.45f;
+                g.setColour (col);
+                g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+            }
+        // laufender Punkt + aktueller Wert
+        const float ph = proc.lfoPhaseUi[(size_t) idx].load();
+        const float val = proc.lfoValUi[(size_t) idx].load();
+        glowDot (g, { inner.getX() + inner.getWidth() * ph, inner.getCentreY() - val * inner.getHeight() * 0.45f }, 4.0f, juce::Colours::white, 1.3f);
+        if (s.shape == psy::lfo::Custom)
+        {
+            g.setFont (juce::FontOptions (10.0f));
+            g.setColour (dimC);
+            g.drawText (juce::String::fromUTF8 ("zeichnen: klicken/ziehen"), r.reduced (6.0f, 3.0f), juce::Justification::bottomRight);
+        }
+    }
+    void mouseDown (const juce::MouseEvent& e) override { draw (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { draw (e); }
+private:
+    FractalKeysProcessor& proc;
+    int idx;
+    void draw (const juce::MouseEvent& e)
+    {
+        if (proc.lfoSettings (idx).shape != psy::lfo::Custom) return;
+        auto inner = getLocalBounds().toFloat().reduced (6.0f);
+        const int k = juce::jlimit (0, psy::lfo::numPoints - 1, (int) ((e.position.x - inner.getX()) / inner.getWidth() * psy::lfo::numPoints));
+        const float v = juce::jlimit (0.0f, 1.0f, 0.5f + (inner.getCentreY() - e.position.y) / (inner.getHeight() * 0.9f));
+        proc.setLfoPoint (idx, k, v);
+        repaint();
+    }
+};
+
+// Eine Zeile der Modulations-Matrix: Quelle -> Ziel (CC) -> Stärke, mit Live-Balken
+class MatrixRow : public juce::Component
+{
+public:
+    MatrixRow (FractalKeysProcessor& p, int index) : proc (p), idx (index)
+    {
+        const juce::String pre = "m" + juce::String (index + 1);
+        src.addItemList (proc.apvts.getParameter (pre + "Src")->getAllValueStrings(), 1);
+        tgt.addItemList (proc.apvts.getParameter (pre + "Tgt")->getAllValueStrings(), 1);
+        srcAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Src", src);
+        tgtAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Tgt", tgt);
+        cc.setSliderStyle (juce::Slider::IncDecButtons);
+        cc.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 40, 22);
+        ccAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "CC", cc);
+        amt.setSliderStyle (juce::Slider::LinearBar);
+        amt.setColour (juce::Slider::trackColourId, juce::Colour (0xffffc857).withAlpha (0.5f));
+        amt.textFromValueFunction = [] (double v) { return juce::String::fromUTF8 ("Stärke ") + juce::String (juce::roundToInt (v * 100)) + " %"; };
+        amtAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Amt", amt);
+        amt.updateText();
+        for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt }) addAndMakeVisible (c);
+        tgt.onChange = [this] { resized(); };
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (0, 2);
+        r.removeFromLeft (22);
+        src.setBounds (r.removeFromLeft (90));
+        r.removeFromLeft (6);
+        tgt.setBounds (r.removeFromLeft (220));
+        r.removeFromLeft (6);
+        cc.setVisible (tgt.getSelectedItemIndex() == 0);
+        if (cc.isVisible()) cc.setBounds (r.removeFromLeft (96));
+        else r.removeFromLeft (96);
+        r.removeFromLeft (6);
+        meter = r.removeFromRight (120);
+        r.removeFromRight (6);
+        amt.setBounds (r);
+    }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (ArpLook::dimC);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (juce::String (idx + 1), getLocalBounds().removeFromLeft (20), juce::Justification::centred);
+        if (tgt.getSelectedItemIndex() == 0 && cc.isVisible())
+        {
+            g.setFont (juce::FontOptions (9.0f));
+            g.drawText ("CC", cc.getBounds().translated (0, -9).withHeight (9), juce::Justification::centredLeft);
+        }
+        auto m = meter.toFloat().reduced (0.0f, 8.0f);
+        g.setColour (ArpLook::space0);
+        g.fillRoundedRectangle (m, 3.0f);
+        const float v = proc.slotValUi[(size_t) idx].load();
+        auto bar = m;
+        const float cx = m.getCentreX();
+        if (v >= 0) bar = juce::Rectangle<float> (cx, m.getY(), m.getWidth() * 0.5f * v, m.getHeight());
+        else        bar = juce::Rectangle<float> (cx + m.getWidth() * 0.5f * v, m.getY(), -m.getWidth() * 0.5f * v, m.getHeight());
+        g.setColour (juce::Colour (0xff4fe3c1));
+        g.fillRoundedRectangle (bar, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.3f));
+        g.drawVerticalLine ((int) cx, m.getY(), m.getBottom());
+    }
+private:
+    FractalKeysProcessor& proc;
+    int idx;
+    juce::ComboBox src, tgt;
+    juce::Slider cc, amt;
+    juce::Rectangle<int> meter;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> srcAtt, tgtAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ccAtt, amtAtt;
+};

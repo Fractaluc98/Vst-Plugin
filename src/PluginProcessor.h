@@ -13,6 +13,7 @@
 #include "core/Transform.h"
 #include "core/Dialog.h"
 #include "core/Voices.h"
+#include "core/Lfo.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -107,6 +108,13 @@ public:
     std::vector<psy::NoteEvent> renderVoices (double beats) const;
     std::atomic<bool> voicesReseed { false };
     void voicesDemo();   // nur für Screenshots
+    // ---- LFOs ----
+    psy::lfo::Settings lfoSettings (int i) const;
+    std::array<std::array<std::atomic<float>, psy::lfo::numPoints>, psy::lfo::numLfos> lfoPts;
+    void setLfoPoint (int lfoIndex, int point, float value);
+    std::array<float, psy::lfo::numPoints> lfoPoints (int i) const { std::array<float, psy::lfo::numPoints> a {}; for (int k = 0; k < psy::lfo::numPoints; ++k) a[(size_t) k] = lfoPts[(size_t) i][(size_t) k].load(); return a; }
+    std::array<std::atomic<float>, psy::lfo::numLfos> lfoValUi, lfoPhaseUi;
+    std::array<std::atomic<float>, psy::lfo::numSlots> slotValUi;
     std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
@@ -234,6 +242,14 @@ private:
     void publishDialogView();
     // Stimmen (Audio-Thread)
     void runVoices (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    void runLfos (double blockBeat, int numSamples, double spb, int channel);
+    std::array<psy::lfo::Engine, psy::lfo::numLfos> lfoEng;
+    std::array<double, psy::lfo::numLfos> lfoHzPos {};
+    double lfoTrigBeat = -1000.0;
+    bool lfoRetrig = false;
+    float modVel = 0.0f, modLen = 0.0f;
+    std::array<int, 128> lastLfoCC;
+    int lastLfoPB = -1;
     struct VoiceRt { std::vector<int> motif; int pos = 0; double next = 0.0; uint32_t hash = 0; };
     std::array<VoiceRt, 5> vRt;
     bool vRunning = false;

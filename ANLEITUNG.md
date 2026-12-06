@@ -162,3 +162,17 @@ Damit der Track spannend bleibt, muss sich das Pattern nicht stur wiederholen:
 ## Auto-Play
 
 Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, sobald Cubase läuft – praktisch zum Würfeln, während der Loop läuft.
+
+## ARP & AKKORDE (Unterseiten)
+
+**MUSTER** – der Arp spielt ein Muster ab der Taste, die du hältst (Arp an):
+- **Stern**: 8 Mutter-Muster (Unisono, Chromatisch, Ganztöne, Vermindert, Übermäßig, Quarten, Tritonus, Quinten). Mitte anklicken oder „+ Pol“ aus = gespiegelt nach unten.
+- **Torus**: Dreiklänge wandern weich (immer nur ein Ton bewegt sich) – klingt sehr flüssig.
+- **Helix**: deine Skala als Spirale über mehrere Oktaven.
+- **Coltrane**: drei Dur-Akkorde im Abstand großer Terzen – typischer „Giant Steps“-Klang.
+- **Messiaen**: symmetrische Skalen (Ganzton, Halbton/Ganzton, Modus 3).
+- „In meine Skala einrasten“: falsche Töne werden auf deine Skala gezogen. Aus = frei chromatisch.
+
+**AKKORDE** – Quintenkreis (außen Dur, innen Moll) oder Tonnetz. Klicken = Akkord anhängen, Klick auf einen Akkord in der Leiste = entfernen. P / L / R ändern den letzten Akkord (nur ein Ton bewegt sich). „Akkordfolge spielen“ an, Taste halten: Folge läuft (mit Arp an wird sie arpeggiert). Länge pro Akkord ½ / 1 / 2 Takte. MIDI speichern / ziehen exportiert die Folge.
+
+**SEQUENZER** – die Arp-Steps wie bisher.

@@ -293,7 +293,7 @@ private:
         const auto c = r.getCentre();
         const float S = std::min (r.getWidth(), r.getHeight());
         const float R1 = S * 0.30f, R2 = S * 0.13f;
-        const float tilt = 1.05f + 0.12f * std::sin (phase * 0.5f);
+        const float tilt = 0.95f + 0.10f * std::sin (phase * 0.5f);
         const float spin = phase * 0.25f * flip;
         auto proj = [&] (float u, float v)
         {
@@ -314,8 +314,8 @@ private:
                 const auto [q, z] = proj (juce::MathConstants<float>::twoPi * (float) k / 72.0f, v);
                 if (k == 0) p.startNewSubPath (q); else p.lineTo (q);
             }
-            g.setColour (juce::Colour (0xffc9a86a).withAlpha (0.08f));
-            g.strokePath (p, juce::PathStrokeType (0.8f));
+            g.setColour (juce::Colour (0xffc9a86a).withAlpha (0.16f));
+            g.strokePath (p, juce::PathStrokeType (0.9f));
         }
         // 12 Meridiane = die 12 Töne (Quintenfolge um den Ring), farbig nach Strahl
         for (int i = 0; i < 12; ++i)
@@ -329,26 +329,34 @@ private:
             }
             const int pc = psy::posMod (key.root + 7 * i, 12);
             const bool isPlaying = playing >= 0 && psy::posMod (playing, 12) == pc;
-            g.setColour (rayColour (i % 8).withAlpha (isPlaying ? 0.9f : 0.22f));
-            g.strokePath (p, juce::PathStrokeType (isPlaying ? 2.4f : 1.0f));
+            g.setColour (rayColour (i % 8).withAlpha (isPlaying ? 0.9f : 0.32f));
+            g.strokePath (p, juce::PathStrokeType (isPlaying ? 2.4f : 1.1f));
             const auto [lq, lz] = proj (u, 0.0f);
             g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
             g.setColour ((isPlaying ? juce::Colours::white : textC).withAlpha (lz > 0 ? 1.0f : 0.45f));
             g.drawText (noteName (pc), juce::Rectangle<float> (lq.x - 12.0f, lq.y - 7.0f, 24.0f, 14.0f), juce::Justification::centred);
             if (isPlaying) glowDot (g, lq, 4.0f, juce::Colours::white, 1.3f);
         }
-        // der Weg des Arps über den Ring (Dreiklänge)
+        // der Weg des Arps über den Ring: jeder Dreiklang = kleines Dreieck um die Röhre,
+        // die Dreiklänge wandern weich (L/R) um den Torus
         const auto seq = psy::musterSequence (60 + key.root, ms, key);
         juce::Path path;
+        int tri = 0;
         for (size_t i = 0; i < seq.size(); ++i)
         {
             const int pc = psy::posMod (seq[i], 12);
             int fi = 0;
             for (int k = 0; k < 12; ++k) if (psy::posMod (key.root + 7 * k, 12) == pc) fi = k;
-            const auto [q, z] = proj (juce::MathConstants<float>::twoPi * (float) fi / 12.0f, juce::MathConstants<float>::twoPi * (float) (i % 9) / 9.0f);
+            // Winkel um den Ring: nah am gespielten Ton, aber Dreiklang für Dreiklang weiterlaufend
+            const float u = juce::MathConstants<float>::twoPi * (float) fi / 12.0f;
+            const float v = juce::MathConstants<float>::twoPi * ((float) (i % 3) / 3.0f) + 0.4f * (float) tri;
+            const auto [q, z] = proj (u, v);
             if (i == 0) path.startNewSubPath (q); else path.lineTo (q);
+            if (i % 3 == 2) ++tri;
+            glowDot (g, q, 2.2f, ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff), z > 0 ? 0.9f : 0.35f);
         }
-        glowStroke (g, path, ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff), 1.4f, 0.9f);
+        path = path.createPathWithRoundedCorners (10.0f);
+        glowStroke (g, path, (ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff)).withAlpha (0.8f), 1.1f, 0.6f);
     }
 
     void drawHelix (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)

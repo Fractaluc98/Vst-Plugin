@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -49,16 +50,22 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum class Drag { None, Move, Resize };
+    enum class Drag { None, Move, Resize, Marquee, Pending };
     Drag drag = Drag::None;
-    int selected = -1;          // ausgewählte Note (Step-Index)
-    int dragNote = -1;          // Step, an dem die Note beim Drücken lag
-    int grabOffset = 0;         // Abstand Maus-Step zum Notenanfang
+    std::set<int> sel;          // ausgewählte Noten (Step-Indizes)
+    std::set<int> origSel;
+    int dragNote = -1;          // Note, an der gezogen wird
+    int grabStep = 0, grabDegree = 0;
     bool duplicating = false;   // Option/Alt beim Ziehen = Kopie
     bool changed = false;
     float lastLength = 1.0f;    // Länge (in Steps) für neue Noten
+    juce::Point<float> downPos;
+    juce::Rectangle<float> marquee;
+    int pendingStep = 0, pendingDegree = 0;
     psy::Pattern origPattern;
 
+    void moveSelection (const psy::Pattern& from, const std::set<int>& which, int dStep, int dDeg, bool copy, psy::Pattern& out, std::set<int>& newSel) const;
+    void selectRow (int degree, bool add);
     struct Geometry { int lo, hi, steps; float gutter, colW, rowH; };
     Geometry geometry (const psy::Pattern&) const;
     bool hit (const juce::MouseEvent&, const psy::Pattern&, int& step, int& degree) const;

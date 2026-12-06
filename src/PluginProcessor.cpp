@@ -676,7 +676,10 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 idx = (int) (((pos % len) + len) % len);
                 cycle = pos >= 0 ? pos / len : 0;
                 ++patIndex;
-                base = keys.back().degree;
+                // Was du in der Pianoroll siehst, hörst du: Grundton in Oktave 3 (z. B. C3)
+                // spielt das Pattern genau so, wie es angezeigt wird (inkl. Oktave-Regler).
+                // Andere Tasten transponieren es tonleitereigen, eine Oktave höher = +1 Oktave.
+                base = exportBaseDegree() + (keys.back().degree - 5 * n);
             }
             const Pattern& playPat = (flag ("liveEvolve") && ! audioCycles.empty())
                                          ? audioCycles[(size_t) (cycle % (int64_t) audioCycles.size())]

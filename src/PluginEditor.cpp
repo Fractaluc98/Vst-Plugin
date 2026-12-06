@@ -183,7 +183,14 @@ void StepView::paint (juce::Graphics& g)
             g.setColour (juce::Colours::white.withAlpha (0.015f));
             g.fillRect (geo.gutter, y, w - geo.gutter, geo.rowH);
         }
-        g.setColour (root ? green : dim);
+        // Tasten links: klickbar, wählt alle Noten dieser Tonhöhe aus
+        bool rowSelected = false;
+        for (int i : sel)
+            if (i < p.length() && p.steps[(size_t) i].on && p.steps[(size_t) i].degree == d) { rowSelected = true; break; }
+        const bool black = juce::MidiMessage::isMidiNoteBlack (key.degreeToNote (base + d));
+        g.setColour (rowSelected ? cyan.withAlpha (0.45f) : black ? juce::Colour (0xff0b1120) : juce::Colour (0xff1a2540));
+        g.fillRect (1.0f, y + 0.5f, geo.gutter - 3.0f, geo.rowH - 1.0f);
+        g.setColour (rowSelected ? juce::Colours::white : root ? green : dim);
         g.setFont (juce::jmin (12.0f, geo.rowH * 0.8f));
         g.drawText (juce::String (midiNoteName (key.degreeToNote (base + d))),
                     juce::Rectangle<float> (2, y, geo.gutter - 6, geo.rowH), juce::Justification::centredRight);
@@ -236,7 +243,7 @@ void StepView::paint (juce::Graphics& g)
             g.setColour (gold);
             g.drawRoundedRectangle (r, 3.0f, 1.6f);
         }
-        if (i == selected)
+        if (sel.count (i) > 0)
         {
             g.setColour (juce::Colours::white);
             g.drawRoundedRectangle (r.expanded (1.0f), 3.5f, 2.0f);
@@ -265,6 +272,14 @@ void StepView::paint (juce::Graphics& g)
         g.setColour (juce::Colours::white.withAlpha (0.95f));
         g.strokePath (glide, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.fillEllipse (x1 - 2.5f, y1 - 2.5f, 5.0f, 5.0f);
+    }
+
+    if (drag == Drag::Marquee && ! marquee.isEmpty())
+    {
+        g.setColour (cyan.withAlpha (0.12f));
+        g.fillRect (marquee);
+        g.setColour (cyan.withAlpha (0.8f));
+        g.drawRect (marquee, 1.0f);
     }
 
     g.setColour (line.brighter (0.2f));
@@ -319,17 +334,66 @@ void StepView::mouseMove (const juce::MouseEvent& e)
                                  : juce::MouseCursor::DraggingHandCursor);
 }
 
+void StepView::moveSelection (const Pattern& from, const std::set<int>& which, int dStep, int dDeg,
+                              bool copy, Pattern& out, std::set<int>& newSel) const
+{
+    out = from;
+    newSel.clear();
+    if (which.empty()) return;
+    // Verschiebung so begrenzen, dass alle Noten im Pattern bleiben
+    const int first = *which.begin(), last = *which.rbegin();
+    dStep = juce::jlimit (-first, from.length() - 1 - last, dStep);
+    if (! copy)
+        for (int i : which) out.steps[(size_t) i] = {};
+    for (int i : which)
+    {
+        Step s = from.steps[(size_t) i];
+        s.degree += dDeg;
+        if (copy) s.locked = false;
+        out.steps[(size_t) (i + dStep)] = s;
+        newSel.insert (i + dStep);
+    }
+}
+
+void StepView::selectRow (int degree, bool add)
+{
+    const auto p = proc.getPattern();
+    if (! add) sel.clear();
+    int count = 0;
+    for (int i = 0; i < p.length(); ++i)
+        if (p.steps[(size_t) i].on && p.steps[(size_t) i].degree == degree) { sel.insert (i); ++count; }
+    if (onInfo)
+    {
+        const auto key = proc.currentKey();
+        onInfo (juce::String (count) + juce::String::fromUTF8 (" Noten auf ")
+                + juce::String (midiNoteName (key.degreeToNote (proc.exportBaseDegree() + degree)))
+                + juce::String::fromUTF8 (" ausgewählt. Shift = dazunehmen. Ziehen/Pfeile verschiebt alle."));
+    }
+    repaint();
+}
+
 void StepView::mouseDown (const juce::MouseEvent& e)
 {
     grabKeyboardFocus();
     auto p = proc.getPattern();
+    const auto geo = geometry (p);
+    changed = false;
+    drag = Drag::None;
+    origPattern = p;
+    downPos = e.position;
+
+    // Klick auf die Tasten links: alle Noten dieser Tonhöhe auswählen
+    if (e.position.x < geo.gutter)
+    {
+        const int row = (int) (((float) getHeight() - e.position.y) / geo.rowH);
+        selectRow (juce::jlimit (geo.lo, geo.hi, geo.lo + row), e.mods.isShiftDown() || e.mods.isCommandDown());
+        return;
+    }
+
     int step, degree;
     if (! hit (e, p, step, degree)) return;
     bool edge = false;
     const int note = noteAt (e.position, p, edge);
-    changed = false;
-    drag = Drag::None;
-    origPattern = p;
 
     if (e.mods.isPopupMenu())                       // Rechtsklick: Step sperren
     {
@@ -338,75 +402,96 @@ void StepView::mouseDown (const juce::MouseEvent& e)
         commit (p, true);
         return;
     }
-    if (e.mods.isShiftDown())                       // Shift+Klick: Glide an/aus
+    if (e.mods.isShiftDown() && note >= 0 && ! e.mods.isCommandDown())   // Shift+Klick: Glide an/aus
     {
-        if (note >= 0)
-        {
-            p.steps[(size_t) note].legato = ! p.steps[(size_t) note].legato;
-            selected = note;
-            commit (p, true);
-        }
+        p.steps[(size_t) note].legato = ! p.steps[(size_t) note].legato;
+        commit (p, true);
         return;
     }
 
     if (note >= 0)
     {
-        selected = note;
+        if (e.mods.isCommandDown())                 // Cmd+Klick: zur Auswahl dazu / weg
+        {
+            if (sel.count (note)) sel.erase (note); else sel.insert (note);
+            repaint();
+            return;
+        }
+        if (sel.count (note) == 0) { sel.clear(); sel.insert (note); }
+        origSel = sel;
         dragNote = note;
-        grabOffset = step - note;
+        grabStep = step;
+        grabDegree = degree;
         duplicating = e.mods.isAltDown();
         drag = edge ? Drag::Resize : Drag::Move;
         lastLength = p.steps[(size_t) note].gate;
         if (onInfo) onInfo (edge ? juce::String::fromUTF8 ("Länge ändern: nach links/rechts ziehen (Cmd = stufenlos).")
                                  : duplicating ? juce::String::fromUTF8 ("Kopie: an die neue Stelle ziehen.")
-                                               : juce::String::fromUTF8 ("Note verschieben: Zeit und Tonhöhe. Cmd+D = duplizieren, Entf = löschen."));
+                                               : juce::String (sel.size()) + juce::String::fromUTF8 (" Note(n) verschieben. Cmd+D = duplizieren, Entf = löschen."));
         repaint();
         return;
     }
 
-    // leere Stelle: neue Note (danach ziehen = Länge einstellen)
-    auto& s = p.steps[(size_t) step];
-    s.on = true;
-    s.degree = degree;
-    s.gate = juce::jlimit (0.25f, 16.0f, lastLength);
-    s.velocity = 0.85f;
-    s.legato = false;
-    selected = step;
-    dragNote = step;
-    drag = Drag::Resize;
-    changed = true;
-    origPattern = p;
-    commit (p, false);
+    // leere Stelle: ziehen = Auswahlrahmen, nur klicken = neue Note
+    drag = Drag::Pending;
+    pendingStep = step;
+    pendingDegree = degree;
+    origSel = (e.mods.isShiftDown() || e.mods.isCommandDown()) ? sel : std::set<int>();
 }
 
 void StepView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (drag == Drag::None || dragNote < 0 || dragNote >= origPattern.length()) return;
+    if (drag == Drag::Pending && e.position.getDistanceFrom (downPos) > 4.0f)
+        drag = Drag::Marquee;
+
+    if (drag == Drag::Marquee)
+    {
+        marquee = juce::Rectangle<float> (downPos, e.position);
+        const auto geo = geometry (origPattern);
+        const float h = (float) getHeight();
+        const float lenFactor = proc.noteLengthFactor();
+        sel = origSel;
+        for (int i = 0; i < origPattern.length(); ++i)
+        {
+            const auto& s = origPattern.steps[(size_t) i];
+            if (! s.on) continue;
+            const float x = geo.gutter + (float) i * geo.colW;
+            const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
+            const float len = std::max (4.0f, (float) (origPattern.playedLength (i) * lenFactor) * geo.colW);
+            if (marquee.intersects (juce::Rectangle<float> (x, y, len, geo.rowH))) sel.insert (i);
+        }
+        repaint();
+        return;
+    }
+
+    if ((drag != Drag::Move && drag != Drag::Resize) || dragNote < 0 || dragNote >= origPattern.length()) return;
     const auto geo = geometry (origPattern);
     Pattern p = origPattern;
-    const Step orig = origPattern.steps[(size_t) dragNote];
 
     if (drag == Drag::Move)
     {
         int step, degree;
         if (! hit (e, p, step, degree)) return;
-        const int newStep = juce::jlimit (0, p.length() - 1, step - grabOffset);
-        if (newStep == dragNote && degree == orig.degree && ! changed) return;
-        if (! duplicating) p.steps[(size_t) dragNote] = {};
-        Step moved = orig;
-        moved.degree = degree;
-        p.steps[(size_t) newStep] = moved;
-        selected = newStep;
+        const int dStep = step - grabStep, dDeg = degree - grabDegree;
+        if (dStep == 0 && dDeg == 0 && ! changed) return;
+        std::set<int> newSel;
+        moveSelection (origPattern, origSel, dStep, dDeg, duplicating, p, newSel);
+        sel = newSel;
     }
-    else // Resize
+    else // Resize: alle ausgewählten Noten bekommen dieselbe Längenänderung
     {
         const float lenFactor = std::max (0.1f, proc.noteLengthFactor());
         float endSteps = (e.position.x - geo.gutter) / geo.colW - (float) dragNote;
         if (! e.mods.isCommandDown()) endSteps = std::round (endSteps * 4.0f) / 4.0f;   // auf 1/4 Step einrasten
-        const float maxLen = (float) (p.length() - dragNote);
-        const float shown = juce::jlimit (0.25f, maxLen, endSteps);
-        p.steps[(size_t) dragNote].gate = juce::jlimit (0.05f, 16.0f, shown / lenFactor);
-        lastLength = p.steps[(size_t) dragNote].gate;
+        const float shown = juce::jlimit (0.25f, (float) (p.length() - dragNote), endSteps);
+        const float newGate = juce::jlimit (0.05f, 16.0f, shown / lenFactor);
+        const float delta = newGate - origPattern.steps[(size_t) dragNote].gate;
+        for (int i : origSel)
+        {
+            auto& s = p.steps[(size_t) i];
+            s.gate = juce::jlimit (0.05f, 16.0f, origPattern.steps[(size_t) i].gate + delta);
+        }
+        lastLength = newGate;
     }
     changed = true;
     commit (p, false);
@@ -414,10 +499,32 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
 
 void StepView::mouseUp (const juce::MouseEvent&)
 {
-    if (changed) commit (proc.getPattern(), true);
+    if (drag == Drag::Pending && sel.size() > 1 && origSel.empty())   // Klick ins Leere hebt Mehrfachauswahl auf
+    {
+        sel.clear();
+    }
+    else if (drag == Drag::Pending)                 // nur geklickt: neue Note setzen
+    {
+        auto p = proc.getPattern();
+        auto& s = p.steps[(size_t) pendingStep];
+        s.on = true;
+        s.degree = pendingDegree;
+        s.gate = juce::jlimit (0.25f, 16.0f, lastLength);
+        s.velocity = 0.85f;
+        s.legato = false;
+        sel.clear();
+        sel.insert (pendingStep);
+        commit (p, true);
+    }
+    else if (changed)
+        commit (proc.getPattern(), true);
+    if (drag == Drag::Marquee && onInfo)
+        onInfo (juce::String ((int) sel.size()) + juce::String::fromUTF8 (" Noten ausgewählt. Ziehen/Pfeile = verschieben, Cmd+D = duplizieren, Entf = löschen."));
     drag = Drag::None;
+    marquee = {};
     changed = false;
     duplicating = false;
+    repaint();
 }
 
 void StepView::mouseDoubleClick (const juce::MouseEvent& e)
@@ -427,7 +534,7 @@ void StepView::mouseDoubleClick (const juce::MouseEvent& e)
     const int note = noteAt (e.position, p, edge);
     if (note < 0) return;
     p.steps[(size_t) note].on = false;           // Doppelklick löscht die Note
-    selected = -1;
+    sel.erase (note);
     drag = Drag::None;
     commit (p, true);
 }
@@ -435,46 +542,55 @@ void StepView::mouseDoubleClick (const juce::MouseEvent& e)
 bool StepView::keyPressed (const juce::KeyPress& key)
 {
     auto p = proc.getPattern();
-    if (selected < 0 || selected >= p.length() || ! p.steps[(size_t) selected].on) return false;
+    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))      // Cmd+A: alles
+    {
+        sel.clear();
+        for (int i = 0; i < p.length(); ++i) if (p.steps[(size_t) i].on) sel.insert (i);
+        repaint();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey) { sel.clear(); repaint(); return true; }
+
+    // nur gültige, noch vorhandene Noten behalten
+    for (auto it = sel.begin(); it != sel.end();)
+        it = (*it < p.length() && p.steps[(size_t) *it].on) ? std::next (it) : sel.erase (it);
+    if (sel.empty()) return false;
     const int n = std::max (1, proc.currentKey().size());
 
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
-        p.steps[(size_t) selected].on = false;
-        selected = -1;
+        for (int i : sel) p.steps[(size_t) i].on = false;
+        sel.clear();
         commit (p, true);
         return true;
     }
     if (key == juce::KeyPress ('d', juce::ModifierKeys::commandModifier, 0))
     {
-        // Duplizieren: Kopie direkt hinter die Note
-        const int len = std::max (1, (int) std::ceil (p.steps[(size_t) selected].gate - 1e-3f));
-        const int target = selected + len;
-        if (target < p.length())
+        // Duplizieren: Kopie der Auswahl direkt dahinter
+        const int first = *sel.begin(), last = *sel.rbegin();
+        const int span = (last - first) + std::max (1, (int) std::ceil (p.steps[(size_t) last].gate - 1e-3f));
+        if (last + span < p.length())
         {
-            p.steps[(size_t) target] = p.steps[(size_t) selected];
-            p.steps[(size_t) target].locked = false;
-            selected = target;
-            commit (p, true);
+            Pattern out; std::set<int> newSel;
+            moveSelection (p, sel, span, 0, true, out, newSel);
+            sel = newSel;
+            commit (out, true);
         }
         return true;
     }
-    auto moveTo = [&] (int newStep, int newDeg)
+    auto shift = [&] (int dStep, int dDeg)
     {
-        newStep = juce::jlimit (0, p.length() - 1, newStep);
-        Step s = p.steps[(size_t) selected];
-        p.steps[(size_t) selected] = {};
-        s.degree = newDeg;
-        p.steps[(size_t) newStep] = s;
-        selected = newStep;
-        commit (p, true);
+        Pattern out; std::set<int> newSel;
+        moveSelection (p, sel, dStep, dDeg, false, out, newSel);
+        sel = newSel;
+        commit (out, true);
+        return true;
     };
-    const int deg = p.steps[(size_t) selected].degree;
     const int oct = key.getModifiers().isShiftDown() ? n : 1;
-    if (key.getKeyCode() == juce::KeyPress::upKey)    { moveTo (selected, deg + oct); return true; }
-    if (key.getKeyCode() == juce::KeyPress::downKey)  { moveTo (selected, deg - oct); return true; }
-    if (key.getKeyCode() == juce::KeyPress::leftKey)  { moveTo (selected - 1, deg); return true; }
-    if (key.getKeyCode() == juce::KeyPress::rightKey) { moveTo (selected + 1, deg); return true; }
+    if (key.getKeyCode() == juce::KeyPress::upKey)    return shift (0, oct);
+    if (key.getKeyCode() == juce::KeyPress::downKey)  return shift (0, -oct);
+    if (key.getKeyCode() == juce::KeyPress::leftKey)  return shift (-1, 0);
+    if (key.getKeyCode() == juce::KeyPress::rightKey) return shift (1, 0);
     return false;
 }
 
@@ -876,7 +992,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
-    g.drawText (U ("Klick: setzen/auswählen · Ziehen: verschieben · Rand: Länge · Alt/⌥: kopieren · Cmd+D: duplizieren · Doppelklick/Entf: löschen · Rechtsklick: sperren · Shift: Glide"),
+    g.drawText (U ("Klick: Note · Rahmen ziehen / Taste links: auswählen · Ziehen: verschieben · Rand: Länge · ⌥: kopieren · Cmd+D: duplizieren · Entf: löschen · Rechtsklick: sperren · Shift: Glide"),
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
 
     if (dropHighlight)

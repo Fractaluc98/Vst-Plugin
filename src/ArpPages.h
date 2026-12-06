@@ -335,7 +335,7 @@ private:
                 g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
                 g.setColour (poleCol);
                 g.drawText (sig, r.withTrimmedTop (40.0f).removeFromTop (30.0f), juce::Justification::centred);
-                return;
+                break;
             }
             default:  // Torus: die Spitzen der Pole verbinden sich – der Ring atmet
             {
@@ -350,7 +350,7 @@ private:
         }
 
         // Ring mit den gerade klingenden Tönen
-        if (chapter != 6)
+        if (chapter != 6 && chapter != 5)
         {
             std::vector<int> active;
             for (int pc = 0; pc < 12; ++pc) if (mask & (1 << pc)) active.push_back (pc);

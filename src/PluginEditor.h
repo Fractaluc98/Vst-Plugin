@@ -47,6 +47,8 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void (const juce::String&)> onInfo;   // Hinweise an die Kopfzeile
+    std::vector<int> selection() const { return { sel.begin(), sel.end() }; }
+    void randomVelocity (int lo, int hi, bool accent);
 
 private:
     FractalKeysProcessor& proc;
@@ -173,6 +175,11 @@ private:
     juce::TextButton splitButton { "Teilen" };
     juce::TextButton glitchButton { "GLITCH" };
     juce::TextButton flatButton { "FLAT" };
+    juce::Slider velMinSlider, velMaxSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velMinAtt, velMaxAtt;
+    juce::TextButton velRandomButton { "Random" };
+    juce::ToggleButton velAccentToggle { "Beat betonen" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> velAccentAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flatAtt;
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };

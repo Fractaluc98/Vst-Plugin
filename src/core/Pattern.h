@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace psy
 {
@@ -26,6 +27,8 @@ struct Step
     bool legato = false; // Note läuft bis in die nächste Note (Slide bei Mono-Synths)
     bool locked = false; // beim Würfeln behalten
     int ratchet = 1;     // 1 = normal, 2..4 = Roll steigend, -2..-4 = Roll fallend (Note in schnelle Wiederholungen zerhackt)
+    bool subSet = false;                 // eigene Velocity für jede kleine Roll-Note
+    std::array<float, 4> sub { 0.8f, 0.8f, 0.8f, 0.8f };
 };
 
 struct Pattern
@@ -43,22 +46,39 @@ struct Pattern
         return len;
     }
 
-    // tatsächlich gespielte Länge in Steps (Legato bindet bis zur nächsten Note)
+    // Überlappt diese Note in die nächste? (Glide oder von Hand länger gezogen)
+    bool overlapsNext (int i) const
+    {
+        const auto& s = steps[(size_t) i];
+        return s.legato || (double) s.gate >= distanceToNextNote (i) - 0.02;
+    }
+
+    // tatsächlich gespielte Länge in Steps.
+    // Glide-Noten überlappen deutlich in die nächste Note (damit Mono/Legato-Synths wirklich gleiten),
+    // von Hand über die nächste Note gezogene Noten behalten ihre Länge (Überlappung erlaubt).
     double playedLength (int i) const
     {
         const auto& s = steps[(size_t) i];
         const double dist = distanceToNextNote (i);
-        if (s.legato) return dist + 0.05;
-        return std::min ((double) s.gate, dist - 0.02 > 0.1 ? dist - 0.02 : 0.1);
+        if (s.legato) return std::max ((double) s.gate, dist + 0.3);
+        if ((double) s.gate >= dist - 0.02) return (double) s.gate;
+        return std::max (0.05, (double) s.gate);
+    }
+
+    // Länge mit dem Notenlängen-Regler – überlappende (Glide-)Noten werden NICHT gekürzt
+    double lengthWithFactor (int i, double factor) const
+    {
+        return overlapsNext (i) ? playedLength (i) : playedLength (i) * factor;
     }
 
     std::string serialise() const
     {
         std::ostringstream o;
-        o << "v2 " << steps.size();
+        o << "v3 " << steps.size();
         for (auto& s : steps)
             o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
-              << (int) s.legato << ' ' << (int) s.locked << ' ' << s.ratchet;
+              << (int) s.legato << ' ' << (int) s.locked << ' ' << s.ratchet << ' ' << (int) s.subSet
+              << ' ' << s.sub[0] << ' ' << s.sub[1] << ' ' << s.sub[2] << ' ' << s.sub[3];
         return o.str();
     }
 
@@ -66,8 +86,9 @@ struct Pattern
     {
         std::istringstream in (str);
         size_t n = 0;
-        bool v2 = false;
+        bool v2 = false, v3 = false;
         if (str.rfind ("v2 ", 0) == 0) { std::string tag; in >> tag; v2 = true; }
+        if (str.rfind ("v3 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = true; }
         if (! (in >> n) || n == 0 || n > 256) return false;
         Pattern p;
         p.steps.assign (n, {});
@@ -78,6 +99,12 @@ struct Pattern
             s.on = on != 0; s.legato = lg != 0; s.locked = lk != 0;
             if (v2 && ! (in >> s.ratchet)) return false;
             s.ratchet = s.ratchet <= -2 ? std::max (s.ratchet, -4) : std::clamp (s.ratchet, 1, 4);
+            if (v3)
+            {
+                int ss = 0;
+                if (! (in >> ss >> s.sub[0] >> s.sub[1] >> s.sub[2] >> s.sub[3])) return false;
+                s.subSet = ss != 0;
+            }
         }
         out = p;
         return true;
@@ -802,6 +829,7 @@ inline float ratchetSubVelocity (const Pattern& p, int i, int k)
     const auto& s = p.steps[(size_t) i];
     const int r = std::clamp (std::abs (s.ratchet), 1, 4);
     if (r <= 1) return s.velocity;
+    if (s.subSet) return std::clamp (s.sub[(size_t) std::clamp (k, 0, 3)], 0.02f, 1.0f);
     const bool falling = s.ratchet < 0;
     const int prev = (i - 1 + p.length()) % p.length();
     const auto& ps = p.steps[(size_t) prev];
@@ -809,6 +837,21 @@ inline float ratchetSubVelocity (const Pattern& p, int i, int k)
     float from = chained ? ps.velocity : s.velocity * (falling ? 1.25f : 0.45f);
     const float t = (float) (k + 1) / (float) r;
     return std::clamp (from + (s.velocity - from) * t, 0.05f, 1.0f);
+}
+
+// Aktuelle Roll-Rampe in die einzelnen Velocitys schreiben (danach frei bearbeitbar)
+inline void bakeSubVelocities (Pattern& p)
+{
+    std::vector<std::array<float, 4>> vals (p.steps.size());
+    for (int i = 0; i < p.length(); ++i)
+        if (p.steps[(size_t) i].on && std::abs (p.steps[(size_t) i].ratchet) > 1 && ! p.steps[(size_t) i].subSet)
+            for (int k = 0; k < 4; ++k) vals[(size_t) i][(size_t) k] = ratchetSubVelocity (p, i, k);
+    for (int i = 0; i < p.length(); ++i)
+    {
+        auto& s = p.steps[(size_t) i];
+        if (s.on && std::abs (s.ratchet) > 1 && ! s.subSet) { s.sub = vals[(size_t) i]; s.subSet = true; }
+        if (std::abs (s.ratchet) <= 1) s.subSet = false;
+    }
 }
 
 // Glide-Anteil: genau share * Anzahl Noten bekommen Glide (zufällig verteilt, gleicher Seed = gleiche Auswahl)
@@ -830,7 +873,7 @@ inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
         p.steps[(size_t) notes[j].second].legato = (int) j < k;
 }
 
-inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1)
+inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0)
 {
     std::vector<NoteEvent> out;
     const int len = p.length();
@@ -843,7 +886,7 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
             if (note < 0 || note > 127) continue;
             const int r = std::clamp (std::abs (s.ratchet), 1, 4);
             if (r <= 1)
-                out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
+                out.push_back ({ (double) (l * len + i), p.lengthWithFactor (i, lenFactor), note, s.velocity });
             else
             {
                 // Roll: Note zerhackt, Lautstärke steigt an

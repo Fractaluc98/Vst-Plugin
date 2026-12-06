@@ -227,7 +227,7 @@ void StepView::paint (juce::Graphics& g)
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
         const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-        const float len = (float) (p.playedLength (i) * lenFactor) * geo.colW;
+        const float len = (float) p.lengthWithFactor (i, lenFactor) * geo.colW;
         auto r = juce::Rectangle<float> (x + 1, y + 1.5f, std::max (3.0f, len - 2), geo.rowH - 3);
         const bool isRoot = posMod (s.degree, n) == 0;
         auto c = (isRoot ? green : magenta).withMultipliedBrightness (0.55f + 0.45f * s.velocity);
@@ -385,7 +385,7 @@ int StepView::noteAt (juce::Point<float> pos, const Pattern& p, bool& onRightEdg
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
         const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-        const float len = std::max (4.0f, (float) (p.playedLength (i) * lenFactor) * geo.colW);
+        const float len = std::max (4.0f, (float) p.lengthWithFactor (i, lenFactor) * geo.colW);
         if (pos.x >= x && pos.x <= x + len && pos.y >= y && pos.y <= y + geo.rowH)
         {
             onRightEdge = pos.x >= x + len - std::max (5.0f, std::min (9.0f, len * 0.3f));
@@ -544,6 +544,21 @@ void StepView::setVelocityAt (juce::Point<float> pos, bool)
         if (p.steps[(size_t) k].on) { idx = k; break; }
     if (idx < 0) return;
     const float v = juce::jlimit (0.05f, 1.0f, (top + vh - pos.y) / vh);
+    auto& target = p.steps[(size_t) idx];
+    if (std::abs (target.ratchet) > 1)
+    {
+        // Roll-Note: genau die kleine Note unter der Maus bekommt ihre eigene Velocity
+        bakeSubVelocities (p);
+        const int rr = std::abs (target.ratchet);
+        const float x0 = geo.gutter + (float) idx * geo.colW;
+        const int k = juce::jlimit (0, rr - 1, (int) std::floor ((pos.x - x0) / (geo.colW / (float) rr)));
+        target.sub[(size_t) k] = v;
+        target.subSet = true;
+        changed = true;
+        if (onInfo) onInfo ("Roll-Note " + juce::String (k + 1) + "/" + juce::String (rr) + ": Velocity " + juce::String (juce::roundToInt (v * 127.0f)));
+        commit (p, false);
+        return;
+    }
     // ausgewählte Note -> alle ausgewählten bekommen die Änderung
     if (sel.count (idx) > 0 && sel.size() > 1)
     {
@@ -557,6 +572,42 @@ void StepView::setVelocityAt (juce::Point<float> pos, bool)
     changed = true;
     if (onInfo) onInfo ("Velocity " + juce::String (juce::roundToInt (v * 127.0f)));
     commit (p, false);
+}
+
+void StepView::randomVelocity (int lo, int hi, bool accent)
+{
+    auto p = proc.getPattern();
+    if (lo > hi) std::swap (lo, hi);
+    auto& rnd = juce::Random::getSystemRandom();
+    const int spb = std::max (1, juce::roundToInt (1.0 / FractalKeysProcessor::rateToBeats (proc.param ("patRate"))));
+    auto randVel = [&] (bool strong)
+    {
+        int a = lo, b = hi;
+        if (accent) { const int third = (hi - lo) / 3; if (strong) a = hi - third; else b = hi - third; }
+        return (float) (a + rnd.nextInt (std::max (1, b - a + 1))) / 127.0f;
+    };
+    int count = 0;
+    for (int i = 0; i < p.length(); ++i)
+    {
+        auto& st = p.steps[(size_t) i];
+        if (! st.on || (! sel.empty() && sel.count (i) == 0)) continue;
+        const bool strong = (i % spb == 0) || (i % spb == 1 && ! p.steps[(size_t) (i - 1)].on);   // Beat bzw. erste Note nach der Kick
+        st.velocity = randVel (strong);
+        if (std::abs (st.ratchet) > 1)
+        {
+            // Roll bleibt ein Roll: zufällige Werte, aber sortiert (steigend bzw. fallend)
+            std::array<float, 4> v {};
+            for (auto& x : v) x = randVel (false);
+            std::sort (v.begin(), v.end());
+            if (st.ratchet < 0) std::reverse (v.begin(), v.end());
+            st.sub = v;
+            st.subSet = true;
+        }
+        ++count;
+    }
+    commit (p, true);
+    if (onInfo) onInfo ("Velocity zufällig " + juce::String (lo) + "–" + juce::String (hi) + (accent ? " (Beat betont)" : "") + " bei "
+                        + juce::String (count) + (sel.empty() ? " Noten (alle)" : " ausgewählten Noten"));
 }
 
 void StepView::mouseDrag (const juce::MouseEvent& e)
@@ -578,7 +629,7 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
             if (! s.on) continue;
             const float x = geo.gutter + (float) i * geo.colW;
             const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-            const float len = std::max (4.0f, (float) (origPattern.playedLength (i) * lenFactor) * geo.colW);
+            const float len = std::max (4.0f, (float) origPattern.lengthWithFactor (i, lenFactor) * geo.colW);
             if (marquee.intersects (juce::Rectangle<float> (x, y, len, geo.rowH))) sel.insert (i);
         }
         repaint();
@@ -604,15 +655,23 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
         const float lenFactor = std::max (0.1f, proc.noteLengthFactor());
         float endSteps = (e.position.x - geo.gutter) / geo.colW - (float) dragNote;
         if (! e.mods.isCommandDown()) endSteps = std::round (endSteps * 4.0f) / 4.0f;   // auf 1/4 Step einrasten
-        const float shown = juce::jlimit (0.25f, (float) (p.length() - dragNote), endSteps);
-        const float newGate = juce::jlimit (0.05f, 16.0f, shown / lenFactor);
+        const float shown = juce::jlimit (0.25f, (float) (p.length() - dragNote) + 1.0f, endSteps);
+        const float dist = (float) origPattern.distanceToNextNote (dragNote);
+        // über die nächste Note hinaus gezogen = Überlappung (wird nicht vom Notenlängen-Regler gekürzt)
+        const float newGate = juce::jlimit (0.05f, 16.0f, shown >= dist - 0.02f ? shown : shown / lenFactor);
         const float delta = newGate - origPattern.steps[(size_t) dragNote].gate;
         for (int i : origSel)
         {
             auto& s = p.steps[(size_t) i];
             s.gate = juce::jlimit (0.05f, 16.0f, origPattern.steps[(size_t) i].gate + delta);
+            // Überlappung zu einer anderen Tonhöhe = Glide, zurückgezogen = kein Glide
+            const int nx = (i + p.distanceToNextNote (i)) % p.length();
+            const bool over = (double) s.gate >= p.distanceToNextNote (i) - 0.02;
+            s.legato = over && p.steps[(size_t) nx].degree != s.degree;
         }
         lastLength = newGate;
+        if (onInfo && shown >= dist - 0.02f)
+            onInfo (juce::String::fromUTF8 ("Überlappt die nächste Note – bei anderer Tonhöhe = Glide (Serum: Mono + Legato + Porta)."));
     }
     changed = true;
     commit (p, false);
@@ -684,7 +743,8 @@ bool StepView::keyPressed (const juce::KeyPress& key)
     {
         // Roll: 1 -> 2 -> 3 -> 4 -> 1
         const int next = std::abs (p.steps[(size_t) *sel.begin()].ratchet) % 4 + 1;
-        for (int i : sel) p.steps[(size_t) i].ratchet = next;
+        for (int i : sel) { p.steps[(size_t) i].ratchet = next; p.steps[(size_t) i].subSet = false; }
+        bakeSubVelocities (p);
         commit (p, true);
         if (onInfo) onInfo (next == 1 ? juce::String ("Roll aus") : "Roll: Note " + juce::String (next) + "x zerhackt");
         return true;
@@ -1211,7 +1271,30 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
     glitchButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
     glitchButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
-    glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown())); };
+    glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown(), stepView.selection())); stepView.repaint(); };
+    for (auto* sl : { &velMinSlider, &velMaxSlider })
+    {
+        sl->setSliderStyle (juce::Slider::LinearBar);
+        sl->setTextBoxIsEditable (true);
+        sl->setColour (juce::Slider::trackColourId, magenta.withAlpha (0.45f));
+        sl->setColour (juce::Slider::textBoxTextColourId, text);
+        addAndMakeVisible (*sl);
+    }
+    velMinAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMin", velMinSlider);
+    velMaxAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMax", velMaxSlider);
+    velMinSlider.textFromValueFunction = [] (double v) { return "Min " + juce::String ((int) v); };
+    velMaxSlider.textFromValueFunction = [] (double v) { return "Max " + juce::String ((int) v); };
+    velMinSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.retainCharacters ("0123456789").getIntValue(); };
+    velMaxSlider.valueFromTextFunction = velMinSlider.valueFromTextFunction;
+    velMinSlider.updateText(); velMaxSlider.updateText();
+    velAccentAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "velAccent", velAccentToggle);
+    addAndMakeVisible (velAccentToggle);
+    velRandomButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.5f));
+    velRandomButton.onClick = [this]
+    {
+        stepView.randomVelocity (proc.param ("velMin"), proc.param ("velMax"), proc.flag ("velAccent"));
+    };
+    addAndMakeVisible (velRandomButton);
     flatButton.setClickingTogglesState (true);
     flatButton.setColour (juce::TextButton::buttonOnColourId, cyan);
     flatButton.setColour (juce::TextButton::textColourOnId, bg);
@@ -1578,8 +1661,8 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         g.drawText (U ("Aktion/Tempo: klicken (⌥ = für alle Steps) oder Mausrad · Chance: Balken ziehen/malen · Oktave: hoch/runter ziehen · Nummer klicken = Anzahl Steps"),
                     arpView.getX(), arpView.getBottom() + 2, arpView.getWidth(), 16, juce::Justification::centredLeft);
     else
-    g.drawText (U ("Klick: Note · Rahmen ziehen / Taste links: auswählen · Ziehen: verschieben · Rand: Länge · ⌥: kopieren · Cmd+D: duplizieren · Entf: löschen · Rechtsklick: sperren · Shift: Glide"),
-                stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
+    g.drawText (U ("Klick: Note · Rahmen/Taste links: Auswahl · Rand ziehen: Länge (über die nächste = Glide) · ⌥ kopieren · Entf löschen · R: Roll · Cmd+Z: Undo"),
+                stepView.getX(), stepView.getBottom() + 2, stepView.getWidth() - 380, 16, juce::Justification::centredLeft);
 
     if (dropHighlight)
     {
@@ -1699,7 +1782,8 @@ void FractalKeysEditor::resized()
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton })
+                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton,
+                                                             &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
@@ -1794,6 +1878,17 @@ void FractalKeysEditor::resized()
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
+    {
+        // Velocity Min / Max / Random – rechts unter der Pianoroll (wie im Cubase Drum Rack)
+        auto vr = juce::Rectangle<int> (rollRow.getRight() - 372, rollRow.getBottom() + 1, 372, 18);
+        velMinSlider.setBounds (vr.removeFromLeft (78));
+        vr.removeFromLeft (4);
+        velMaxSlider.setBounds (vr.removeFromLeft (78));
+        vr.removeFromLeft (4);
+        velRandomButton.setBounds (vr.removeFromLeft (70));
+        vr.removeFromLeft (6);
+        velAccentToggle.setBounds (vr);
+    }
     dragBox.setBounds (side.removeFromTop (76));
     side.removeFromTop (4);
     saveButton.setBounds (side.removeFromTop (28));

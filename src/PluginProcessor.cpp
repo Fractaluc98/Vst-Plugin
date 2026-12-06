@@ -128,6 +128,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genLegato", "Glide-Anteil", 0.0f, 1.0f, 1.0f);
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
     boolean ("genFlat", "Flat (nur Grundton)", false);
+    integer ("velMin", "Velocity Min", 1, 127, 20);
+    integer ("velMax", "Velocity Max", 1, 127, 125);
+    boolean ("velAccent", "Velocity: Beat betonen", false);
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
     choice ("genRoll", "Bass-Stil", toSA (bassStyleNames()), 0);
     choice ("genBar2", "Takt 2", toSA (bassBar2Names()), 1);
@@ -445,12 +448,26 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
            + U8 (", in deiner Tonart. Glide-Anteil drehen = Glide dazu.");
 }
 
-juce::String FractalKeysProcessor::glitch (bool remove)
+juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& selection)
 {
     auto p = getPattern();
     const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
     juce::String msg;
-    if (remove) { bass::removeGlitches (p); msg = U8 ("Alle Glitches entfernt."); }
+    std::vector<int> selNotes;
+    for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) selNotes.push_back (i);
+    if (remove && ! selNotes.empty())
+    {
+        for (int i : selNotes) { p.steps[(size_t) i].ratchet = 1; p.steps[(size_t) i].subSet = false; }
+        msg = U8 ("Glitch bei den ausgewählten Noten entfernt.");
+    }
+    else if (remove) { bass::removeGlitches (p); msg = U8 ("Alle Glitches entfernt."); }
+    else if (! selNotes.empty())
+    {
+        // genau die ausgewählten Noten glitchen
+        const int type = juce::Random::getSystemRandom().nextInt (3);
+        msg = U8 ("GLITCH auf Auswahl: ") + U8 (bass::glitchNotes (p, selNotes, type).c_str())
+              + U8 ("  – jede kleine Note ist in der Velocity-Spur einzeln ziehbar.");
+    }
     else
     {
         std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
@@ -622,19 +639,19 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     {
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
-            for (auto n : patternToNotes (evolveCycle (p, l, loops, key.size(), bass, seed), key, exportBaseDegree(), 1))
+            for (auto n : patternToNotes (evolveCycle (p, l, loops, key.size(), bass, seed), key, exportBaseDegree(), 1, noteLengthFactor()))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
             }
     }
     else
-        notes = patternToNotes (p, key, exportBaseDegree(), loops);
+        notes = patternToNotes (p, key, exportBaseDegree(), loops, noteLengthFactor());
 
     for (auto& n : notes)
     {
         const double on  = n.startSteps * unitBeats * ppq;
-        const double off = (n.startSteps + n.lengthSteps * (arpExport ? 1.0f : noteLengthFactor())) * unitBeats * ppq;
+        const double off = (n.startSteps + n.lengthSteps) * unitBeats * ppq;   // Notenlänge ist schon eingerechnet (Glide-Noten überlappen)
         auto mOn = juce::MidiMessage::noteOn (ch, n.note, n.velocity);
         mOn.setTimeStamp (on);
         auto mOff = juce::MidiMessage::noteOff (ch, n.note);
@@ -1043,7 +1060,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 }
             }
             else
-                seqNoteOn (note, st.velocity, playPat.playedLength (idx) * noteLengthFactor() * L * samplesPerBeat, s, channel);
+                seqNoteOn (note, st.velocity, playPat.lengthWithFactor (idx, noteLengthFactor()) * L * samplesPerBeat, s, channel);
         }
     }
 }

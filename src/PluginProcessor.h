@@ -68,7 +68,7 @@ public:
     static juce::Array<juce::File> libraryFiles();
     juce::String loadLibraryFile (const juce::File& file);
     juce::String loadBassPreset (int index);
-    juce::String glitch (bool remove);
+    juce::String glitch (bool remove, const std::vector<int>& selection = {});
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }

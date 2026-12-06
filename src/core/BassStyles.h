@@ -301,6 +301,33 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
     return p;
 }
 
+// Bestimmte Noten in Rolls verwandeln. Die Velocity steigt (oder fällt) durchgehend über alle
+// kleinen Noten – danach ist jede kleine Note einzeln bearbeitbar.
+// type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade)
+inline std::string glitchNotes (Pattern& p, const std::vector<int>& idx, int type)
+{
+    const int r = type == 1 ? 2 : 4;
+    const int total = (int) idx.size() * r;
+    int n = 0;
+    for (int i : idx)
+    {
+        auto& st = p.steps[(size_t) i];
+        if (! st.on) continue;
+        st.legato = false;
+        st.ratchet = type == 2 ? -4 : r;
+        st.subSet = true;
+        for (int k = 0; k < 4; ++k)
+        {
+            const float t = total > 1 ? (float) std::min (n + k, total - 1) / (float) (total - 1) : 1.0f;
+            st.sub[(size_t) k] = type == 0 ? 0.25f + 0.75f * t : type == 1 ? 0.9f - 0.15f * (float) (k % 2) : 1.0f - 0.7f * t;
+        }
+        st.velocity = st.sub[(size_t) (r - 1)];
+        n += r;
+    }
+    static const char* names[] = { "Roll 64stel (ansteigend)", "Stotter 32stel", "Roll 64stel (Fade)" };
+    return names[type];
+}
+
 // GLITCH: einen Beat in Rolls verwandeln (wie in den VB-1-Dateien), bevorzugt am Phrasenende.
 // type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade)
 inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
@@ -327,22 +354,12 @@ inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
     const int type = std::uniform_int_distribution<int> (0, 2) (r);
     std::vector<int> idx;
     for (int i = beat * spb; i < (beat + 1) * spb; ++i) if (p.steps[(size_t) i].on) idx.push_back (i);
-    for (size_t k = 0; k < idx.size(); ++k)
-    {
-        auto& st = p.steps[(size_t) idx[k]];
-        const float t = idx.size() > 1 ? (float) k / (float) (idx.size() - 1) : 1.0f;
-        st.legato = false;
-        if (type == 0)      { st.ratchet = 4;  st.velocity = 0.35f + 0.65f * t; }
-        else if (type == 1) { st.ratchet = 2;  st.velocity = 0.9f; }
-        else                { st.ratchet = -4; st.velocity = 1.0f - 0.55f * t; }
-    }
-    static const char* names[] = { "Roll 64stel (ansteigend)", "Stotter 32stel", "Roll 64stel (Fade)" };
-    return std::string (names[type]) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
+    return glitchNotes (p, idx, type) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
 }
 
 inline void removeGlitches (Pattern& p)
 {
-    for (auto& st : p.steps) st.ratchet = 1;
+    for (auto& st : p.steps) { st.ratchet = 1; st.subSet = false; }
 }
 
 // Grundton-Tonhöhe einer importierten Bassline: häufigste Tonklasse, tiefstes Vorkommen

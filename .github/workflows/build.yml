@@ -36,7 +36,7 @@ jobs:
 
   mac:
     name: Mac (VST3 + AU)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:

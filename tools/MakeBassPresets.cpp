@@ -38,8 +38,8 @@ int main()
         { 0, 2, 3, 5, 7, 8, 10 } };  // Natürlich Moll
 
     std::printf ("#pragma once\n// Automatisch erzeugt von tools/MakeBassPresets.cpp – eigene Presets aus dem gelernten Generator.\n");
-    std::printf ("#include <vector>\nnamespace psy {\nstruct BassPreset { const char* category; const char* name; int style; int tone; bool triplets; const char* pattern; };\n");
-    std::printf ("inline const std::vector<BassPreset>& bassPresets()\n{\n    static const std::vector<BassPreset> p {\n");
+    std::printf ("#include <vector>\nnamespace psy {\nstruct BassPreset { const char* category; const char* name; int style; int tone; bool triplets; const char* pattern; const char* scale = nullptr; int rate = -1; };\n");
+    std::printf ("inline const std::vector<BassPreset>& generatedBassPresets()\n{\n    static const std::vector<BassPreset> p {\n");
     std::set<std::string> seen;
     uint32_t seed = 5150;
     int ni = 0;

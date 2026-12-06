@@ -626,12 +626,18 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
     setParamIndex ("cat", (int) Category::Bassline);
     setParamIndex ("genRoll", bp.style);
     setParamIndex ("genBassTone", bp.tone);
-    setParamIndex ("patRate", bp.triplets ? 2 : 3);
+    setParamIndex ("patRate", bp.rate >= 0 ? bp.rate : (bp.triplets ? 2 : 3));
+    juce::String scaleInfo;
+    if (bp.scale != nullptr)
+    {
+        const int si = scaleIndexByName (bp.scale);
+        if (si >= 0) { setParamIndex ("scale", si); scaleInfo = U8 (", Skala ") + U8 (bp.scale); }
+    }
     setPattern (p, true);
     patternFromImport = true;          // Regler würfeln es nicht weg – WÜRFELN erzeugt Neues
     lastPresetName = U8 (bp.name);
     return U8 ("Bassline-Preset „") + U8 (bp.name) + U8 ("“ – ") + U8 (bp.category)
-           + U8 (", in deiner Tonart. Glide-Anteil drehen = Glide dazu.");
+           + U8 (", auf deinem Grundton") + scaleInfo + U8 (". Glide-Anteil drehen = Glide dazu.");
 }
 
 juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& selection)

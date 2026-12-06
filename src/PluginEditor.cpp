@@ -2706,8 +2706,9 @@ void FractalKeysEditor::refreshPresetList()
     if (bassCat)
     {
         // Nur Bassline-Presets, in Unterkategorien (einfach -> komplex)
-        presetBox.addSectionHeading (U ("Bassline-Presets"));
+        presetBox.addSectionHeading (U ("Fractaluc – eigene Basslines"));
         const auto& all = bassPresets();
+        const int ownCount = (int) psy::fractalucBassPresets().size();
         juce::String current;
         juce::PopupMenu sub;
         int countInSub = 0;
@@ -2721,6 +2722,7 @@ void FractalKeysEditor::refreshPresetList()
         {
             const auto cat = U (all[(size_t) i].category);
             if (cat != current) { flush(); current = cat; }
+            if (i == ownCount && i > 0) presetBox.addSectionHeading (U ("Generator-Presets"));
             ++countInSub;
             sub.addItem (500 + i, juce::String (countInSub).paddedLeft ('0', 2) + "  " + U (all[(size_t) i].name));
         }

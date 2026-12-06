@@ -117,7 +117,8 @@ Gelernt aus deinen Basslines (Outerverse + VB-1). Im Plugin stecken nur die Rege
 - **Beat-Wechsel:** Ganze Beats rücken auf einen Nachbar-Grundton, z. B. H H H | C C C | A A A.
 - **Roll:** Noten werden in schnelle 32stel/64stel zerhackt, vor allem am Phrasenende. In der Pianoroll: Noten auswählen und **R** drücken.
 - **Glide** + **Glide-Anteil**, **Bass-Fill**, **Fill wo**, **Entwicklung** wie gehabt.
-- **50 Bassline-Presets** (eigene, aus dem gelernten Generator) stehen in der Preset-Liste unter „Bassline-Presets“.
+- **Fractaluc – eigene Basslines** (218 Stück) stehen ganz oben in der Preset-Liste, sortiert nach Skala: Moll, Harmonisch Moll, Phrygisch, Phrygisch-Dur, Ungarisch Moll (je „Riffs“ von einfach nach komplex und „Grooves“: Offbeat → Broken → Triolen) und Hitech. Beim Laden wird die passende Skala eingestellt, der Grundton bleibt deiner.
+- Darunter die **Generator-Presets** (aus dem gelernten Generator). Der Broken-Generator würfelt seine Rhythmen jetzt nach dem Vorbild deiner Broken-Grooves.
 - **Bibliothek:** „Ordner…“ wählt deinen MIDI-Ordner. Danach stehen alle Basslines nach Unterordner sortiert in der Liste. Ein Klick lädt die Bassline **in deine Tonart und Skala**. Die Dateien bleiben nur auf deinem Rechner.
 
 ### SCHNELLE MELODIE (Oktave 4)

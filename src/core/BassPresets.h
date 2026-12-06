@@ -2,8 +2,8 @@
 // Automatisch erzeugt von tools/MakeBassPresets.cpp – eigene Presets aus dem gelernten Generator.
 #include <vector>
 namespace psy {
-struct BassPreset { const char* category; const char* name; int style; int tone; bool triplets; const char* pattern; };
-inline const std::vector<BassPreset>& bassPresets()
+struct BassPreset { const char* category; const char* name; int style; int tone; bool triplets; const char* pattern; const char* scale = nullptr; int rate = -1; };
+inline const std::vector<BassPreset>& generatedBassPresets()
 {
     static const std::vector<BassPreset> p {
         { "Rolling - Flach", "Eiskristall Roller", 0, 0, false, "v2 32 0 0 0.8 0.5 0 0 1 1 0 0.903831 0.88 0 0 1 1 0 0.887744 0.88 0 0 1 1 0 0.902621 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.887631 0.88 0 0 1 1 0 0.898842 0.88 0 0 1 1 0 0.885838 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.914697 0.88 0 0 1 1 0 0.885004 0.88 0 0 1 1 0 0.904714 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.900003 0.88 0 0 1 1 0 0.895034 0.88 0 0 1 1 0 0.90632 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.897861 0.88 0 0 1 1 0 0.904488 0.88 0 0 1 1 0 0.915056 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.915011 0.88 0 0 1 1 0 0.908061 0.88 0 0 1 1 0 0.91784 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.896743 0.88 0 0 1 1 0 0.887104 0.88 0 0 1 1 0 0.898691 0.88 0 0 1 0 0 0.8 0.5 0 0 1 1 0 0.909555 0.88 0 0 1 1 0 0.902184 0.88 0 0 1 1 0 0.91062 0.88 0 0 1" },

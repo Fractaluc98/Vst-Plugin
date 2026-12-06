@@ -140,11 +140,15 @@ inline std::vector<Note> barRhythm (int style, std::mt19937& r)
                     { { 2, 2 } },                       // nur Achtel
                     { { 1, 2 }, { 3, 1 } },             // Achtel + kurz
                     { { 1, 1 }, { 3, 1 } },             // kurz, Lücke, kurz
+                    { { 1, 1 }, { 2, 1 } },             // zwei kurze, dann Pause
+                    { { 3, 1 } },                       // nur der letzte Sechzehntel
                 };
-                static const float w[] = { 3.0f, 2.5f, 2.0f, 1.5f, 1.2f, 1.2f };
+                // Gewichte gelernt aus Fractalucs Broken-Grooves (200 Beats): wie oft jede Zelle vorkommt
+                static const float w[] = { 48.0f, 71.0f, 34.0f, 8.0f, 23.0f, 8.0f, 6.0f, 2.0f };
+                constexpr int numCells = (int) (sizeof (w) / sizeof (w[0]));
                 float sum = 0; for (float x : w) sum += x;
                 float x = uni (r) * sum; int k = 0;
-                while (k < 5 && (x -= w[k]) > 0.0f) ++k;
+                while (k < numCells - 1 && (x -= w[k]) > 0.0f) ++k;
                 for (auto [p, l] : tpl[(size_t) k]) out.push_back ({ beat * 4 + p, l, p });
                 break;
             }

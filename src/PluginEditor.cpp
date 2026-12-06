@@ -2258,7 +2258,8 @@ void FractalKeysEditor::resized()
         a.removeFromTop (8);
         matrixPanel = a;
         auto m = matrixPanel.reduced (10).withTrimmedTop (22);
-        for (auto& mr : matrixRows) mr->setBounds (m.removeFromTop (30));
+        const int rh = std::min (30, m.getHeight() / 8);
+        for (auto& mr : matrixRows) mr->setBounds (m.removeFromTop (rh));
         for (auto* c : std::initializer_list<juce::Component*> { &dragBox, &saveButton }) c->setVisible (false);
         showCtrl ("expLoops", false);
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
@@ -2339,7 +2340,7 @@ void FractalKeysEditor::resized()
     if (page == 3)
     {
         panelGen = area;
-        auto a = panelGen.reduced (12).withTrimmedTop (6);
+        auto a = panelGen.reduced (12).withTrimmedTop (20);
         auto side = a.removeFromRight (150);
         a.removeFromRight (10);
         dragBox.setBounds (side.removeFromTop (76));

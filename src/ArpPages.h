@@ -1165,8 +1165,9 @@ public:
         ccAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "CC", cc);
         amt.setSliderStyle (juce::Slider::LinearBar);
         amt.setColour (juce::Slider::trackColourId, juce::Colour (0xffffc857).withAlpha (0.5f));
-        amt.textFromValueFunction = [] (double v) { return juce::String::fromUTF8 ("Stärke ") + juce::String (juce::roundToInt (v * 100)) + " %"; };
         amtAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Amt", amt);
+        amt.textFromValueFunction = [] (double v) { return juce::String::fromUTF8 ("Stärke ") + juce::String (juce::roundToInt (v * 100)) + " %"; };
+        amt.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-0123456789").getDoubleValue() / 100.0; };
         amt.updateText();
         for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt }) addAndMakeVisible (c);
         tgt.onChange = [this] { resized(); };

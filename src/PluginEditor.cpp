@@ -1947,9 +1947,11 @@ void FractalKeysEditor::resized()
         auto r = panelChords.reduced (12).withTrimmedTop (22);
         auto left = r.removeFromLeft (200);
         place ("chordType", left.removeFromTop (46));
+        r.removeFromLeft (10);
         auto tg = r.removeFromLeft (200);
-        place ("chordSpread", tg.removeFromTop (26).withY (tg.getY() + 6));
-        place ("chordBass", tg.withTrimmedTop (32).removeFromTop (26));
+        tg.removeFromTop (10);
+        place ("chordSpread", tg.removeFromTop (26));
+        place ("chordBass", tg.removeFromTop (26));
         place ("chordInv", r.removeFromLeft (92).withHeight (84));
         juce::ignoreUnused (r);
     }
@@ -1957,7 +1959,7 @@ void FractalKeysEditor::resized()
     {
         // ARP wie in Serum: GLOBAL | PATTERN | TRANSPOSE | PLAYBACK | RETRIGGER
         auto top = area.removeFromTop (178);
-        const int w[] = { 230, 300, 230, 0, 170 };
+        const int w[] = { 220, 270, 200, 0, 160 };
         arpPanels[0] = top.removeFromLeft (w[0]); top.removeFromLeft (6);
         arpPanels[1] = top.removeFromLeft (w[1]); top.removeFromLeft (6);
         arpPanels[2] = top.removeFromLeft (w[2]); top.removeFromLeft (6);
@@ -1965,16 +1967,17 @@ void FractalKeysEditor::resized()
         arpPanels[3] = top;
         {
             auto r = arpPanels[0].reduced (12).withTrimmedTop (22);
-            auto row = r.removeFromTop (28);
-            arpPower.setBounds (row.removeFromLeft (60).reduced (0, 1));
-            row.removeFromLeft (6);
+            auto row = r.removeFromTop (26);
             arpBankNext.setBounds (row.removeFromRight (24));
             arpBankPrev.setBounds (row.removeFromRight (24));
-            arpBankBox.setBounds (row.reduced (0, 1).withTrimmedRight (2));
-            r.removeFromTop (10);
+            arpBankBox.setBounds (row.withTrimmedRight (3));
+            r.removeFromTop (8);
+            auto row2 = r.removeFromTop (28);
+            arpPower.setBounds (row2.removeFromLeft (64).reduced (0, 1));
+            row2.removeFromLeft (8);
+            place ("latch", row2);
+            r.removeFromTop (2);
             place ("arpLaunchQ", r.removeFromTop (46).withWidth (150));
-            r.removeFromTop (4);
-            place ("latch", r.removeFromTop (26));
         }
         {
             auto r = arpPanels[1].reduced (12).withTrimmedTop (22);
@@ -2002,11 +2005,10 @@ void FractalKeysEditor::resized()
             place ("arpRange", row.removeFromLeft (90));
         }
         {
-            auto r = arpPanels[3].reduced (12).withTrimmedTop (22);
-            auto tg = r.removeFromLeft (90);
-            place ("arpThru", tg.removeFromTop (26));
+            auto r = arpPanels[3].reduced (10).withTrimmedTop (22);
+            place ("arpThru", r.removeFromTop (24).withWidth (120));
             auto row = r.removeFromTop (84);
-            const int kw = std::max (60, row.getWidth() / 4);
+            const int kw = row.getWidth() / 4;
             for (auto* id : { "arpOffset", "arpRepeats", "arpGate", "arpChance" }) place (id, row.removeFromLeft (kw));
         }
         {

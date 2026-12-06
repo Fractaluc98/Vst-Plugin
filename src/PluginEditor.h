@@ -264,8 +264,8 @@ private:
     juce::Rectangle<int> panelChords, panelArp, panelPattern, panelGen, header;
     juce::Rectangle<int> arpPanels[5];
     juce::ComboBox arpBankBox;
-    juce::TextButton arpBankPrev { juce::String::fromUTF8 ("◀") }, arpBankNext { juce::String::fromUTF8 ("▶") };
-    juce::TextButton arpShapePrev { juce::String::fromUTF8 ("◀") }, arpShapeNext { juce::String::fromUTF8 ("▶") };
+    juce::TextButton arpBankPrev { "<" }, arpBankNext { ">" };
+    juce::TextButton arpShapePrev { "<" }, arpShapeNext { ">" };
     juce::TextButton arpPower { "ARP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpPowerAtt;
     void stepParam (const char* id, int dir);

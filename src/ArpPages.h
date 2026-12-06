@@ -1,0 +1,647 @@
+#pragma once
+// Ansichten der Seite ARP & AKKORDE: Muster (Stern, Torus, Helix, Coltrane, Messiaen),
+// Akkord-Kreis / Tonnetz, Akkordfolge und Terz-DNA. Eigener, "epischer" Look:
+// tiefer Raum, leuchtende Linien, fraktale Waben-Ringe, Spiralarme.
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "PluginProcessor.h"
+#include <cmath>
+
+namespace ArpLook
+{
+    const juce::Colour space0 { 0xff03040a };
+    const juce::Colour space1 { 0xff0c1026 };
+    const juce::Colour textC  { 0xffeef2ff };
+    const juce::Colour dimC   { 0xff7d86a8 };
+
+    // Farben der 8 Mutter-Muster (Strahlen)
+    inline juce::Colour rayColour (int ray)
+    {
+        static const juce::Colour c[] = {
+            juce::Colour (0xfff5f5ff),   // Unisono
+            juce::Colour (0xffffc857),   // Chromatisch
+            juce::Colour (0xff4fe3c1),   // Ganztöne
+            juce::Colour (0xff5b8cff),   // Vermindert
+            juce::Colour (0xff9b7bff),   // Übermäßig
+            juce::Colour (0xff6bea6b),   // Quarten
+            juce::Colour (0xffff5a6e),   // Tritonus
+            juce::Colour (0xffffa23a) }; // Quinten
+        return c[juce::jlimit (0, 7, ray)];
+    }
+
+    inline const char* noteName (int pc)
+    {
+        static const char* n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        return n[psy::posMod (pc, 12)];
+    }
+
+    inline void glowStroke (juce::Graphics& g, const juce::Path& p, juce::Colour c, float w, float glow = 1.0f)
+    {
+        g.setColour (c.withAlpha (0.10f * glow)); g.strokePath (p, juce::PathStrokeType (w * 6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (c.withAlpha (0.22f * glow)); g.strokePath (p, juce::PathStrokeType (w * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (c);                          g.strokePath (p, juce::PathStrokeType (w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    inline void glowDot (juce::Graphics& g, juce::Point<float> p, float r, juce::Colour c, float glow = 1.0f)
+    {
+        g.setColour (c.withAlpha (0.12f * glow)); g.fillEllipse (p.x - r * 3.0f, p.y - r * 3.0f, r * 6.0f, r * 6.0f);
+        g.setColour (c.withAlpha (0.30f * glow)); g.fillEllipse (p.x - r * 1.8f, p.y - r * 1.8f, r * 3.6f, r * 3.6f);
+        g.setColour (c);                          g.fillEllipse (p.x - r, p.y - r, r * 2.0f, r * 2.0f);
+    }
+
+    inline juce::Path hexagon (juce::Point<float> c, float r, float rot = 0.0f)
+    {
+        juce::Path p;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a = rot + juce::MathConstants<float>::twoPi * (float) i / 6.0f;
+            const juce::Point<float> q (c.x + r * std::cos (a), c.y + r * std::sin (a));
+            if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
+        }
+        p.closeSubPath();
+        return p;
+    }
+
+    // Raum-Hintergrund mit Sternen und fraktalem Waben-Ring (wiederholt sich in kleiner werdenden Kopien)
+    inline void spaceBackground (juce::Graphics& g, juce::Rectangle<float> r, float phase)
+    {
+        g.setGradientFill (juce::ColourGradient (space1, r.getCentreX(), r.getCentreY(), space0, r.getX(), r.getY(), true));
+        g.fillRoundedRectangle (r, 10.0f);
+        juce::Random rnd (1234);
+        for (int i = 0; i < 90; ++i)
+        {
+            const float x = r.getX() + rnd.nextFloat() * r.getWidth(), y = r.getY() + rnd.nextFloat() * r.getHeight();
+            const float tw = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (phase * 2.0f + (float) i));
+            g.setColour (juce::Colours::white.withAlpha (0.08f + 0.25f * tw * rnd.nextFloat()));
+            const float s = 0.6f + rnd.nextFloat() * 1.3f;
+            g.fillEllipse (x, y, s, s);
+        }
+        // fraktale Waben: 6 Kinder um jede Wabe, 3 Ebenen tief
+        std::function<void (juce::Point<float>, float, int)> frac = [&] (juce::Point<float> c, float rad, int depth)
+        {
+            g.setColour (juce::Colour (0xff6f7cff).withAlpha (0.035f + 0.02f * (float) depth));
+            g.strokePath (hexagon (c, rad, phase * 0.05f * (float) (depth + 1)), juce::PathStrokeType (0.8f));
+            if (depth == 0) return;
+            for (int k = 0; k < 6; ++k)
+            {
+                const float a = juce::MathConstants<float>::twoPi * (float) k / 6.0f + phase * 0.03f;
+                frac ({ c.x + rad * 1.6f * std::cos (a), c.y + rad * 1.6f * std::sin (a) }, rad * 0.42f, depth - 1);
+            }
+        };
+        frac (r.getCentre(), std::min (r.getWidth(), r.getHeight()) * 0.30f, 3);
+    }
+}
+
+// ============================================================================
+//  MUSTER-ANSICHT
+// ============================================================================
+class MusterView : public juce::Component
+{
+public:
+    explicit MusterView (FractalKeysProcessor& p) : proc (p) {}
+    void tick() { phase += 0.033f; if (isShowing()) repaint(); }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        // Klick in die Mitte = Pol umschalten (Spiegel)
+        if (e.position.getDistanceFrom (getLocalBounds().toFloat().getCentre()) < 40.0f)
+        {
+            if (auto* prm = proc.apvts.getParameter ("musterPole"))
+                prm->setValueNotifyingHost (proc.flag ("musterPole") ? 0.0f : 1.0f);
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        const auto r = getLocalBounds().toFloat();
+        spaceBackground (g, r, phase);
+        const auto ms = proc.currentMuster();
+        const auto key = proc.currentKey();
+        const int playing = proc.lastOutputNote.load();
+        // Pol-Spiegel weich animieren
+        const float targetFlip = ms.positivePole ? 1.0f : -1.0f;
+        flip += (targetFlip - flip) * 0.18f;
+
+        switch (ms.muster)
+        {
+            case psy::Muster::Torus:    drawTorus (g, r, ms, key, playing); break;
+            case psy::Muster::Helix:    drawHelix (g, r, ms, key, playing); break;
+            case psy::Muster::Coltrane: drawCircleFigure (g, r, ms, key, playing, { 0, 4, 8 }, juce::Colour (0xff9b7bff)); break;
+            case psy::Muster::Messiaen:
+            {
+                static const std::vector<std::vector<int>> pcs { { 0, 2, 4, 6, 8, 10 }, { 0, 1, 3, 4, 6, 7, 9, 10 }, { 0, 2, 3, 4, 6, 7, 8, 10, 11 } };
+                drawCircleFigure (g, r, ms, key, playing, pcs[(size_t) juce::jlimit (0, 2, ms.messiaen)], juce::Colour (0xff4fe3c1));
+                break;
+            }
+            default: drawStar (g, r, ms, key, playing); break;
+        }
+
+        // Titel + Pol
+        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+        g.setColour (textC);
+        juce::String title = juce::String::fromUTF8 (psy::musterNames()[(size_t) juce::jlimit (0, 5, (int) ms.muster)]).toUpperCase();
+        if (ms.muster == psy::Muster::Stern || ms.muster == psy::Muster::Klassisch)
+            title = ms.muster == psy::Muster::Stern ? juce::String::fromUTF8 ("STERN  ·  ") + juce::String::fromUTF8 (psy::rayNames()[(size_t) ms.ray]).toUpperCase() : title;
+        g.drawText (title, r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setColour (ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff));
+        g.drawText (ms.positivePole ? juce::String::fromUTF8 ("+ POL  ↑  (Mitte klicken = Spiegel)") : juce::String::fromUTF8 ("− POL  ↓  gespiegelt (Mitte klicken)"),
+                    r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredRight);
+        g.setFont (juce::FontOptions (11.0f));
+        g.setColour (dimC);
+        g.drawText (ms.snap ? juce::String::fromUTF8 ("in deiner Skala eingerastet") : juce::String::fromUTF8 ("frei chromatisch"),
+                    r.reduced (14.0f, 8.0f).removeFromBottom (16.0f), juce::Justification::centredLeft);
+    }
+
+private:
+    FractalKeysProcessor& proc;
+    float phase = 0.0f, flip = 1.0f;
+
+    juce::Point<float> onCircle (juce::Point<float> c, float rad, int pc, int rootPc) const
+    {
+        // Grundton oben, im Uhrzeigersinn (Pol −: gespiegelt)
+        const float a = -juce::MathConstants<float>::halfPi + flip * juce::MathConstants<float>::twoPi * (float) psy::posMod (pc - rootPc, 12) / 12.0f;
+        return { c.x + rad * std::cos (a), c.y + rad * std::sin (a) };
+    }
+
+    void noteRing (juce::Graphics& g, juce::Point<float> c, float rad, const psy::Key& key, int playing, const std::vector<int>& active, juce::Colour col)
+    {
+        using namespace ArpLook;
+        for (int pc = 0; pc < 12; ++pc)
+        {
+            const auto q = onCircle (c, rad, pc, key.root);
+            const bool on = std::find (active.begin(), active.end(), pc) != active.end();
+            const bool inKey = key.isInScale (pc);
+            const bool isPlaying = playing >= 0 && psy::posMod (playing, 12) == pc;
+            auto hex = hexagon (q, isPlaying ? 15.0f : 12.5f, juce::MathConstants<float>::pi / 6.0f);
+            g.setColour ((on ? col.withAlpha (0.35f) : juce::Colour (0xff141a36)).withMultipliedAlpha (inKey ? 1.0f : 0.7f));
+            g.fillPath (hex);
+            g.setColour (isPlaying ? juce::Colours::white : on ? col : dimC.withAlpha (0.6f));
+            g.strokePath (hex, juce::PathStrokeType (isPlaying ? 2.2f : 1.0f));
+            if (isPlaying) glowDot (g, q, 4.0f, juce::Colours::white, 1.2f);
+            g.setColour (on || isPlaying ? textC : dimC);
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            g.drawText (noteName (pc), juce::Rectangle<float> (q.x - 14.0f, q.y - 7.0f, 28.0f, 14.0f), juce::Justification::centred);
+        }
+    }
+
+    void drawStar (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)
+    {
+        using namespace ArpLook;
+        const auto c = r.getCentre();
+        const float R = std::min (r.getWidth(), r.getHeight()) * 0.40f;
+
+        // Spiralarme: die chromatische Skala windet sich zum Stern (12 Arme, langsam drehend)
+        for (int arm = 0; arm < 12; ++arm)
+        {
+            juce::Path sp;
+            const int rayOfArm = arm % 8;
+            for (int k = 0; k <= 40; ++k)
+            {
+                const float t = (float) k / 40.0f;
+                const float a = -juce::MathConstants<float>::halfPi + flip * (juce::MathConstants<float>::twoPi * (float) arm / 12.0f
+                                + (1.0f - t) * 1.9f + std::sin (phase * 0.4f) * 0.15f);
+                const juce::Point<float> q (c.x + R * 0.95f * t * std::cos (a), c.y + R * 0.95f * t * std::sin (a));
+                if (k == 0) sp.startNewSubPath (q); else sp.lineTo (q);
+                if (k % 4 == 2)
+                {
+                    g.setColour (rayColour (rayOfArm).withAlpha (0.20f + 0.25f * t));
+                    g.fillEllipse (q.x - 1.6f, q.y - 1.6f, 3.2f, 3.2f);
+                }
+            }
+            g.setColour (rayColour (rayOfArm).withAlpha (0.07f));
+            g.strokePath (sp, juce::PathStrokeType (1.2f));
+        }
+
+        // alle 8 Mutter-Muster als Sternpolygone, das gewählte leuchtet
+        for (int ray = 1; ray < 8; ++ray)
+        {
+            const bool sel = ray == ms.ray;
+            if (! sel && ms.muster == psy::Muster::Stern) continue;
+            juce::Path star;
+            const int len = psy::cycleLength (ray);
+            for (int i = 0; i <= len; ++i)
+            {
+                const auto q = onCircle (c, R, key.root + ray * i, key.root);
+                if (i == 0) star.startNewSubPath (q); else star.lineTo (q);
+            }
+            if (sel) glowStroke (g, star, rayColour (ray), 2.2f, 1.3f);
+            else { g.setColour (rayColour (ray).withAlpha (0.18f)); g.strokePath (star, juce::PathStrokeType (1.0f)); }
+        }
+        if (ms.muster == psy::Muster::Stern)
+            for (int ray = 1; ray < 8; ++ray)
+                if (ray != ms.ray)
+                {
+                    juce::Path star;
+                    const int len = psy::cycleLength (ray);
+                    for (int i = 0; i <= len; ++i)
+                    {
+                        const auto q = onCircle (c, R * 0.995f, key.root + ray * i, key.root);
+                        if (i == 0) star.startNewSubPath (q); else star.lineTo (q);
+                    }
+                    g.setColour (rayColour (ray).withAlpha (0.10f));
+                    g.strokePath (star, juce::PathStrokeType (0.8f));
+                }
+
+        // Strahlen-Legende rund um den Stern
+        for (int ray = 0; ray < 8; ++ray)
+        {
+            const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * ((float) ray + 0.5f) / 8.0f;
+            const juce::Point<float> q (c.x + (R + 44.0f) * std::cos (a), c.y + (R + 34.0f) * std::sin (a));
+            const bool sel = ray == ms.ray && ms.muster == psy::Muster::Stern;
+            g.setFont (juce::FontOptions (sel ? 12.0f : 10.0f, sel ? juce::Font::bold : juce::Font::plain));
+            g.setColour (rayColour (ray).withAlpha (sel ? 1.0f : 0.5f));
+            g.drawText (juce::String::fromUTF8 (psy::rayNames()[(size_t) ray]), juce::Rectangle<float> (q.x - 50.0f, q.y - 8.0f, 100.0f, 16.0f), juce::Justification::centred);
+        }
+
+        // aktive Töne
+        std::vector<int> active;
+        for (int n : psy::musterSequence (60 + key.root, ms, key)) active.push_back (psy::posMod (n, 12));
+        noteRing (g, c, R, key, playing, active, rayColour (ms.ray));
+
+        // leere Mitte
+        glowDot (g, c, 5.0f + 1.5f * std::sin (phase * 3.0f), ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff), 1.4f);
+    }
+
+    void drawCircleFigure (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing,
+                           const std::vector<int>& relPcs, juce::Colour col)
+    {
+        using namespace ArpLook;
+        const auto c = r.getCentre();
+        const float R = std::min (r.getWidth(), r.getHeight()) * 0.38f;
+        // symmetrische Figur + ihre verschobenen Kopien (begrenzte Transposition)
+        for (int copy = 0; copy < 3; ++copy)
+        {
+            juce::Path fig;
+            for (size_t i = 0; i <= relPcs.size(); ++i)
+            {
+                const auto q = onCircle (c, R * (1.0f - 0.18f * (float) copy), key.root + relPcs[i % relPcs.size()] + copy, key.root);
+                if (i == 0) fig.startNewSubPath (q); else fig.lineTo (q);
+            }
+            if (copy == 0) glowStroke (g, fig, col, 2.2f, 1.2f);
+            else { g.setColour (col.withAlpha (0.15f / (float) copy)); g.strokePath (fig, juce::PathStrokeType (1.0f)); }
+        }
+        std::vector<int> active;
+        for (int n : psy::musterSequence (60 + key.root, ms, key)) active.push_back (psy::posMod (n, 12));
+        noteRing (g, c, R, key, playing, active, col);
+        glowDot (g, c, 4.0f, col, 1.2f);
+    }
+
+    void drawTorus (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)
+    {
+        using namespace ArpLook;
+        const auto c = r.getCentre();
+        const float S = std::min (r.getWidth(), r.getHeight());
+        const float R1 = S * 0.30f, R2 = S * 0.13f;
+        const float tilt = 1.05f + 0.12f * std::sin (phase * 0.5f);
+        const float spin = phase * 0.25f * flip;
+        auto proj = [&] (float u, float v)
+        {
+            const float x = (R1 + R2 * std::cos (v)) * std::cos (u + spin);
+            const float y = (R1 + R2 * std::cos (v)) * std::sin (u + spin);
+            const float z = R2 * std::sin (v);
+            const float yy = y * std::cos (tilt) - z * std::sin (tilt);
+            const float zz = y * std::sin (tilt) + z * std::cos (tilt);
+            return std::make_pair (juce::Point<float> (c.x + x, c.y + yy * 0.9f), zz);
+        };
+        // Breitenkreise
+        for (int j = 0; j < 16; ++j)
+        {
+            juce::Path p;
+            const float v = juce::MathConstants<float>::twoPi * (float) j / 16.0f;
+            for (int k = 0; k <= 72; ++k)
+            {
+                const auto [q, z] = proj (juce::MathConstants<float>::twoPi * (float) k / 72.0f, v);
+                if (k == 0) p.startNewSubPath (q); else p.lineTo (q);
+            }
+            g.setColour (juce::Colour (0xffc9a86a).withAlpha (0.08f));
+            g.strokePath (p, juce::PathStrokeType (0.8f));
+        }
+        // 12 Meridiane = die 12 Töne (Quintenfolge um den Ring), farbig nach Strahl
+        for (int i = 0; i < 12; ++i)
+        {
+            juce::Path p;
+            const float u = juce::MathConstants<float>::twoPi * (float) i / 12.0f;
+            for (int k = 0; k <= 36; ++k)
+            {
+                const auto [q, z] = proj (u, juce::MathConstants<float>::twoPi * (float) k / 36.0f);
+                if (k == 0) p.startNewSubPath (q); else p.lineTo (q);
+            }
+            const int pc = psy::posMod (key.root + 7 * i, 12);
+            const bool isPlaying = playing >= 0 && psy::posMod (playing, 12) == pc;
+            g.setColour (rayColour (i % 8).withAlpha (isPlaying ? 0.9f : 0.22f));
+            g.strokePath (p, juce::PathStrokeType (isPlaying ? 2.4f : 1.0f));
+            const auto [lq, lz] = proj (u, 0.0f);
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            g.setColour ((isPlaying ? juce::Colours::white : textC).withAlpha (lz > 0 ? 1.0f : 0.45f));
+            g.drawText (noteName (pc), juce::Rectangle<float> (lq.x - 12.0f, lq.y - 7.0f, 24.0f, 14.0f), juce::Justification::centred);
+            if (isPlaying) glowDot (g, lq, 4.0f, juce::Colours::white, 1.3f);
+        }
+        // der Weg des Arps über den Ring (Dreiklänge)
+        const auto seq = psy::musterSequence (60 + key.root, ms, key);
+        juce::Path path;
+        for (size_t i = 0; i < seq.size(); ++i)
+        {
+            const int pc = psy::posMod (seq[i], 12);
+            int fi = 0;
+            for (int k = 0; k < 12; ++k) if (psy::posMod (key.root + 7 * k, 12) == pc) fi = k;
+            const auto [q, z] = proj (juce::MathConstants<float>::twoPi * (float) fi / 12.0f, juce::MathConstants<float>::twoPi * (float) (i % 9) / 9.0f);
+            if (i == 0) path.startNewSubPath (q); else path.lineTo (q);
+        }
+        glowStroke (g, path, ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff), 1.4f, 0.9f);
+    }
+
+    void drawHelix (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)
+    {
+        using namespace ArpLook;
+        const auto c = r.getCentre();
+        const float H = r.getHeight() * 0.70f, W = std::min (r.getWidth(), r.getHeight()) * 0.28f;
+        const int turns = std::max (2, ms.octaves + 1);
+        juce::Path p;
+        for (int k = 0; k <= turns * 48; ++k)
+        {
+            const float t = (float) k / (float) (turns * 48);
+            const float a = juce::MathConstants<float>::twoPi * t * (float) turns + phase * 0.6f * flip;
+            const juce::Point<float> q (c.x + W * std::cos (a), c.y + H * 0.5f - H * t + W * 0.25f * std::sin (a));
+            if (k == 0) p.startNewSubPath (q); else p.lineTo (q);
+        }
+        glowStroke (g, p, juce::Colour (0xff4fe3c1), 1.3f, 0.8f);
+        for (int o = 0; o < turns; ++o)
+            for (int pc = 0; pc < 12; ++pc)
+            {
+                const float t = ((float) o + (float) pc / 12.0f) / (float) turns;
+                const float a = juce::MathConstants<float>::twoPi * t * (float) turns + phase * 0.6f * flip;
+                const juce::Point<float> q (c.x + W * std::cos (a), c.y + H * 0.5f - H * t + W * 0.25f * std::sin (a));
+                const int note = psy::posMod (key.root + pc, 12);
+                const bool inKey = key.isInScale (note);
+                const bool front = std::sin (a) > 0;
+                const bool isPlaying = playing >= 0 && psy::posMod (playing, 12) == note && (playing / 12 - 5 + 1) == o;
+                if (inKey) glowDot (g, q, isPlaying ? 5.0f : 3.0f, (isPlaying ? juce::Colours::white : juce::Colour (0xff4fe3c1)).withAlpha (front ? 1.0f : 0.4f), isPlaying ? 1.5f : 0.6f);
+                if (inKey && front)
+                {
+                    g.setColour (textC.withAlpha (0.8f));
+                    g.setFont (juce::FontOptions (10.0f));
+                    g.drawText (noteName (note), juce::Rectangle<float> (q.x + 6.0f, q.y - 6.0f, 24.0f, 12.0f), juce::Justification::centredLeft);
+                }
+            }
+    }
+};
+
+// ============================================================================
+//  AKKORD-KREIS / TONNETZ
+// ============================================================================
+class ChordWheel : public juce::Component
+{
+public:
+    explicit ChordWheel (FractalKeysProcessor& p) : proc (p) {}
+    bool tonnetz = false;
+    std::function<void (const juce::String&)> onInfo;
+    void tick() { phase += 0.033f; if (isShowing()) repaint(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        const auto r = getLocalBounds().toFloat();
+        spaceBackground (g, r, phase);
+        const auto prog = proc.getProgression();
+        const int playing = proc.playingChord.load();
+        if (tonnetz) paintTonnetz (g, r, prog, playing);
+        else paintWheel (g, r, prog, playing);
+        g.setFont (juce::FontOptions (11.0f));
+        g.setColour (dimC);
+        g.drawText (tonnetz ? juce::String::fromUTF8 ("Tonnetz: ▲ = Dur, ▼ = Moll – Nachbarn klingen weich hintereinander")
+                            : juce::String::fromUTF8 ("Außen Dur (+ Pol), innen Moll (− Pol) – klicken = Akkord anhängen"),
+                    r.reduced (10.0f, 6.0f).removeFromBottom (16.0f), juce::Justification::centred);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto hitChord = tonnetz ? hitTonnetz (e.position) : hitWheel (e.position);
+        if (hitChord.root < 0) return;
+        auto prog = proc.getProgression();
+        if ((int) prog.size() >= 16) { if (onInfo) onInfo (juce::String::fromUTF8 ("Maximal 16 Akkorde.")); return; }
+        prog.push_back ({ hitChord.root, hitChord.minor });
+        proc.setProgression (prog);
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Akkord angehängt: ") + juce::String (psy::chordName ({ hitChord.root, hitChord.minor })));
+        repaint();
+    }
+
+private:
+    FractalKeysProcessor& proc;
+    float phase = 0.0f;
+    struct Hit { int root = -1; bool minor = false; };
+    std::vector<std::pair<juce::Path, psy::Chord>> areas;
+
+    void paintWheel (juce::Graphics& g, juce::Rectangle<float> r, const std::vector<psy::Chord>& prog, int playing)
+    {
+        using namespace ArpLook;
+        areas.clear();
+        const auto c = r.getCentre();
+        const float R = std::min (r.getWidth(), r.getHeight()) * 0.44f;
+        const auto key = proc.currentKey();
+        for (int ring = 0; ring < 2; ++ring)   // 0 = Dur außen, 1 = Moll innen
+        {
+            const float r0 = ring == 0 ? R * 0.68f : R * 0.40f, r1 = ring == 0 ? R : R * 0.66f;
+            for (int i = 0; i < 12; ++i)
+            {
+                const psy::Chord ch { ring == 0 ? psy::fifthsPos (i) : psy::posMod (psy::fifthsPos (i) + 9, 12), ring == 1 };
+                const float a0 = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * ((float) i - 0.5f) / 12.0f + 0.01f;
+                const float a1 = a0 + juce::MathConstants<float>::twoPi / 12.0f - 0.02f;
+                juce::Path seg;
+                seg.addCentredArc (c.x, c.y, r1, r1, 0.0f, a0 + juce::MathConstants<float>::halfPi, a1 + juce::MathConstants<float>::halfPi, true);
+                seg.addCentredArc (c.x, c.y, r0, r0, 0.0f, a1 + juce::MathConstants<float>::halfPi, a0 + juce::MathConstants<float>::halfPi, false);
+                seg.closeSubPath();
+                int inProg = -1;
+                for (size_t k = 0; k < prog.size(); ++k) if (prog[k].root == ch.root && prog[k].minor == ch.minor) { inProg = (int) k; break; }
+                const bool isPlaying = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
+                const bool diatonic = key.isInScale (ch.root) && key.isInScale (ch.root + (ch.minor ? 3 : 4)) && key.isInScale (ch.root + 7);
+                const auto col = rayColour (ring == 0 ? 7 : 3);
+                g.setColour ((isPlaying ? col.withAlpha (0.75f) : inProg >= 0 ? col.withAlpha (0.38f) : juce::Colour (0xff10152e).withAlpha (diatonic ? 0.95f : 0.6f)));
+                g.fillPath (seg);
+                g.setColour (diatonic ? col.withAlpha (0.8f) : dimC.withAlpha (0.35f));
+                g.strokePath (seg, juce::PathStrokeType (isPlaying ? 2.0f : 1.0f));
+                const float am = (a0 + a1) * 0.5f, rm = (r0 + r1) * 0.5f;
+                const juce::Point<float> q (c.x + rm * std::cos (am), c.y + rm * std::sin (am));
+                g.setFont (juce::FontOptions (ring == 0 ? 14.0f : 11.5f, juce::Font::bold));
+                g.setColour (diatonic || inProg >= 0 ? textC : dimC);
+                g.drawText (juce::String (psy::chordName (ch)), juce::Rectangle<float> (q.x - 20.0f, q.y - 9.0f, 40.0f, 18.0f), juce::Justification::centred);
+                if (inProg >= 0)
+                {
+                    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+                    g.setColour (juce::Colours::white);
+                    g.drawText (juce::String (inProg + 1), juce::Rectangle<float> (q.x - 20.0f, q.y + 6.0f, 40.0f, 10.0f), juce::Justification::centred);
+                }
+                areas.push_back ({ seg, ch });
+            }
+        }
+        // Verbindungslinien der Folge (wie Sternlinien)
+        juce::Path link;
+        for (size_t k = 0; k < prog.size(); ++k)
+        {
+            int pos = 0;
+            for (int i = 0; i < 12; ++i)
+                if ((! prog[k].minor && psy::fifthsPos (i) == prog[k].root) || (prog[k].minor && psy::posMod (psy::fifthsPos (i) + 9, 12) == prog[k].root)) pos = i;
+            const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * (float) pos / 12.0f;
+            const float rr = prog[k].minor ? R * 0.53f : R * 0.84f;
+            const juce::Point<float> q (c.x + rr * std::cos (a), c.y + rr * std::sin (a));
+            if (k == 0) link.startNewSubPath (q); else link.lineTo (q);
+        }
+        if (prog.size() > 1) glowStroke (g, link, juce::Colours::white.withAlpha (0.7f), 1.2f, 0.7f);
+        // Mitte: Tonart + Vorzeichen
+        const int sig = psy::keySignature (key.root, false);
+        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.setColour (textC);
+        g.drawText (juce::String (noteName (key.root)), juce::Rectangle<float> (c.x - 40, c.y - 22, 80, 22), juce::Justification::centred);
+        g.setFont (juce::FontOptions (11.0f));
+        g.setColour (dimC);
+        g.drawText (sig == 0 ? juce::String::fromUTF8 ("keine Vorzeichen") : juce::String (std::abs (sig)) + (sig > 0 ? juce::String::fromUTF8 (" ♯") : juce::String::fromUTF8 (" ♭")),
+                    juce::Rectangle<float> (c.x - 60, c.y, 120, 16), juce::Justification::centred);
+    }
+
+    void paintTonnetz (juce::Graphics& g, juce::Rectangle<float> r, const std::vector<psy::Chord>& prog, int playing)
+    {
+        using namespace ArpLook;
+        areas.clear();
+        const auto key = proc.currentKey();
+        const int cols = 7, rows = 4;
+        const float cw = (r.getWidth() - 40.0f) / (float) cols, rh = (r.getHeight() - 50.0f) / (float) rows;
+        auto nodePos = [&] (int col, int row) { return juce::Point<float> (r.getX() + 30.0f + cw * ((float) col + 0.5f * (float) row), r.getBottom() - 34.0f - rh * (float) row); };
+        auto nodePc  = [&] (int col, int row) { return psy::posMod (key.root + 7 * (col - 3) + 4 * row, 12); };   // → Quinten, ↗ große Terzen
+        for (int row = 0; row < rows - 1; ++row)
+            for (int col = 0; col < cols - 1; ++col)
+            {
+                // Dreieck nach oben: Grundton, Quinte, große Terz = Dur
+                const auto a = nodePos (col, row), b = nodePos (col + 1, row), cc = nodePos (col, row + 1);
+                const psy::Chord maj { nodePc (col, row), false };
+                // Dreieck nach unten: kleine Terz... (cc, b, d) = Moll mit Grundton cc - 4 ... Grundton = (col+1,row) - 7 + 3
+                const auto d = nodePos (col + 1, row + 1);
+                const psy::Chord minr { psy::posMod (nodePc (col, row + 1), 12), true };
+                for (int t = 0; t < 2; ++t)
+                {
+                    juce::Path tri;
+                    if (t == 0) tri.addTriangle (a, b, cc); else tri.addTriangle (cc, b, d);
+                    const auto ch = t == 0 ? maj : minr;
+                    int inProg = -1;
+                    for (size_t k = 0; k < prog.size(); ++k) if (prog[k].root == ch.root && prog[k].minor == ch.minor) { inProg = (int) k; break; }
+                    const bool isPlaying = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
+                    const auto col2 = rayColour (t == 0 ? 7 : 3);
+                    g.setColour (isPlaying ? col2.withAlpha (0.7f) : inProg >= 0 ? col2.withAlpha (0.35f) : juce::Colour (0xff10152e).withAlpha (0.8f));
+                    g.fillPath (tri);
+                    g.setColour (col2.withAlpha (0.45f));
+                    g.strokePath (tri, juce::PathStrokeType (1.0f));
+                    const auto cen = t == 0 ? (a + b + cc) / 3.0f : (cc + b + d) / 3.0f;
+                    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+                    g.setColour (textC.withAlpha (0.85f));
+                    g.drawText (juce::String (psy::chordName (ch)), juce::Rectangle<float> (cen.x - 18, cen.y - 7, 36, 14), juce::Justification::centred);
+                    areas.push_back ({ tri, ch });
+                }
+            }
+        for (int row = 0; row < rows; ++row)
+            for (int col = 0; col < cols; ++col)
+            {
+                const auto q = nodePos (col, row);
+                if (q.x > r.getRight() - 10) continue;
+                const int pc = nodePc (col, row);
+                glowDot (g, q, 3.0f, key.isInScale (pc) ? juce::Colour (0xffffc857) : dimC, 0.6f);
+                g.setColour (textC);
+                g.setFont (juce::FontOptions (10.0f));
+                g.drawText (noteName (pc), juce::Rectangle<float> (q.x - 12, q.y - 18, 24, 12), juce::Justification::centred);
+            }
+    }
+
+    Hit hitWheel (juce::Point<float> p) const
+    {
+        for (auto& [path, ch] : areas) if (path.contains (p)) return { ch.root, ch.minor };
+        return {};
+    }
+    Hit hitTonnetz (juce::Point<float> p) const { return hitWheel (p); }
+};
+
+// ============================================================================
+//  AKKORDFOLGE + TERZ-DNA
+// ============================================================================
+class ProgressionStrip : public juce::Component
+{
+public:
+    explicit ProgressionStrip (FractalKeysProcessor& p) : proc (p) {}
+    std::function<void (const juce::String&)> onInfo;
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        auto r = getLocalBounds().toFloat();
+        g.setColour (space0.withAlpha (0.7f));
+        g.fillRoundedRectangle (r, 8.0f);
+        const auto prog = proc.getProgression();
+        const int playing = proc.playingChord.load();
+        auto row = r.reduced (8.0f).removeFromTop (44.0f);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.setColour (dimC);
+        if (prog.empty())
+            g.drawText (juce::String::fromUTF8 ("Noch keine Akkorde – links im Kreis klicken oder P / L / R benutzen"), row, juce::Justification::centredLeft);
+        const float w = prog.empty() ? 0.0f : std::min (70.0f, (row.getWidth() - 4.0f) / (float) prog.size());
+        boxes.clear();
+        for (size_t k = 0; k < prog.size(); ++k)
+        {
+            auto b = juce::Rectangle<float> (row.getX() + w * (float) k, row.getY(), w - 4.0f, row.getHeight());
+            const bool isPlaying = (int) k == playing;
+            const auto col = rayColour (prog[k].minor ? 3 : 7);
+            g.setGradientFill (juce::ColourGradient (col.withAlpha (isPlaying ? 0.85f : 0.35f), b.getX(), b.getY(), col.withAlpha (0.08f), b.getX(), b.getBottom(), false));
+            g.fillRoundedRectangle (b, 6.0f);
+            g.setColour (isPlaying ? juce::Colours::white : col);
+            g.drawRoundedRectangle (b, 6.0f, isPlaying ? 2.0f : 1.0f);
+            g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            g.setColour (textC);
+            g.drawText (juce::String (psy::chordName (prog[k])), b.withTrimmedBottom (12.0f), juce::Justification::centred);
+            g.setFont (juce::FontOptions (9.0f));
+            g.setColour (dimC);
+            g.drawText (juce::String ((int) k + 1), b.removeFromBottom (13.0f), juce::Justification::centred);
+            boxes.push_back (b);
+        }
+        // Terz-DNA: Kette aus Terzen der Tonart mit Vorzeichen
+        const auto key = proc.currentKey();
+        auto dna = r.reduced (8.0f).removeFromBottom (54.0f);
+        const auto chain = psy::thirdChain (key.root, 9);
+        const int sig = psy::keySignature (key.root, false);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.setColour (dimC);
+        g.drawText (juce::String::fromUTF8 ("TERZ-DNA  ") + (sig == 0 ? juce::String ("0") : juce::String (std::abs (sig)) + (sig > 0 ? juce::String::fromUTF8 ("♯") : juce::String::fromUTF8 ("♭"))),
+                    dna.removeFromLeft (84.0f), juce::Justification::centredLeft);
+        const float hr = std::min (15.0f, dna.getWidth() / (float) chain.size() / 1.9f);
+        for (size_t i = 0; i < chain.size(); ++i)
+        {
+            const juce::Point<float> q (dna.getX() + hr * 1.85f * (float) i + hr, dna.getCentreY() + (i % 2 ? hr * 0.75f : -hr * 0.75f));
+            const bool inKey = key.isInScale (chain[i]);
+            const auto col = i % 2 ? juce::Colour (0xff9b7bff) : juce::Colour (0xff4fe3c1);
+            auto hx = hexagon (q, hr, juce::MathConstants<float>::pi / 6.0f);
+            g.setColour (col.withAlpha (inKey ? 0.45f : 0.12f));
+            g.fillPath (hx);
+            g.setColour (col.withAlpha (inKey ? 1.0f : 0.4f));
+            g.strokePath (hx, juce::PathStrokeType (1.0f));
+            g.setColour (textC.withAlpha (inKey ? 1.0f : 0.5f));
+            g.drawText (noteName (chain[i]), juce::Rectangle<float> (q.x - hr, q.y - 6, hr * 2, 12), juce::Justification::centred);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        // Klick auf einen Akkord = entfernen
+        for (size_t k = 0; k < boxes.size(); ++k)
+            if (boxes[k].contains (e.position))
+            {
+                auto prog = proc.getProgression();
+                if (k < prog.size())
+                {
+                    if (onInfo) onInfo (juce::String::fromUTF8 ("Akkord entfernt: ") + juce::String (psy::chordName (prog[k])));
+                    prog.erase (prog.begin() + (long) k);
+                    proc.setProgression (prog);
+                    repaint();
+                }
+                return;
+            }
+    }
+
+private:
+    FractalKeysProcessor& proc;
+    std::vector<juce::Rectangle<float>> boxes;
+};

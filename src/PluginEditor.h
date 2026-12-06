@@ -4,6 +4,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "ArpPages.h"
 #include <map>
 
 // Farbwelt "Eiskristall im Gegenlicht": Nachtblau, Eisblau, Frostweiß, Prisma-Lavendel, Sonnengold
@@ -210,6 +211,14 @@ private:
     juce::Label statusLabel;
     StepView stepView;
     ArpStepView arpView;
+    MusterView musterView;
+    ChordWheel chordWheel;
+    ProgressionStrip progStrip;
+    juce::TextButton subTabs[3];
+    int subPage = 0;
+    juce::TextButton plrButtons[3];
+    juce::TextButton progBack { juce::String::fromUTF8 ("Letzten löschen") }, progClear { "Leeren" }, wheelToggle { "Tonnetz" };
+    void setSubPage (int s);
     MidiDragBox dragBox;
     std::unique_ptr<juce::FileChooser> chooser;
 

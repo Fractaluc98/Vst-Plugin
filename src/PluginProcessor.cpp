@@ -128,6 +128,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genLegato", "Glide-Anteil", 0.0f, 1.0f, 1.0f);
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
     boolean ("genFlat", "Flat (nur Grundton)", false);
+    choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 0);
+    choice ("musterRay", "Stern-Strahl", toSA (rayNames()), 5);
+    boolean ("musterPole", "Pol + (aufwärts)", true);
+    boolean ("musterSnap", "In meiner Skala", false);
+    choice ("musterMessiaen", "Messiaen-Modus", toSA (messiaenNames()), 1);
+    boolean ("progOn", "Akkordfolge spielen", false);
+    choice ("chordLen", "Akkord-Länge", StringArray { String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte" }, 1);
     integer ("velMin", "Velocity Min", 1, 127, 20);
     integer ("velMax", "Velocity Max", 1, 127, 125);
     boolean ("velAccent", "Velocity: Beat betonen", false);
@@ -480,6 +487,63 @@ juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& 
     return msg;
 }
 
+// ---------------- Akkordfolge ----------------
+std::vector<Chord> FractalKeysProcessor::getProgression() const
+{
+    std::vector<Chord> out;
+    const int n = juce::jlimit (0, maxProg, progLen.load());
+    for (int i = 0; i < n; ++i)
+    {
+        const int v = progData[(size_t) i].load();
+        out.push_back ({ v / 2, (v % 2) == 1 });
+    }
+    return out;
+}
+
+void FractalKeysProcessor::setProgression (const std::vector<Chord>& prog)
+{
+    const int n = std::min ((int) prog.size(), maxProg);
+    juce::StringArray parts;
+    for (int i = 0; i < n; ++i)
+    {
+        progData[(size_t) i] = posMod (prog[(size_t) i].root, 12) * 2 + (prog[(size_t) i].minor ? 1 : 0);
+        parts.add (juce::String (progData[(size_t) i].load()));
+    }
+    progLen = n;
+    apvts.state.setProperty ("prog", parts.joinIntoString (","), nullptr);
+    arpSeqDirty = true;
+}
+
+double FractalKeysProcessor::chordLenBeats() const
+{
+    static const double b[] = { 2.0, 4.0, 8.0 };
+    return b[juce::jlimit (0, 2, param ("chordLen"))];
+}
+
+MusterSettings FractalKeysProcessor::currentMuster() const
+{
+    MusterSettings m;
+    m.muster = (Muster) param ("arpMuster");
+    m.ray = param ("musterRay");
+    m.positivePole = flag ("musterPole");
+    m.snap = flag ("musterSnap");
+    m.octaves = param ("arpOct");
+    m.messiaen = param ("musterMessiaen");
+    return m;
+}
+
+bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") && progLen.load() > 0; }
+
+// Töne eines Akkords der Folge, transponiert um die gespielte Taste (Grundton der Tonart in Oktave 3 = wie geschrieben)
+std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int transpose) const
+{
+    const auto prog = getProgression();
+    if (prog.empty()) return {};
+    const auto& c = prog[(size_t) posMod (idx, (int) prog.size())];
+    auto notes = chordNotes (c, 54 + transpose);
+    return notes;
+}
+
 bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
 
 Pattern FractalKeysProcessor::makeLeadPattern()
@@ -628,7 +692,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     juce::MidiMessageSequence seq;
     const int ch = param ("channel");
     std::vector<NoteEvent> notes;
-    const bool arpExport = param ("mode") < 2 && flag ("arpOn");
+    const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
     double unitBeats = stepBeats;
     if (arpExport)
     {
@@ -897,6 +961,8 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
 std::vector<int> FractalKeysProcessor::notesForArp() const
 {
     const auto key = currentKey();
+    if (progressionActive() && ! activeKeys().empty())
+        return progressionChordNotes (progIndex, activeKeys().front().inNote - (60 + key.root));
     const auto km = (KeyMapMode) param ("keymap");
     const bool chords = param ("mode") == 1;
     ChordSettings cs;
@@ -944,7 +1010,7 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     }
     arpSeqDirty = true;
 
-    if (mode < 2 && flag ("arpOn"))
+    if (mode < 2 && (flag ("arpOn") || progressionActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
         return;
@@ -992,6 +1058,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     if (mode < 2)
     {
         if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
+        else if (progressionActive()) runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         return;
     }
 
@@ -1089,6 +1156,9 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
 
 std::vector<int> FractalKeysProcessor::arpPool (const std::vector<int>& notes) const
 {
+    const auto ms = currentMuster();
+    if (ms.muster != Muster::Klassisch && ! notes.empty())
+        return musterSequence (notes.front(), ms, currentKey());   // Muster beginnt auf der (ersten) gespielten Taste / dem Akkord-Grundton
     const auto mode = (ArpMode) param ("arpMode");
     auto seq = buildArpSequence (notes, mode, param ("arpOct"));
     if (mode == ArpMode::Random)
@@ -1113,6 +1183,8 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
         arpNextBeat = quant (beatFrom);
         arpSeqDirty = true;
         lastArpNotes.clear();
+        progStartBeat = arpNextBeat;
+        progIndex = 0;
     }
     if (arpNextBeat < beatFrom - 8.0 || arpNextBeat > beatTo + 8.0)   // Sprung im Song
         arpNextBeat = quant (beatFrom);
@@ -1132,6 +1204,13 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
         smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
         emitPendingOffs (sampleFrom, smp + 1, channel);
 
+        if (progressionActive())
+        {
+            // Akkordfolge: der Arp spielt den gerade aktiven Akkord
+            const int idx = (int) std::floor ((arpNextBeat - progStartBeat) / chordLenBeats() + 1e-6);
+            if (idx != progIndex) { progIndex = idx; arpSeq = arpPool (notesForArp()); playingChord = posMod (idx, progLen.load()); }
+            else playingChord = posMod (progIndex, std::max (1, progLen.load()));
+        }
         if (arpEngine.finished()) { arpNextBeat += s.globalBeats; playingArpStep = -1; continue; }
         const auto ev = arpEngine.next (arpSeq, s, key, arpRng, [] (int r) { return rateToBeats (r); });
         playingArpStep = ev.step;
@@ -1152,9 +1231,66 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
     }
 }
 
+// Akkordfolge ohne Arp: Block-Akkorde, jeder so lang wie eingestellt
+void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& keys = activeKeys();
+    if (keys.empty()) { progRunning = false; playingChord = -1; return; }
+    const double L = chordLenBeats();
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    if (! progRunning)
+    {
+        progRunning = true;
+        progStartBeat = beatFrom;
+        progNextBeat = beatFrom;
+    }
+    if (progNextBeat < beatFrom - 8.0 || progNextBeat > beatTo + 8.0) progNextBeat = beatFrom;
+    const int transpose = keys.front().inNote - (60 + currentKey().root);
+    int guard = 0;
+    while (progNextBeat < beatTo && guard++ < 64)
+    {
+        int smp = sampleFrom + (int) std::lround ((std::max (progNextBeat, beatFrom) - beatFrom) * spb);
+        smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+        const int idx = (int) std::floor ((progNextBeat - progStartBeat) / L + 1e-6);
+        playingChord = posMod (idx, std::max (1, progLen.load()));
+        for (int n : progressionChordNotes (idx, transpose))
+            seqNoteOn (n, keys.back().velocity, L * 0.97 * spb, smp, channel);
+        progNextBeat += L;
+    }
+}
+
 // Arp-Ergebnis als Noten (für Export und Vorschau): Grundton bzw. Grundakkord halten
 std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint32_t seed) const
 {
+    if (progressionActive())
+    {
+        // Akkordfolge: Block-Akkorde oder pro Akkord arpeggiert
+        std::vector<NoteEvent> out;
+        const double L = chordLenBeats();
+        const int transpose = (baseOctave() - 3) * 12;
+        const bool arp = flag ("arpOn");
+        const auto s = currentArpSettings();
+        std::mt19937 rng (seed);
+        int idx = 0;
+        for (double b0 = 0.0; b0 < totalBeats - 1e-6; b0 += L, ++idx)
+        {
+            const auto chord = progressionChordNotes (idx, transpose);
+            if (! arp) { for (int n : chord) out.push_back ({ b0, L * 0.97, n, 0.85f }); continue; }
+            const auto pool = arpPool (chord);
+            StepArpEngine eng;
+            eng.reset (s);
+            double beat = b0;
+            int guard = 0;
+            while (beat < std::min (b0 + L, totalBeats) - 1e-6 && guard++ < 512 && ! eng.finished())
+            {
+                const auto ev = eng.next (pool, s, currentKey(), rng, [] (int r) { return rateToBeats (r); });
+                if (! ev.tie)
+                    for (int n : ev.notes) out.push_back ({ beat, ev.gateBeats * noteLengthFactor(), n, 0.85f });
+                beat += ev.lengthBeats;
+            }
+        }
+        return out;
+    }
     const auto key = currentKey();
     const int n = key.size();
     const int degree = (baseOctave() + 2) * n;   // Grundton in der aktuellen Oktave
@@ -1226,6 +1362,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     {
         allNotesOff (0, lastChannel);
         arpRunning = false;
+        progRunning = false;
         lastArpOn = arpOnNow;
         arpIndex = patIndex = 0;
         arpSeqDirty = true;
@@ -1301,6 +1438,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 restartSeq = false;
                 arpIndex = patIndex = 0;
                 arpRunning = false;
+                progRunning = false;
                 if (! hostPlaying)
                     blockBeat = -(double) t / spb; // freier Takt startet genau jetzt
             }
@@ -1327,7 +1465,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (activeKeys().empty() && ! (mode == 2 && flag ("patAuto") && hostPlaying))
         playingStep = -1;
-    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; }
+    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; }
 
     freeBeatAtBlockStart = blockBeat + numSamples / spb;
     sampleClock += numSamples;
@@ -1364,6 +1502,12 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
         apvts.replaceState (state);
+        {
+            std::vector<Chord> prog;
+            for (auto& t : juce::StringArray::fromTokens (state.getProperty ("prog").toString(), ",", ""))
+                if (t.isNotEmpty()) prog.push_back ({ t.getIntValue() / 2, t.getIntValue() % 2 == 1 });
+            setProgression (prog);
+        }
         Pattern p;
         if (Pattern::deserialise (pat, p))
         {

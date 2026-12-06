@@ -35,26 +35,33 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
         ed.reset();
     }
+    // Seite ARP & AKKORDE: Muster (Stern, Torus), Akkorde, Sequenzer
+    struct Shot { const char* file; int sub; int muster; int ray; bool pole; };
+    const Shot shots[] = { { "ui_3.png", 0, 1, 5, true }, { "ui_4.png", 1, 1, 5, true }, { "ui_5.png", 0, 2, 5, true },
+                           { "ui_6.png", 2, 0, 5, true }, { "ui_7.png", 0, 1, 3, false } };
+    for (const auto& sh : shots)
     {
-        // Arp-Sequenzer (AKKORDE + ARP)
         FractalKeysProcessor proc;
         proc.setParamIndex ("mode", 1);
         setFloat (proc, "arpOn", 1.0f);
         setFloat (proc, "arpSteps", 12.0f);
-        setFloat (proc, "arpOct", 2.0f);
-        setFloat (proc, "arpS3A", 5.0f);   // Pause
-        setFloat (proc, "arpS5A", 4.0f);   // Akkord
-        setFloat (proc, "arpS7R", 6.0f);   // 1/32
+        setFloat (proc, "arpS3A", 5.0f);
+        setFloat (proc, "arpS5A", 4.0f);
         setFloat (proc, "arpS8C", 0.5f);
-        setFloat (proc, "arpS9O", 1.0f);
-        setFloat (proc, "arpS10A", 3.0f);  // Zufall
-        setFloat (proc, "arpS11A", 6.0f);  // Halten
+        proc.setParamIndex ("arpMuster", sh.muster);
+        proc.setParamIndex ("musterRay", sh.ray);
+        setFloat (proc, "musterPole", sh.pole ? 1.0f : 0.0f);
+        proc.setProgression ({ { 6, true }, { 2, false }, { 9, false }, { 1, false } });   // f#m D A C#
+        setFloat (proc, "progOn", 1.0f);
+        proc.playingChord = 1;
         proc.playingArpStep = 2;
+        proc.lastOutputNote = 66 + 5;
         proc.apvts.state.setProperty ("page", 1, nullptr);
+        proc.apvts.state.setProperty ("arpSub", sh.sub, nullptr);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        auto f = outDir.getChildFile ("ui_3.png");
+        auto f = outDir.getChildFile (sh.file);
         f.deleteFile();
         if (auto os = f.createOutputStream())
             juce::PNGImageFormat().writeImageToStream (img, *os);

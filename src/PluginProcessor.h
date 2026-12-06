@@ -7,6 +7,7 @@
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
 #include "core/BassPresets.h"
+#include "core/Muster.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -69,6 +70,14 @@ public:
     juce::String loadLibraryFile (const juce::File& file);
     juce::String loadBassPreset (int index);
     juce::String glitch (bool remove, const std::vector<int>& selection = {});
+    // Akkordfolge & Muster (Seite ARP & AKKORDE)
+    std::vector<psy::Chord> getProgression() const;
+    void setProgression (const std::vector<psy::Chord>& prog);
+    psy::MusterSettings currentMuster() const;
+    bool progressionActive() const;
+    double chordLenBeats() const;
+    std::vector<int> progressionChordNotes (int idx, int transpose) const;
+    std::atomic<int> playingChord { -1 };
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }
@@ -154,6 +163,12 @@ private:
     std::mt19937 arpRng { 12345u };
     double arpNextBeat = 0.0;
     bool arpRunning = false;
+    static constexpr int maxProg = 16;
+    std::array<std::atomic<int>, maxProg> progData {};
+    std::atomic<int> progLen { 0 };
+    int progIndex = 0;
+    double progStartBeat = 0.0, progNextBeat = 0.0;
+    bool progRunning = false;
     bool lastArpOn = false;
     std::vector<int> lastArpNotes;
 
@@ -185,6 +200,7 @@ private:
     std::vector<int> notesForArp() const;
     std::vector<int> arpPool (const std::vector<int>& notes) const;
     void runArp (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
+    void runProgression (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
     const std::vector<HeldKey>& activeKeys() const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)

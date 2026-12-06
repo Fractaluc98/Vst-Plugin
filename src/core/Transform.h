@@ -162,3 +162,47 @@ inline bool apply (Pattern& p, int type, int lo, int hi, const Key& key, uint32_
     return true;
 }
 } // namespace psy::transform
+
+namespace psy::intervals
+{
+// INTERVALL-ENGINE: Die Melodie benutzt nur die gewünschten Intervalle (gewichtet).
+// Die Kontur (hoch/runter) bleibt erhalten, der Tonraum bleibt in [lo, hi] (Skalen-Stufen).
+// w = { Wiederholung, Sekunde, Terz, Quarte, Quinte, Oktave }
+inline void apply (Pattern& p, const float (&w)[6], int lo, int hi, int scaleSize, uint32_t seed)
+{
+    const int n = std::max (1, scaleSize);
+    const int size[6] = { 0, 1, 2, 3, 4, n };
+    float total = 0.0f;
+    for (float x : w) total += std::max (0.0f, x);
+    if (total <= 0.0001f) return;
+    std::mt19937 rng (seed ^ 0x9e3779b9u);
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    int prevOrig = 0, prevNew = 0;
+    bool first = true;
+    for (auto& st : p.steps)
+    {
+        if (! st.on) continue;
+        if (first) { first = false; prevOrig = st.degree; prevNew = std::clamp (st.degree, lo, hi); st.degree = prevNew; continue; }
+        const int d = st.degree - prevOrig;
+        prevOrig = st.degree;
+        int dir = d > 0 ? 1 : d < 0 ? -1 : (uni (rng) < 0.5f ? 1 : -1);
+        // Gewicht x Nähe zur ursprünglichen Schrittgröße -> Charakter bleibt, Intervalle werden "gefiltert"
+        float cand[6];
+        float sum = 0.0f;
+        for (int k = 0; k < 6; ++k)
+        {
+            const float closeness = 1.0f / (1.0f + 0.6f * (float) std::abs (size[k] - std::abs (d)));
+            cand[k] = std::max (0.0f, w[k]) * (0.35f + closeness);
+            sum += cand[k];
+        }
+        float r = uni (rng) * sum;
+        int pick = 0;
+        for (int k = 0; k < 6; ++k) { r -= cand[k]; if (r <= 0.0f) { pick = k; break; } }
+        int nd = prevNew + dir * size[pick];
+        if (nd > hi || nd < lo) nd = prevNew - dir * size[pick];
+        nd = std::clamp (nd, lo, hi);
+        st.degree = nd;
+        prevNew = nd;
+    }
+}
+} // namespace psy::intervals

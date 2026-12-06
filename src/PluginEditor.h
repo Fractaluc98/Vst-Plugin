@@ -123,6 +123,59 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Aufklapp-Fenster der Intervall-Engine
+class IntervalPanel : public juce::Component
+{
+public:
+    IntervalPanel (juce::AudioProcessorValueTreeState& st, std::function<void()> changed)
+    {
+        onToggle.setButtonText (juce::String::fromUTF8 ("Intervall-Engine an"));
+        addAndMakeVisible (onToggle);
+        toggleAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (st, "ivOn", onToggle);
+        onToggle.onClick = changed;
+        const char* ids[] = { "ivSame", "ivSecond", "ivThird", "ivFourth", "ivFifth", "ivOctave" };
+        const char* names[] = { "Gleich", "Sekunde", "Terz", "Quarte", "Quinte", "Oktave" };
+        for (int i = 0; i < 6; ++i)
+        {
+            auto& sl = sliders[i];
+            sl.setSliderStyle (juce::Slider::LinearBarVertical);
+            sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            sl.setColour (juce::Slider::trackColourId, juce::Colour (0xffb9a8ff).withAlpha (0.75f));
+            addAndMakeVisible (sl);
+            atts[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl);
+            sl.onDragEnd = changed;
+            labels[i].setText (juce::String::fromUTF8 (names[i]), juce::dontSendNotification);
+            labels[i].setJustificationType (juce::Justification::centred);
+            labels[i].setFont (juce::FontOptions (11.0f));
+            addAndMakeVisible (labels[i]);
+        }
+        hint.setText (juce::String::fromUTF8 ("Wie oft darf die Melodie welches Intervall benutzen? Hoch/Runter bleibt erhalten."), juce::dontSendNotification);
+        hint.setFont (juce::FontOptions (11.0f));
+        hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+        addAndMakeVisible (hint);
+        setSize (380, 200);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        onToggle.setBounds (r.removeFromTop (24));
+        hint.setBounds (r.removeFromBottom (18));
+        auto lab = r.removeFromBottom (16);
+        const int w = r.getWidth() / 6;
+        for (int i = 0; i < 6; ++i)
+        {
+            sliders[i].setBounds (r.removeFromLeft (w).reduced (8, 4));
+            labels[i].setBounds (lab.removeFromLeft (w));
+        }
+    }
+private:
+    juce::ToggleButton onToggle;
+    juce::Slider sliders[6];
+    juce::Label labels[6], hint;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> atts[6];
+};
+
 class FractalKeysEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -212,6 +265,7 @@ private:
     juce::TextButton glitchButton { "GLITCH" };
     juce::TextButton fillButton { "FILL" };
     juce::TextButton transformButton { juce::String::fromUTF8 ("VERWANDELN ▾") };
+    juce::TextButton intervalButton { juce::String::fromUTF8 ("INTERVALLE ▾") };
     juce::TextButton chapterButtons[7];
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;

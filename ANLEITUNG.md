@@ -216,3 +216,9 @@ Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, son
 - **Fragmentieren**: ein kurzes Motiv herausnehmen und wiederholen.
 - **Wiederholen + variieren**: zweite Hälfte = leicht veränderte Wiederholung der ersten.
 - **Skalen-Neukombination**: Rhythmus bleibt, die Töne werden neu verteilt.
+
+## Rhythmus & Intervalle
+- **Tempo** jetzt auch **1/2** und **1/1** (Pattern, Arp, Steps).
+- **Swing** (Generator: Pattern Live, ARP: Retrigger-Feld): jeder zweite Step kommt später – auch im MIDI-Export.
+- **Längen-Zufall** (Lead/Bass): Noten unterschiedlich lang.
+- **INTERVALLE ▾** (Generator → EXPERTE): Intervall-Engine an und Gewichte für Gleich, Sekunde, Terz, Quarte, Quinte, Oktave. Die Melodie behält ihr Hoch/Runter, benutzt aber nur die gewünschten Abstände (z. B. nur Quarten + Quinten). Wirkt beim Würfeln und beim Drehen der Regler.

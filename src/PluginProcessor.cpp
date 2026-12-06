@@ -10,13 +10,13 @@ static juce::String U8 (const char* t) { return juce::String::fromUTF8 (t); }
 // ============================================================================
 juce::StringArray FractalKeysProcessor::rateNames()
 {
-    return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/32 T" };
+    return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/32 T", "1/2", "1/1" };
 }
 
 double FractalKeysProcessor::rateToBeats (int index)
 {
-    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0 };
-    return beats[juce::jlimit (0, 6, index)];
+    static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0, 2.0, 4.0 };
+    return beats[juce::jlimit (0, 8, index)];
 }
 
 static juce::StringArray toSA (const std::vector<const char*>& v)
@@ -108,6 +108,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
 
     // Pattern (live)
     choice ("patRate", "Pattern-Tempo", rateNames(), 3);
+    real ("swing", "Swing", 0.0f, 0.6f, 0.0f);
+    boolean ("ivOn", "Intervall-Engine an", false);
+    real ("ivSame", "Intervall: Wiederholung", 0.0f, 1.0f, 0.3f);
+    real ("ivSecond", "Intervall: Sekunde", 0.0f, 1.0f, 0.8f);
+    real ("ivThird", "Intervall: Terz", 0.0f, 1.0f, 0.6f);
+    real ("ivFourth", "Intervall: Quarte", 0.0f, 1.0f, 0.5f);
+    real ("ivFifth", "Intervall: Quinte", 0.0f, 1.0f, 0.5f);
+    real ("ivOctave", "Intervall: Oktave", 0.0f, 1.0f, 0.3f);
     integer ("patOct", "Pattern-Oktave", -3, 3, 0);
     boolean ("patAuto", "Auto-Play", false);
     boolean ("patRetrig", "Neustart bei Taste", true);
@@ -436,13 +444,37 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
            + (triplets ? U8 (" (Triolen, Tempo 1/8 T)") : juce::String());
 }
 
-Pattern FractalKeysProcessor::withGlide (Pattern p) const
+Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
 {
     // FLAT: alle Noten auf dem Grundton ("Zuhause") – Würfeln ändert dann nur den Rhythmus
     if (flag ("genFlat"))
     {
         const int home = currentGeneratorSettings().lowestOctave * currentKey().size();
         for (auto& st : p.steps) if (st.on) { st.degree = home; st.legato = false; }
+    }
+    // Intervall-Engine: nur die gewünschten Intervalle (Kontur bleibt)
+    if (full && flag ("ivOn") && ! flag ("genFlat"))
+    {
+        const auto g = currentGeneratorSettings();
+        const int n = currentKey().size();
+        const float w[6] = { value ("ivSame"), value ("ivSecond"), value ("ivThird"), value ("ivFourth"), value ("ivFifth"), value ("ivOctave") };
+        const int lo = g.lowestOctave * n;
+        psy::intervals::apply (p, w, lo, lo + std::max (1, g.rangeOctaves) * n, n, glideSeed);
+    }
+    // Zufalls-Notenlänge (Lead/Bass; die schnelle Melodie macht das schon selbst)
+    if (full && (Category) param ("cat") != Category::FastMelody)
+    {
+        const float gr = value ("genGateRand");
+        if (gr > 0.001f)
+            for (int i = 0; i < p.length(); ++i)
+            {
+                auto& st = p.steps[(size_t) i];
+                if (! st.on || st.legato || p.overlapsNext (i)) continue;
+                uint32_t h = glideSeed ^ (uint32_t) (i + 7) * 2246822519u;
+                h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+                const float u = (float) (h & 0xffff) / 65535.0f;
+                st.gate = std::max (0.15f, st.gate * (1.0f - gr * 0.7f * u));
+            }
     }
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
@@ -473,7 +505,7 @@ Pattern FractalKeysProcessor::withGlide (Pattern p) const
 
 void FractalKeysProcessor::applyGlideToCurrent()
 {
-    setPattern (withGlide (getPattern()), false);
+    setPattern (withGlide (getPattern(), false), false);
 }
 
 juce::String FractalKeysProcessor::loadArpBank (int index)
@@ -784,7 +816,7 @@ juce::String FractalKeysProcessor::diceSelection (const std::vector<int>& select
         if (st.on && i + st.gate > lo && ! st.legato) st.gate = std::max (0.25f, (float) (lo - i));
     }
     patternFromImport = true;   // Regler-Vorschau soll den Rest nicht überschreiben
-    setPattern (withGlide (p), true);
+    setPattern (withGlide (p, false), true);
     return U8 ("Nur der markierte Bereich neu gewürfelt (Step ") + juce::String (lo + 1) + " - " + juce::String (hi + 1) + U8 (") – der Rest bleibt.");
 }
 
@@ -834,7 +866,7 @@ juce::String FractalKeysProcessor::fillSelection (const std::vector<int>& select
         st.legato = false;
     }
     patternFromImport = true;
-    setPattern (withGlide (p), true);
+    setPattern (withGlide (p, false), true);
     return U8 ("FILL im markierten Bereich: ") + U8 (psy::fillTypeNames()[(size_t) type]) + (run ? U8 (" (als Lauf)") : juce::String());
 }
 
@@ -943,6 +975,13 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     else
         notes = patternToNotes (p, key, exportBaseDegree(), loops, noteLengthFactor());
 
+    // Swing auch im Export (Pattern: jeder zweite Step später)
+    if (! journeyExport && ! arpExport && value ("swing") > 0.001f)
+        for (auto& n : notes)
+        {
+            const double st = n.startSteps;
+            if (std::abs (st - std::round (st)) < 1e-6 && ((int64_t) std::llround (st) & 1) != 0) n.startSteps += value ("swing");
+        }
     for (auto& n : notes)
     {
         const double on  = n.startSteps * unitBeats * ppq;
@@ -1312,13 +1351,17 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     const bool autoPlay = flag ("patAuto") && hostPlaying && keys.empty();
     if (keys.empty() && ! autoPlay) return;
 
-    const int64_t kStart = (int64_t) std::ceil (beatFrom / L - 1e-7);
+    // Swing: jeder zweite Step kommt etwas später
+    const double swingBeats = (double) value ("swing") * L;
+    const int64_t kStart = (int64_t) std::ceil (beatFrom / L - 1e-7) - (swingBeats > 0.0 ? 1 : 0);
     const int64_t kEnd   = (int64_t) std::ceil (beatTo / L - 1e-7);
     const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * samplesPerBeat);
 
     for (int64_t k = kStart; k < kEnd; ++k)
     {
-        int s = sampleFrom + (int) std::lround (((double) k * L - beatFrom) * samplesPerBeat);
+        const double t = (double) k * L + ((k & 1) != 0 ? swingBeats : 0.0);
+        if (t < beatFrom - 1e-9 || t >= beatTo) continue;
+        int s = sampleFrom + (int) std::lround ((t - beatFrom) * samplesPerBeat);
         s = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), s);
         emitPendingOffs (sampleFrom, s + 1, channel);
 
@@ -1491,8 +1534,13 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
         }
         else
         {
+            // Swing: ungerade Steps später (über die Warteschlange, falls es über den Block hinausgeht)
+            const double sw = (ev.step % 2 == 1) ? (double) value ("swing") * ev.lengthBeats * spb : 0.0;
             for (int n : ev.notes)
-                seqNoteOn (n, vel, ev.gateBeats * noteLengthFactor() * spb, smp, channel);
+            {
+                if (sw < 1.0) seqNoteOn (n, vel, ev.gateBeats * noteLengthFactor() * spb, smp, channel);
+                else pendingOns.push_back ({ n, vel, ev.gateBeats * noteLengthFactor() * spb, sampleClock + smp + (int64_t) sw });
+            }
             if (! ev.notes.empty()) lastArpNotes = ev.notes;
         }
         arpNextBeat += ev.lengthBeats;

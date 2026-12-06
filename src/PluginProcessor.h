@@ -63,7 +63,7 @@ public:
     psy::LeadSettings currentLeadSettings() const;
     bool isLead() const;
     bool isBass() const;
-    psy::Pattern withGlide (psy::Pattern p) const;   // Glide-Anteil anwenden
+    psy::Pattern withGlide (psy::Pattern p, bool full = true) const;   // Glide-Anteil anwenden
     void applyGlideToCurrent();
     psy::BassSettings currentBassSettings() const;
     // Bassline-Bibliothek (eigener MIDI-Ordner, bleibt auf dem Rechner)

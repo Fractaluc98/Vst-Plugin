@@ -1260,6 +1260,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // Pattern live
     addKnob ("patRate", "Tempo");
     addKnob ("patOct", "Oktave");
+    addKnob ("swing", "Swing");
     addToggle ("patAuto", "Auto-Play mit Song");
     addToggle ("patRetrig", "Neustart bei Taste");
 
@@ -1355,6 +1356,18 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         });
     };
     addChildComponent (transformButton);
+    intervalButton.setTooltip (U ("Intervall-Engine: welche Intervalle (Terz, Quarte, Quinte, Oktave …) die Melodie benutzen darf"));
+    intervalButton.onClick = [this]
+    {
+        auto panel = std::make_unique<IntervalPanel> (proc.apvts, [this]
+        {
+            requestRegen (true);
+            showInfo (proc.flag ("ivOn") ? U ("Intervall-Engine an – Melodie benutzt die gewählten Intervalle (wirkt beim Würfeln und auf Regler).")
+                                         : U ("Intervall-Engine aus."));
+        });
+        juce::CallOutBox::launchAsynchronously (std::move (panel), intervalButton.getScreenBounds(), nullptr);
+    };
+    addChildComponent (intervalButton);
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
     splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
@@ -1940,7 +1953,7 @@ void FractalKeysEditor::resized()
     static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
                                        "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
                                        "arpRepeats", "arpOffset", "arpSteps" };
-    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct" };
+    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
     for (auto* id : chordIds) showCtrl (id, page == 1);
     for (auto* id : arpTopIds) showCtrl (id, false);
     for (auto* id : patIds)   showCtrl (id, genView);
@@ -1960,6 +1973,7 @@ void FractalKeysEditor::resized()
         place ("liveEvolve", toggles.removeFromLeft (180).withTrimmedTop (22));
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));
+        place ("swing", r.removeFromLeft (80));
     }
     else if (page == 1)
     {
@@ -2034,8 +2048,10 @@ void FractalKeysEditor::resized()
         {
             auto r = arpPanels[4].reduced (12).withTrimmedTop (22);
             place ("arpRetrig", r.removeFromTop (46));
+            place ("swing", r.removeFromTop (84).withWidth (80));
         }
         for (auto* id : arpTopIds) showCtrl (id, true);
+        showCtrl ("swing", true);
         showCtrl (proc.flag ("arpHzMode") ? "arpRate" : "arpHz", false);
         showCtrl ("arpOn", false);
     }
@@ -2044,7 +2060,7 @@ void FractalKeysEditor::resized()
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton, &transformButton,
+                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
@@ -2191,11 +2207,15 @@ void FractalKeysEditor::resized()
     for (auto* c : { &swapButton, &splitButton, &mergeButton, &notesButton, &rhythmButton, &varyButton }) c->setVisible (false);
     // Experten-Werkzeuge in einer eigenen, zweiten Zeile
     transformButton.setVisible (expert);
+    intervalButton.setVisible (expert);
     juce::Rectangle<int> ex;
     if (expert) ex = g.removeFromTop (32);
     if (expert)
     {
         transformButton.setBounds (ex.removeFromLeft (130).reduced (0, 2));
+        ex.removeFromLeft (4);
+        intervalButton.setBounds (ex.removeFromLeft (120).reduced (0, 2));
+        intervalButton.setColour (juce::TextButton::buttonColourId, proc.flag ("ivOn") ? cyan.darker (0.4f) : panelHi);
         ex.removeFromLeft (8);
     }
     if (expert && leadView)
@@ -2274,7 +2294,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genRoll", "genBassTone", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genShift", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato" };
+        knobIdList = { "genJump", "genShift", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genGateRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -2291,7 +2311,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato" };
+        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato", "genGateRand" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }

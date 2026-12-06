@@ -23,5 +23,13 @@ int main()
     assert (q.steps[3].on || q.steps[0].on);
     q = p; transform::apply (q, transform::TransUp, 4, 8, k, 1);   // nur Bereich
     assert (q.steps[0].degree == 0 && q.steps[4].degree == 2 && q.steps[12].degree == 4);
+    {   // Intervall-Engine: nur Quarten/Quinten erlaubt
+        Pattern r; r.steps.assign (16, Step {});
+        for (int i = 0; i < 16; i += 2) { r.steps[(size_t) i].on = true; r.steps[(size_t) i].degree = (i / 2) % 3; }
+        const float w[6] = { 0, 0, 0, 1, 1, 0 };
+        intervals::apply (r, w, 0, 14, 7, 5u);
+        int prev = -100;
+        for (auto& st : r.steps) if (st.on) { if (prev > -100) { const int d = std::abs (st.degree - prev); assert (d == 3 || d == 4 || d == 0); } prev = st.degree; assert (st.degree >= 0 && st.degree <= 14); }
+    }
     std::cout << "transform ok\n";
 }

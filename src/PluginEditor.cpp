@@ -707,7 +707,7 @@ void ArpStepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (cell (RowRate), 4.0f);
         g.setColour ((rate == 0 ? dim : text).withAlpha (alpha));
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText (rate == 0 ? juce::String ("—") : rates[rate - 1], cell (RowRate), juce::Justification::centred);
+        g.drawText (rate == 0 ? juce::String::fromUTF8 ("—") : rates[rate - 1], cell (RowRate), juce::Justification::centred);
 
         // Chance-Balken
         const float ch = stepParam (c, "C");
@@ -1397,10 +1397,9 @@ void FractalKeysEditor::resized()
     if (! genView)
     {
         auto a = panelGen.reduced (12).withTrimmedTop (24);
-        auto top = a.removeFromTop (34);
-        statusLabel.setBounds (top.removeFromRight (260));
-        a.removeFromTop (6);
-        auto rollRow = a.removeFromTop (290);
+        statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
+        a.removeFromTop (4);
+        auto rollRow = a.removeFromTop (330);
         auto side = rollRow.removeFromRight (150);
         rollRow.removeFromRight (10);
         arpView.setBounds (rollRow);

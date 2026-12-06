@@ -170,7 +170,42 @@ private:
     void setCategory (int c);
     void showCtrl (const juce::String& id, bool visible);
     void setCtrlLabel (const juce::String& id, const juce::String& text);
-    juce::TextButton diceButton { juce::String::fromUTF8 ("WÜRFELN") };
+    struct DiceButton : public juce::Button
+    {
+        DiceButton() : juce::Button ("Würfeln") {}
+        void paintButton (juce::Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            g.setColour (juce::Colour (0xffffc857).withMultipliedBrightness (down ? 0.8f : over ? 1.12f : 1.0f));
+            g.fillRoundedRectangle (r, 6.0f);
+            // Würfel (zwei überlappend, leicht gedreht)
+            auto drawDie = [&] (juce::Rectangle<float> d, float rot, int pips)
+            {
+                juce::Graphics::ScopedSaveState ss (g);
+                g.addTransform (juce::AffineTransform::rotation (rot, d.getCentreX(), d.getCentreY()));
+                g.setColour (juce::Colours::black.withAlpha (0.25f));
+                g.fillRoundedRectangle (d.translated (1.5f, 1.5f), d.getWidth() * 0.2f);
+                g.setColour (juce::Colour (0xfff8f6ff));
+                g.fillRoundedRectangle (d, d.getWidth() * 0.2f);
+                g.setColour (juce::Colour (0xff060a14));
+                g.drawRoundedRectangle (d, d.getWidth() * 0.2f, 1.2f);
+                const float pr = d.getWidth() * 0.09f;
+                auto pip = [&] (float fx, float fy) { g.fillEllipse (d.getX() + d.getWidth() * fx - pr, d.getY() + d.getHeight() * fy - pr, pr * 2, pr * 2); };
+                if (pips == 5) { pip (0.27f, 0.27f); pip (0.73f, 0.27f); pip (0.5f, 0.5f); pip (0.27f, 0.73f); pip (0.73f, 0.73f); }
+                else           { pip (0.27f, 0.27f); pip (0.5f, 0.5f); pip (0.73f, 0.73f); }
+            };
+            const float h = r.getHeight() * 0.62f;
+            drawDie ({ r.getX() + 8.0f, r.getCentreY() - h * 0.5f - 2.0f, h, h }, -0.25f, 5);
+            drawDie ({ r.getX() + 8.0f + h * 0.72f, r.getCentreY() - h * 0.5f + 3.0f, h * 0.8f, h * 0.8f }, 0.3f, 3);
+            g.setColour (juce::Colour (0xff060a14));
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (juce::String::fromUTF8 ("WÜRFELN"), r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
+        }
+    };
+    DiceButton diceButton;
+    juce::TextButton expertButton { juce::String::fromUTF8 ("EXPERTE ▸") };
+    bool expert = false;
+    int modeBeforeArp = -1;
     juce::TextButton rhythmButton { "Nur Rhythmus" };
     juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
     juce::TextButton splitButton { "Teilen" };

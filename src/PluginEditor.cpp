@@ -1263,8 +1263,21 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("expLoops", "Wiederh.");
 
     // Generator-Buttons
-    diceButton.setColour (juce::TextButton::buttonColourId, gold);
-    diceButton.setColour (juce::TextButton::textColourOffId, bg);
+    expert = (bool) proc.apvts.state.getProperty ("expert", false);
+    expertButton.setClickingTogglesState (true);
+    expertButton.setToggleState (expert, juce::dontSendNotification);
+    expertButton.setButtonText (expert ? U ("EXPERTE ▾") : U ("EXPERTE ▸"));
+    expertButton.setColour (juce::TextButton::buttonOnColourId, magenta.darker (0.3f));
+    expertButton.onClick = [this]
+    {
+        expert = expertButton.getToggleState();
+        expertButton.setButtonText (expert ? U ("EXPERTE ▾") : U ("EXPERTE ▸"));
+        proc.apvts.state.setProperty ("expert", expert, nullptr);
+        showInfo (expert ? U ("Experten-Modus: Blöcke tauschen / teilen / zusammenfügen, nur Rhythmus, nur Töne, variieren.")
+                         : U ("Experten-Modus zu."));
+        resized(); repaint();
+    };
+    addAndMakeVisible (expertButton);
     diceButton.onClick = [this] { proc.dice(); };
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
@@ -1421,9 +1434,11 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &diceButton, &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+    for (auto* b : { &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
+    addAndMakeVisible (diceButton);
+    diceButton.setTooltip (juce::String::fromUTF8 ("Neues Pattern würfeln (Velocity im Bereich Min..Max)"));
 
     historyLabel.setJustificationType (juce::Justification::centred);
     historyLabel.setColour (juce::Label::textColourId, dim);
@@ -1581,6 +1596,13 @@ void FractalKeysEditor::setSubPage (int sp)
 {
     subPage = juce::jlimit (0, 2, sp);
     proc.apvts.state.setProperty ("arpSub", subPage, nullptr);
+    if (auto* prm = proc.apvts.getParameter ("progOn"))
+    {
+        if (subPage == 0) prm->setValueNotifyingHost (0.0f);
+        if (subPage == 1 && ! proc.getProgression().empty()) prm->setValueNotifyingHost (1.0f);
+    }
+    if (subPage == 0 && proc.param ("arpMuster") == 0)
+        if (auto* prm = proc.apvts.getParameter ("arpMuster")) prm->setValueNotifyingHost (prm->convertTo0to1 (1.0f));
     static const char* hints[] = {
         "MUSTER: Stern, Torus, Helix, Coltrane, Messiaen – der Arp läuft das Muster ab deiner Taste ab (NOTEN/AKKORDE + ARP an).",
         "AKKORDE: im Kreis oder Tonnetz klicken, P/L/R für Wechsel – „Akkordfolge spielen“ an, Taste halten.",
@@ -1594,11 +1616,23 @@ void FractalKeysEditor::setPage (int p)
 {
     page = juce::jlimit (0, 1, p);
     proc.apvts.state.setProperty ("page", page, nullptr);
+    auto setP = [this] (const char* id, float v)
+    {
+        if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    };
+    const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
     if (page == 1)
     {
-        const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
-        showInfo (mode == 2 ? U ("ARP & AKKORDE: der Arp wirkt in NOTEN oder AKKORDE – oben umschalten und ARP einschalten.")
-                            : U ("ARP & AKKORDE: Akkorde einstellen, ARP an – unten die Steps bauen."));
+        // Auf ARP & AKKORDE läuft der Generator nicht – eine Taste spielt Muster bzw. Akkordfolge
+        if (mode == 2) { modeBeforeArp = 2; setMode (0); }
+        setP ("arpOn", 1.0f);
+        if (subPage == 0 && proc.param ("arpMuster") == 0) setP ("arpMuster", 1.0f);
+        showInfo (U ("ARP & AKKORDE: Taste spielen – du hörst das Muster bzw. die Akkordfolge. Der Generator ist hier aus."));
+    }
+    else if (modeBeforeArp == 2)
+    {
+        setMode (2);
+        modeBeforeArp = -1;
     }
     resized();
     repaint();
@@ -1840,7 +1874,7 @@ void FractalKeysEditor::resized()
     area.removeFromTop (8);
 
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
-    for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &rhythmButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
                                                              &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
@@ -1955,8 +1989,12 @@ void FractalKeysEditor::resized()
     buttons.removeFromLeft (4);
     flatButton.setBounds (buttons.removeFromLeft (56).reduced (0, 2));
     buttons.removeFromLeft (8);
-    if (leadView)
+    expertButton.setBounds (buttons.removeFromLeft (96).reduced (0, 2));
+    buttons.removeFromLeft (6);
+    for (auto* c : { &swapButton, &splitButton, &mergeButton, &notesButton, &rhythmButton, &varyButton }) c->setVisible (false);
+    if (expert && leadView)
     {
+        for (auto* c : { &swapButton, &splitButton, &mergeButton, &notesButton }) c->setVisible (true);
         swapButton.setBounds (buttons.removeFromLeft (124).reduced (0, 2));
         buttons.removeFromLeft (4);
         splitButton.setBounds (buttons.removeFromLeft (66).reduced (0, 2));
@@ -1965,8 +2003,9 @@ void FractalKeysEditor::resized()
         buttons.removeFromLeft (4);
         notesButton.setBounds (buttons.removeFromLeft (86).reduced (0, 2));
     }
-    else
+    else if (expert)
     {
+        for (auto* c : { &rhythmButton, &notesButton, &varyButton }) c->setVisible (true);
         rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
         buttons.removeFromLeft (4);
         notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
@@ -2029,7 +2068,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genRoll", "genBassTone", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genShift", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
+        knobIdList = { "genJump", "genShift", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -2038,7 +2077,7 @@ void FractalKeysEditor::resized()
         comboIds   = { "genLength", "genPhrase", "genStructure", "genContour" };
         toggleIds  = {};
         knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
-                       "genVelRand", "genAccent", "genGlide", "genLegato" };
+                       "genAccent", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -2046,7 +2085,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genGlide", "genLegato" };
+        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }

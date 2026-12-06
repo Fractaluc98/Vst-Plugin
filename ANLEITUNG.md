@@ -176,3 +176,9 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 **AKKORDE** – Quintenkreis (außen Dur, innen Moll) oder Tonnetz. Klicken = Akkord anhängen, Klick auf einen Akkord in der Leiste = entfernen. P / L / R ändern den letzten Akkord (nur ein Ton bewegt sich). „Akkordfolge spielen“ an, Taste halten: Folge läuft (mit Arp an wird sie arpeggiert). Länge pro Akkord ½ / 1 / 2 Takte. MIDI speichern / ziehen exportiert die Folge.
 
 **SEQUENZER** – die Arp-Steps wie bisher.
+
+## Würfeln, Experte, Velocity
+- **WÜRFELN** erzeugt ein neues Pattern. Die Velocity landet automatisch im Bereich **Min..Max** (die Betonungen bleiben erhalten).
+- **Zufall** (neben Min/Max) würfelt nur die Velocity neu – für die markierten Noten oder alle.
+- **EXPERTE ▸** klappt die Profi-Knöpfe auf: Blöcke tauschen / teilen / zusammenfügen, Nur Töne (Lead) bzw. Nur Rhythmus / Nur Töne / Variieren.
+- Auf der Seite **ARP & AKKORDE** läuft der Generator nicht: eine Taste spielt das Muster (Unterseite MUSTER) bzw. die Akkordfolge (Unterseite AKKORDE). Zurück auf GENERATOR ist alles wie vorher.

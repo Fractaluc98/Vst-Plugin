@@ -128,7 +128,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genLegato", "Glide-Anteil", 0.0f, 1.0f, 1.0f);
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
     boolean ("genFlat", "Flat (nur Grundton)", false);
-    choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 0);
+    choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 1);
     choice ("musterRay", "Stern-Strahl", toSA (rayNames()), 5);
     boolean ("musterPole", "Pol + (aufwärts)", true);
     boolean ("musterSnap", "In meiner Skala", false);
@@ -429,6 +429,27 @@ Pattern FractalKeysProcessor::withGlide (Pattern p) const
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
     applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed);
+    // Velocity in den Bereich Min..Max bringen – die Betonungen des Generators bleiben erhalten
+    {
+        float lo = 1.0f, hi = 0.0f;
+        for (auto& st : p.steps) if (st.on) { lo = std::min (lo, st.velocity); hi = std::max (hi, st.velocity); }
+        int vMin = param ("velMin"), vMax = param ("velMax");
+        if (vMin > vMax) std::swap (vMin, vMax);
+        if (hi >= lo)
+        {
+            auto fit = [&] (float v)
+            {
+                const float n = hi - lo > 0.001f ? (v - lo) / (hi - lo) : 1.0f;
+                return juce::jlimit (1.0f / 127.0f, 1.0f, ((float) vMin + n * (float) (vMax - vMin)) / 127.0f);
+            };
+            for (auto& st : p.steps)
+                if (st.on)
+                {
+                    st.velocity = fit (st.velocity);
+                    if (st.subSet) for (auto& x : st.sub) x = juce::jlimit (1.0f / 127.0f, 1.0f, x);
+                }
+        }
+    }
     return p;
 }
 

@@ -130,6 +130,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
     choice ("genRoll", "Bass-Stil", toSA (bassStyleNames()), 0);
     choice ("genBar2", "Takt 2", toSA (bassBar2Names()), 1);
+    choice ("genBassTone", String::fromUTF8 ("Bass-Töne").toRawUTF8(), toSA (bassToneNames()), 1);
     real ("genShift", "Beat-Wechsel", 0.0f, 1.0f, 0.15f);
     real ("genRatchet", "Roll", 0.0f, 1.0f, 0.15f);
     real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
@@ -310,7 +311,8 @@ BassSettings FractalKeysProcessor::currentBassSettings() const
     s.velRandom = g.velRandom;
     s.lowestOctave = g.lowestOctave;
     s.beatShift = value ("genShift");
-    s.ratchet = value ("genRatchet");
+    s.ratchet = 0.0f;                 // Rolls nur über den GLITCH-Knopf
+    s.tone = param ("genBassTone");
     s.scaleSteps = currentKey().steps();
     return s;
 }
@@ -427,12 +429,31 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
     if (! Pattern::deserialise (bp.pattern, p)) return U8 ("Preset defekt.");
     setParamIndex ("cat", (int) Category::Bassline);
     setParamIndex ("genRoll", bp.style);
+    setParamIndex ("genBassTone", bp.tone);
     setParamIndex ("patRate", bp.triplets ? 2 : 3);
     setPattern (p, true);
     patternFromImport = true;          // Regler würfeln es nicht weg – WÜRFELN erzeugt Neues
     lastPresetName = U8 (bp.name);
-    return U8 ("Bassline-Preset „") + U8 (bp.name) + U8 ("“ – ") + U8 (bassStyleNames()[(size_t) bp.style])
+    return U8 ("Bassline-Preset „") + U8 (bp.name) + U8 ("“ – ") + U8 (bp.category)
            + U8 (", in deiner Tonart. Glide-Anteil drehen = Glide dazu.");
+}
+
+juce::String FractalKeysProcessor::glitch (bool remove)
+{
+    auto p = getPattern();
+    const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
+    juce::String msg;
+    if (remove) { bass::removeGlitches (p); msg = U8 ("Alle Glitches entfernt."); }
+    else
+    {
+        std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
+        const auto d = bass::addGlitch (p, spb, r);
+        if (d.empty()) return U8 ("Kein freier Beat mehr für einen Glitch – Shift + GLITCH entfernt alle.");
+        msg = U8 ("GLITCH: ") + U8 (d.c_str()) + U8 ("  (Shift + GLITCH = alle entfernen)");
+    }
+    setPattern (p, true);
+    patternFromImport = true;   // wie eine Handbearbeitung: Regler würfeln den Glitch nicht weg
+    return msg;
 }
 
 bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
@@ -1002,14 +1023,15 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             const auto& st = playPat.steps[(size_t) idx];
             if (! st.on) continue;
             const int note = key.degreeToNote (base + st.degree);
-            if (st.ratchet > 1)
+            if (std::abs (st.ratchet) > 1)
             {
-                // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt an
-                const int r = juce::jlimit (2, 4, st.ratchet);
+                // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt (oder fällt) an
+                const int r = juce::jlimit (2, 4, std::abs (st.ratchet));
+                const bool falling = st.ratchet < 0;
                 const double sub = L * samplesPerBeat / r;
                 for (int k = 0; k < r; ++k)
                 {
-                    const float v = juce::jlimit (0.05f, 1.0f, st.velocity * (0.45f + 0.55f * (float) (k + 1) / (float) r));
+                    const float v = juce::jlimit (0.05f, 1.0f, st.velocity * (0.45f + 0.55f * (float) (falling ? r - k : k + 1) / (float) r));
                     if (k == 0) seqNoteOn (note, v, sub * 0.8, s, channel);
                     else pendingOns.push_back ({ note, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
                 }

@@ -153,6 +153,10 @@ private:
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[3];
+    juce::TextButton pageButtons[2];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
+    int page = 0;
+    juce::Rectangle<int> tabBar;
+    void setPage (int p);
     juce::TextButton arpButton { "ARP" };
     std::unique_ptr<APVTS::ButtonAttachment> arpButtonAtt;
     juce::Rectangle<int> panelArpSeq;
@@ -167,6 +171,7 @@ private:
     juce::TextButton rhythmButton { "Nur Rhythmus" };
     juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
     juce::TextButton splitButton { "Teilen" };
+    juce::TextButton glitchButton { "GLITCH" };
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
     juce::TextButton backButton { "<" }, fwdButton { ">" };

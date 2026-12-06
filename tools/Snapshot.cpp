@@ -22,6 +22,7 @@ int main (int argc, char** argv)
         setFloat (proc, "genLegato", 0.4f);
         if (cat == 1) proc.setParamIndex ("genLength", 3);
         proc.dice();
+        if (cat == 1) proc.glitch (false);
         proc.playingStep = 5;
 
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
@@ -49,6 +50,7 @@ int main (int argc, char** argv)
         setFloat (proc, "arpS10A", 3.0f);  // Zufall
         setFloat (proc, "arpS11A", 6.0f);  // Halten
         proc.playingArpStep = 2;
+        proc.apvts.state.setProperty ("page", 1, nullptr);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);

@@ -25,7 +25,7 @@ struct Step
     float gate = 0.5f;   // Notenlänge in Steps (0.1 .. 16) – kann über mehrere Steps gehen
     bool legato = false; // Note läuft bis in die nächste Note (Slide bei Mono-Synths)
     bool locked = false; // beim Würfeln behalten
-    int ratchet = 1;     // 1 = normal, 2/3/4 = Note wird in schnelle Wiederholungen zerhackt (Roll)
+    int ratchet = 1;     // 1 = normal, 2..4 = Roll steigend, -2..-4 = Roll fallend (Note in schnelle Wiederholungen zerhackt)
 };
 
 struct Pattern
@@ -77,7 +77,7 @@ struct Pattern
             if (! (in >> on >> s.degree >> s.velocity >> s.gate >> lg >> lk)) return false;
             s.on = on != 0; s.legato = lg != 0; s.locked = lk != 0;
             if (v2 && ! (in >> s.ratchet)) return false;
-            s.ratchet = std::clamp (s.ratchet, 1, 4);
+            s.ratchet = s.ratchet <= -2 ? std::max (s.ratchet, -4) : std::clamp (s.ratchet, 1, 4);
         }
         out = p;
         return true;
@@ -799,8 +799,10 @@ struct NoteEvent { double startSteps, lengthSteps; int note; float velocity; };
 inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
 {
     std::vector<std::pair<uint32_t, int>> notes;
+    for (auto& st : p.steps) st.legato = false;
     for (int i = 0; i < p.length(); ++i)
-        if (p.steps[(size_t) i].on)
+        if (p.steps[(size_t) i].on
+            && p.steps[(size_t) ((i + p.distanceToNextNote (i)) % p.length())].degree != p.steps[(size_t) i].degree)   // nur bei Tonwechsel
         {
             uint32_t h = seed ^ (uint32_t) (i + 1) * 2654435761u;
             h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
@@ -823,7 +825,8 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
             if (! s.on) continue;
             const int note = key.degreeToNote (baseDegree + s.degree);
             if (note < 0 || note > 127) continue;
-            const int r = std::clamp (s.ratchet, 1, 4);
+            const int r = std::clamp (std::abs (s.ratchet), 1, 4);
+            const bool falling = s.ratchet < 0;
             if (r <= 1)
                 out.push_back ({ (double) (l * len + i), p.playedLength (i), note, s.velocity });
             else
@@ -833,7 +836,7 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
                 const double sub = whole / r;
                 for (int k = 0; k < r; ++k)
                     out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note,
-                                     std::clamp (s.velocity * (0.45f + 0.55f * (float) (k + 1) / (float) r), 0.05f, 1.0f) });
+                                     std::clamp (s.velocity * (0.45f + 0.55f * (float) (falling ? r - k : k + 1) / (float) r), 0.05f, 1.0f) });
             }
         }
     return out;

@@ -14,12 +14,19 @@
 #include <random>
 #include <utility>
 #include <vector>
+#include <string>
 
 namespace psy
 {
 inline const std::vector<const char*>& bassStyleNames()
 {
     static const std::vector<const char*> n = { "Rolling (K-B-B-B)", "Offbeat", "Broken", "Triolen" };
+    return n;
+}
+inline const std::vector<const char*>& bassToneNames()
+{
+    static const std::vector<const char*> n = { "1 Flach (nur Grundton)", "2 Oktave Mitte", "3 Grundton-Quinte-Oktave",
+                                                "4 Melodisch", "5 Beat-Wechsel" };
     return n;
 }
 inline const std::vector<const char*>& bassBar2Names()
@@ -31,6 +38,7 @@ inline const std::vector<const char*>& bassBar2Names()
 struct BassSettings
 {
     int style = 0;               // bassStyleNames
+    int tone = 3;                // bassToneNames: 0 flach, 1 Oktave Mitte, 2 G-Q-O, 3 melodisch, 4 Beat-Wechsel
     int length = 32;             // Steps gesamt (bei Triolen: 1/8T-Steps)
     float melody = 0.5f;         // 0 = fast nur Grundton, 1 = viel Melodie
     int bar2 = 1;                // 0 gleich, 1 Ende anders, 2 mehr Variation
@@ -152,8 +160,31 @@ inline std::vector<Note> barRhythm (int style, std::mt19937& r)
     return out;
 }
 
-inline int pitchFor (const Note& n, const BassSettings& s, std::mt19937& r)
+inline int pitchFor (const Note& n, const BassSettings& s, std::mt19937& r, bool variation = false, int beat = 0)
 {
+    const int oct = std::max (1, (int) s.scaleSteps.size());
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    int fifth = 0;
+    toDegree (7, s.scaleSteps, fifth);
+    switch (s.tone)
+    {
+        case 0:   // Flach: alles Grundton
+            return 0;
+        case 1:   // Oktave Mitte: nur die mittlere Bassnote springt eine Oktave hoch
+        {
+            const bool middle = (s.style == 1) ? (beat % 2 == 1) : (s.style == 3 ? n.slot == 2 : n.slot == 2);
+            if (variation && n.slot != 1) return uni (r) < 0.5f ? oct : (uni (r) < 0.5f ? fifth + oct : 0);
+            return middle ? oct : 0;
+        }
+        case 2:   // Grundton – Quinte – Oktave
+        {
+            if (n.slot == 1 && s.style != 1) return 0;
+            static const Table t2 { { 12, 3 }, { 7, 2 }, { 0, 1 } };
+            static const Table t3 { { 0, 4 }, { 7, 2 }, { 12, 2 } };
+            return pick (n.slot == 2 || s.style == 1 ? t2 : t3, s, r, false);
+        }
+        default: break;   // melodisch / Beat-Wechsel: gelernte Häufigkeiten
+    }
     if (s.style == 1) return pick (offbeatTable(), s, r);
     if (s.style == 3) return n.slot == 1 ? pick (slot1(), s, r) : pick (slot2(), s, r);
     if (s.style == 2 && n.len >= 2.0f) return pick (offbeatTable(), s, r);
@@ -189,7 +220,7 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
     // Takt 1
     const auto rhythm = barRhythm (s.style, rr);
     std::vector<int> pitch;
-    for (auto& nt : rhythm) pitch.push_back (pitchFor (nt, s, pr));
+    for (auto& nt : rhythm) pitch.push_back (pitchFor (nt, s, pr, false, nt.pos / spb));
 
     // Takt 2 = Antwort: gleich oder mit anderem Ende (wie in den Dateien: zuerst letzter Beat, dann Beat 3/2)
     auto makeBar2 = [&] (int mode, std::mt19937& r)
@@ -203,19 +234,19 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
             float chance = beat == 3 ? 0.85f : beat == 2 ? 0.3f : beat == 1 ? 0.2f : 0.0f;
             if (mode == 2) chance = std::min (1.0f, chance + 0.35f);
             if (slot1 && s.style == 0) chance *= 0.1f;   // erste Note nach der Kick bleibt Grundton
-            if (uni (r) < chance) b2[i] = pitchFor (rhythm[i], s, r);
+            if (uni (r) < chance) b2[i] = pitchFor (rhythm[i], s, r, true, beat);
         }
         if (b2 == pitch)   // wirklich anders machen
             for (size_t i = rhythm.size(); i-- > 0;)
-                if (rhythm[i].slot != 1 || s.style != 0) { b2[i] = pitchFor (rhythm[i], s, r); if (b2[i] != pitch[i]) break; }
+                if (rhythm[i].slot != 1 || s.style != 0) { b2[i] = pitchFor (rhythm[i], s, r, true, rhythm[i].pos / (s.style == 3 ? 3 : 4)); if (b2[i] != pitch[i]) break; }
         return b2;
     };
 
     // Beat-Wechsel: pro Beat (nicht der erste) evtl. auf einen Nachbar-Grundton rücken
     std::vector<int> shift (4, 0);
-    if (s.style != 1)
+    if (s.style != 1 && s.tone == 4)   // nur in der Stufe "Beat-Wechsel"
         for (int b = 1; b < 4; ++b)
-            if (uni (pr) < s.beatShift * 0.8f) shift[(size_t) b] = pick (shiftTable(), s, pr, false);
+            if (uni (pr) < 0.25f + 0.75f * s.beatShift) shift[(size_t) b] = pick (shiftTable(), s, pr, false);
 
     const int bars = std::max (1, p.length() / barSteps);
     std::vector<int> bar2 = makeBar2 (s.bar2, pr);
@@ -235,10 +266,7 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
             st.gate = std::max (0.25f, rhythm[i].len * (1.0f - 0.6f * s.staccato));
             st.velocity = std::clamp (0.9f + (uni (vr) - 0.5f) * 0.4f * s.velRandom, 0.3f, 1.0f);
             st.ratchet = 1;
-            // Roll: vor allem im letzten Beat einer 2-Takt-Phrase, selten auch mittendrin
-            const bool phraseEnd = (bar % 2 == 1 || bars == 1) && beatInBar == 3;
-            if (s.ratchet > 0.0f && uni (vr) < (phraseEnd ? s.ratchet : s.ratchet * 0.08f))
-                st.ratchet = uni (vr) < 0.6f ? 2 : 4;
+            // Rolls kommen nicht mehr zufällig – nur über den GLITCH-Knopf
         }
     }
 
@@ -271,6 +299,50 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
             if (p.steps[(size_t) ((i + d) % p.length())].degree != st.degree && uni (vr) < s.legato) st.legato = true;
         }
     return p;
+}
+
+// GLITCH: einen Beat in Rolls verwandeln (wie in den VB-1-Dateien), bevorzugt am Phrasenende.
+// type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade)
+inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
+{
+    const int spb = std::max (1, stepsPerBeat);
+    const int beats = p.length() / spb;
+    std::vector<std::pair<int, float>> cand;
+    float sum = 0.0f;
+    for (int b = 0; b < beats; ++b)
+    {
+        bool hasNote = false, free = true;
+        for (int i = b * spb; i < (b + 1) * spb; ++i)
+            if (p.steps[(size_t) i].on) { hasNote = true; if (p.steps[(size_t) i].ratchet != 1) free = false; }
+        if (! hasNote || ! free) continue;
+        const float w = (b % 8 == 7) ? 6.0f : (b % 4 == 3) ? 2.5f : 0.6f;   // Phrasenende bevorzugt
+        cand.push_back ({ b, w });
+        sum += w;
+    }
+    if (cand.empty()) return {};
+    float x = std::uniform_real_distribution<float> (0.0f, sum) (r);
+    int beat = cand.back().first;
+    for (auto [b, w] : cand) if ((x -= w) <= 0.0f) { beat = b; break; }
+
+    const int type = std::uniform_int_distribution<int> (0, 2) (r);
+    std::vector<int> idx;
+    for (int i = beat * spb; i < (beat + 1) * spb; ++i) if (p.steps[(size_t) i].on) idx.push_back (i);
+    for (size_t k = 0; k < idx.size(); ++k)
+    {
+        auto& st = p.steps[(size_t) idx[k]];
+        const float t = idx.size() > 1 ? (float) k / (float) (idx.size() - 1) : 1.0f;
+        st.legato = false;
+        if (type == 0)      { st.ratchet = 4;  st.velocity = 0.35f + 0.65f * t; }
+        else if (type == 1) { st.ratchet = 2;  st.velocity = 0.9f; }
+        else                { st.ratchet = -4; st.velocity = 1.0f - 0.55f * t; }
+    }
+    static const char* names[] = { "Roll 64stel (ansteigend)", "Stotter 32stel", "Roll 64stel (Fade)" };
+    return std::string (names[type]) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
+}
+
+inline void removeGlitches (Pattern& p)
+{
+    for (auto& st : p.steps) st.ratchet = 1;
 }
 
 // Grundton-Tonhöhe einer importierten Bassline: häufigste Tonklasse, tiefstes Vorkommen

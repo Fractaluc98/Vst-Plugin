@@ -239,11 +239,12 @@ void StepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (r, 3.0f);
         g.setColour (juce::Colours::white.withAlpha (0.35f));  // Glanzkante oben
         g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2, r.getRight() - 2);
-        if (s.ratchet > 1)   // Roll: Unterteilungen sichtbar machen
+        if (std::abs (s.ratchet) > 1)   // Roll: Unterteilungen sichtbar machen
         {
+            const int rr = std::abs (s.ratchet);
             g.setColour (bg.withAlpha (0.8f));
-            for (int k = 1; k < s.ratchet; ++k)
-                g.drawVerticalLine ((int) (x + geo.colW * (float) k / (float) s.ratchet), r.getY() + 1.5f, r.getBottom() - 1.5f);
+            for (int k = 1; k < rr; ++k)
+                g.drawVerticalLine ((int) (x + geo.colW * (float) k / (float) rr), r.getY() + 1.5f, r.getBottom() - 1.5f);
         }
         if (s.locked)
         {
@@ -265,6 +266,7 @@ void StepView::paint (juce::Graphics& g)
         if (! s.on || ! s.legato) continue;
         const int dist = p.distanceToNextNote (i);
         const int nx = (i + dist) % p.length();
+        if (p.steps[(size_t) nx].degree == s.degree) continue;   // gleiche Tonhöhe: kein Glide möglich
         const float gt = juce::jlimit (0.0f, 1.0f, proc.value ("genGlide"));
         const float x0 = geo.gutter + ((float) i + (float) dist * (0.9f - 0.75f * gt)) * geo.colW;   // längere Glide-Zeit = früher losgleiten
         float x1 = geo.gutter + (float) (i + dist) * geo.colW + 2.0f;
@@ -452,6 +454,12 @@ void StepView::mouseDown (const juce::MouseEvent& e)
     }
     if (e.mods.isShiftDown() && note >= 0 && ! e.mods.isCommandDown())   // Shift+Klick: Glide an/aus
     {
+        const int nx = (note + p.distanceToNextNote (note)) % p.length();
+        if (p.steps[(size_t) nx].degree == p.steps[(size_t) note].degree)
+        {
+            if (onInfo) onInfo (juce::String::fromUTF8 ("Glide geht nur zu einer anderen Tonhöhe – die nächste Note ist gleich hoch."));
+            return;
+        }
         p.steps[(size_t) note].legato = ! p.steps[(size_t) note].legato;
         commit (p, true);
         return;
@@ -638,7 +646,7 @@ bool StepView::keyPressed (const juce::KeyPress& key)
     if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R')
     {
         // Roll: 1 -> 2 -> 3 -> 4 -> 1
-        const int next = p.steps[(size_t) *sel.begin()].ratchet % 4 + 1;
+        const int next = std::abs (p.steps[(size_t) *sel.begin()].ratchet) % 4 + 1;
         for (int i : sel) p.steps[(size_t) i].ratchet = next;
         commit (p, true);
         if (onInfo) onInfo (next == 1 ? juce::String ("Roll aus") : "Roll: Note " + juce::String (next) + "x zerhackt");
@@ -688,9 +696,9 @@ ArpStepView::Layout ArpStepView::layout() const
 {
     Layout L;
     auto r = getLocalBounds().toFloat().reduced (1.0f);
-    L.x0 = r.getX() + 58.0f;                  // links: Zeilen-Beschriftung
+    L.x0 = r.getX() + 72.0f;                  // links: Zeilen-Beschriftung
     L.colW = (r.getRight() - L.x0) / (float) psy::kMaxArpSteps;
-    const float heights[] = { 18.0f, 34.0f, 24.0f, 56.0f, 22.0f };
+    const float heights[] = { 24.0f, 40.0f, 24.0f, 70.0f, 24.0f };
     for (int i = 0; i < 5; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
     L.rows[RowPreview] = r;
     return L;
@@ -729,17 +737,27 @@ void ArpStepView::paint (juce::Graphics& g)
     const int playing = proc.playingArpStep.load();
     const bool on = proc.flag ("arpOn");
     const auto rates = FractalKeysProcessor::rateNames();
+    const auto full = getLocalBounds().toFloat();
 
-    g.setColour (bg.withAlpha (0.6f));
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+    // Grund: dunkles Glas mit feinem Raster
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff0b1430), 0, 0, juce::Colour (0xff04070f), 0, full.getHeight(), false));
+    g.fillRoundedRectangle (full, 8.0f);
+    g.setColour (cyan.withAlpha (0.05f));
+    for (float y = 6.0f; y < full.getHeight(); y += 12.0f) g.drawHorizontalLine ((int) y, L.x0, full.getRight() - 4.0f);
+    g.setColour (cyan.withAlpha (0.25f));
+    g.drawRoundedRectangle (full.reduced (0.5f), 8.0f, 1.0f);
 
-    // Zeilen-Beschriftung
-    const char* rowNames[] = { "Step", "Aktion", "Tempo", "Chance", "Oktave", "Vorschau" };
-    g.setFont (juce::FontOptions (11.0f));
+    // Zeilen-Beschriftung mit Akzent
+    const char* rowNames[] = { "STEP", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "VORSCHAU" };
+    const juce::Colour rowCol[] = { dim, cyan, text, magenta, green, gold };
     for (int i = 0; i < 6; ++i)
     {
+        const auto rr = L.rows[i];
+        g.setColour (rowCol[i].withAlpha (0.9f));
+        g.fillRoundedRectangle (5.0f, rr.getY() + 3.0f, 2.5f, std::min (16.0f, rr.getHeight() - 6.0f), 1.0f);
         g.setColour (dim);
-        g.drawText (rowNames[i], juce::Rectangle<float> (4.0f, L.rows[i].getY(), 52.0f, std::min (22.0f, L.rows[i].getHeight())),
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText (rowNames[i], juce::Rectangle<float> (11.0f, rr.getY(), L.x0 - 12.0f, std::min (22.0f, rr.getHeight())),
                     juce::Justification::centredLeft);
     }
 
@@ -747,110 +765,155 @@ void ArpStepView::paint (juce::Graphics& g)
     {
         const bool active = c < numSteps;
         const float x = L.x0 + (float) c * L.colW;
-        auto cell = [&] (int row) { return juce::Rectangle<float> (x + 2.0f, L.rows[row].getY(), L.colW - 4.0f, L.rows[row].getHeight()); };
-        const float alpha = active ? 1.0f : 0.28f;
         const bool isPlaying = on && active && c == playing;
+        auto cell = [&] (int row) { return juce::Rectangle<float> (x + 2.5f, L.rows[row].getY(), L.colW - 5.0f, L.rows[row].getHeight()); };
+        const float alpha = active ? 1.0f : 0.22f;
 
-        // Nummer
-        g.setColour ((isPlaying ? juce::Colours::white : active ? cyan : dim).withAlpha (alpha));
-        g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
-        g.drawText (juce::String (c + 1), cell (RowNumber), juce::Justification::centred);
+        // Pad-Hintergrund über alle Zeilen (Aktion bis Oktave)
+        auto pad = cell (RowAction).getUnion (cell (RowOct)).expanded (1.5f, 3.0f);
         if (isPlaying)
         {
-            g.setColour (cyan);
-            g.fillRoundedRectangle (cell (RowNumber).removeFromBottom (3.0f), 1.5f);
+            g.setColour (cyan.withAlpha (0.16f));
+            g.fillRoundedRectangle (pad.expanded (3.0f), 8.0f);
+        }
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff15214a).withAlpha (0.85f * alpha), pad.getX(), pad.getY(),
+                                                 juce::Colour (0xff0a1024).withAlpha (0.85f * alpha), pad.getX(), pad.getBottom(), false));
+        g.fillRoundedRectangle (pad, 6.0f);
+        g.setColour ((isPlaying ? cyan : line.brighter (0.25f)).withAlpha (isPlaying ? 0.9f : 0.5f * alpha));
+        g.drawRoundedRectangle (pad, 6.0f, isPlaying ? 1.6f : 0.8f);
+
+        // LED + Nummer
+        {
+            auto rn = cell (RowNumber);
+            const float d = 6.0f;
+            const auto led = juce::Rectangle<float> (rn.getCentreX() - d * 0.5f, rn.getBottom() - d - 1.0f, d, d);
+            g.setColour (isPlaying ? cyan : (active ? cyan.withAlpha (0.25f) : line.withAlpha (0.4f)));
+            g.fillEllipse (led);
+            if (isPlaying) { g.setColour (cyan.withAlpha (0.35f)); g.fillEllipse (led.expanded (4.0f)); }
+            g.setColour ((isPlaying ? juce::Colours::white : dim).withAlpha (alpha));
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.drawText (juce::String (c + 1), rn.withTrimmedBottom (d + 1.0f), juce::Justification::centred);
         }
 
-        // Aktion
+        // Aktion: großes Symbol + Name
         const int act = (int) std::lround (stepParam (c, "A"));
-        const auto actName = juce::String::fromUTF8 (psy::arpActionNames()[(size_t) juce::jlimit (0, 6, act)]);
         const juce::Colour actCol = act == (int) psy::ArpAction::Rest ? dim
                                   : act == (int) psy::ArpAction::Chord ? gold
                                   : act == (int) psy::ArpAction::Random ? magenta
                                   : act == (int) psy::ArpAction::Tie ? green : cyan;
-        auto rA = cell (RowAction);
-        g.setColour ((isPlaying ? actCol.withAlpha (0.45f) : panelHi).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (rA, 4.0f);
-        g.setColour (actCol.withAlpha (alpha));
-        g.drawRoundedRectangle (rA.reduced (0.5f), 4.0f, 1.0f);
-        // kleines Symbol
         {
-            const auto ic = rA.removeFromTop (14.0f).withSizeKeepingCentre (10.0f, 8.0f);
+            auto rA = cell (RowAction).reduced (1.0f);
+            g.setGradientFill (juce::ColourGradient (actCol.withAlpha ((isPlaying ? 0.55f : 0.22f) * alpha), rA.getX(), rA.getY(),
+                                                     actCol.withAlpha (0.05f * alpha), rA.getX(), rA.getBottom(), false));
+            g.fillRoundedRectangle (rA, 4.0f);
+            auto ic = rA.removeFromTop (rA.getHeight() * 0.58f).withSizeKeepingCentre (12.0f, 10.0f);
             juce::Path sym;
-            if (act == 0)      sym.addTriangle (ic.getX(), ic.getBottom(), ic.getRight(), ic.getBottom(), ic.getCentreX(), ic.getY());
-            else if (act == 1) sym.addTriangle (ic.getX(), ic.getY(), ic.getRight(), ic.getY(), ic.getCentreX(), ic.getBottom());
-            else if (act == 2) sym.addRectangle (ic.reduced (0, 2.0f));
-            else if (act == 3) { sym.addEllipse (ic.getX(), ic.getY(), 4, 4); sym.addEllipse (ic.getRight() - 4, ic.getBottom() - 4, 4, 4); }
-            else if (act == 4) for (int k = 0; k < 3; ++k) sym.addRectangle (ic.getX(), ic.getY() + (float) k * 3.0f, ic.getWidth(), 1.6f);
-            else if (act == 6) sym.addRectangle (ic.getX(), ic.getCentreY() - 1.0f, ic.getWidth(), 2.0f);
-            g.fillPath (sym);
+            switch (act)
+            {
+                case 0: sym.addTriangle (ic.getX(), ic.getBottom(), ic.getRight(), ic.getBottom(), ic.getCentreX(), ic.getY()); break;
+                case 1: sym.addTriangle (ic.getX(), ic.getY(), ic.getRight(), ic.getY(), ic.getCentreX(), ic.getBottom()); break;
+                case 2: sym.addRoundedRectangle (ic.reduced (1.0f, 2.5f), 1.5f); break;
+                case 3: for (int k = 0; k < 3; ++k) sym.addEllipse (ic.getX() + (float) k * 4.0f, ic.getY() + (k == 1 ? 0.0f : 5.0f), 3.6f, 3.6f); break;
+                case 4: for (int k = 0; k < 3; ++k) sym.addRoundedRectangle (ic.getX(), ic.getY() + (float) k * 3.6f, ic.getWidth(), 2.0f, 1.0f); break;
+                case 5: sym.addEllipse (ic.reduced (2.0f)); break;
+                default: sym.addRoundedRectangle (ic.getX() - 2.0f, ic.getCentreY() - 1.2f, ic.getWidth() + 4.0f, 2.4f, 1.2f); break;
+            }
+            g.setColour (actCol.withAlpha (alpha));
+            if (act == 5) g.strokePath (sym, juce::PathStrokeType (1.4f)); else g.fillPath (sym);
+            g.setFont (juce::FontOptions (L.colW < 46.0f ? 8.5f : 9.5f, juce::Font::bold));
+            g.setColour ((isPlaying ? juce::Colours::white : text).withAlpha (0.9f * alpha));
+            g.drawText (juce::String::fromUTF8 (psy::arpActionNames()[(size_t) juce::jlimit (0, 6, act)]).toUpperCase(), rA,
+                        juce::Justification::centred);
         }
-        g.setFont (juce::FontOptions (L.colW < 46.0f ? 9.5f : 11.0f));
-        g.drawText (actName, rA, juce::Justification::centred);
 
-        // Tempo
-        const int rate = (int) std::lround (stepParam (c, "R"));
-        g.setColour (panelHi.withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (cell (RowRate), 4.0f);
-        g.setColour ((rate == 0 ? dim : text).withAlpha (alpha));
-        g.setFont (juce::FontOptions (10.5f));
-        g.drawText (rate == 0 ? juce::String::fromUTF8 ("—") : rates[rate - 1], cell (RowRate), juce::Justification::centred);
+        // Tempo-Pille
+        {
+            const int rate = (int) std::lround (stepParam (c, "R"));
+            auto rr = cell (RowRate).reduced (2.0f, 3.0f);
+            g.setColour ((rate == 0 ? juce::Colour (0xff101a36) : cyan.withAlpha (0.28f)).withMultipliedAlpha (alpha));
+            g.fillRoundedRectangle (rr, rr.getHeight() * 0.5f);
+            g.setColour ((rate == 0 ? dim : juce::Colours::white).withAlpha (alpha));
+            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+            g.drawText (rate == 0 ? juce::String::fromUTF8 ("—") : rates[rate - 1], rr, juce::Justification::centred);
+        }
 
-        // Chance-Balken
-        const float ch = stepParam (c, "C");
-        auto rC = cell (RowChance);
-        g.setColour (panelHi.withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (rC, 4.0f);
-        auto fill = rC.reduced (3.0f);
-        fill = fill.removeFromBottom (fill.getHeight() * ch);
-        g.setGradientFill (juce::ColourGradient (magenta.withAlpha (0.9f * alpha), 0, fill.getY(), magenta.withAlpha (0.35f * alpha), 0, fill.getBottom(), false));
-        g.fillRoundedRectangle (fill, 2.5f);
-        g.setColour (text.withAlpha (alpha));
-        g.setFont (juce::FontOptions (10.0f));
-        g.drawText (juce::String (juce::roundToInt (ch * 100.0f)) + "%", rC.removeFromTop (14.0f), juce::Justification::centred);
+        // Chance: Verlaufsbalken mit leuchtender Kante
+        {
+            const float ch = stepParam (c, "C");
+            auto rC = cell (RowChance).reduced (4.0f, 2.0f);
+            g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+            g.fillRoundedRectangle (rC, 3.0f);
+            auto fill = rC.reduced (2.0f);
+            fill = fill.removeFromBottom (fill.getHeight() * ch);
+            g.setGradientFill (juce::ColourGradient (magenta.withAlpha (alpha), 0, fill.getY(), cyan.withAlpha (0.55f * alpha), 0, fill.getBottom(), false));
+            g.fillRoundedRectangle (fill, 2.0f);
+            if (ch > 0.01f)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.85f * alpha));
+                g.fillRoundedRectangle (fill.getX(), fill.getY() - 1.0f, fill.getWidth(), 2.0f, 1.0f);
+                g.setColour (magenta.withAlpha (0.3f * alpha));
+                g.fillRoundedRectangle (fill.getX() - 1.0f, fill.getY() - 3.0f, fill.getWidth() + 2.0f, 6.0f, 3.0f);
+            }
+            g.setColour (text.withAlpha (0.85f * alpha));
+            g.setFont (juce::FontOptions (9.0f));
+            g.drawText (juce::String (juce::roundToInt (ch * 100.0f)), rC.removeFromTop (13.0f), juce::Justification::centred);
+        }
 
-        // Oktave
-        const int oct = (int) std::lround (stepParam (c, "O"));
-        g.setColour ((oct == 0 ? panelHi : (oct > 0 ? cyan : magenta).withAlpha (0.35f)).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (cell (RowOct), 4.0f);
-        g.setColour ((oct == 0 ? dim : text).withAlpha (alpha));
-        g.drawText (oct == 0 ? juce::String ("0") : (oct > 0 ? "+" : "") + juce::String (oct), cell (RowOct), juce::Justification::centred);
+        // Oktave-Pille mit Pfeil
+        {
+            const int oct = (int) std::lround (stepParam (c, "O"));
+            auto ro = cell (RowOct).reduced (2.0f, 2.0f);
+            const auto oc = oct > 0 ? green : oct < 0 ? magenta : juce::Colour (0xff101a36);
+            g.setColour ((oct == 0 ? oc : oc.withAlpha (0.35f)).withMultipliedAlpha (alpha));
+            g.fillRoundedRectangle (ro, ro.getHeight() * 0.5f);
+            g.setColour ((oct == 0 ? dim : juce::Colours::white).withAlpha (alpha));
+            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+            g.drawText (oct == 0 ? juce::String ("0") : juce::String::fromUTF8 (oct > 0 ? "▲" : "▼") + juce::String (std::abs (oct)),
+                        ro, juce::Justification::centred);
+        }
     }
 
-    // Vorschau: was der Arp aus dem Grundton/Grundakkord macht (2 Takte)
-    auto pr = L.rows[RowPreview].withTrimmedTop (2.0f);
+    // Vorschau wie ein Oszilloskop: was der Arp aus Grundton/Grundakkord macht (2 Takte)
+    auto pr = L.rows[RowPreview].withTrimmedTop (4.0f).withTrimmedBottom (2.0f);
     pr.setX (L.x0 + 2.0f);
-    pr.setRight ((float) getWidth() - 3.0f);
-    g.setColour (bg);
-    g.fillRoundedRectangle (pr, 4.0f);
+    pr.setRight (full.getRight() - 4.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff02050c), 0, pr.getY(), juce::Colour (0xff07102a), 0, pr.getBottom(), false));
+    g.fillRoundedRectangle (pr, 6.0f);
+    g.setColour (gold.withAlpha (0.25f));
+    g.drawRoundedRectangle (pr, 6.0f, 1.0f);
     const double beats = 8.0;
+    for (int b = 0; b <= (int) beats * 4; ++b)
+    {
+        const float x = pr.getX() + (float) (b / (beats * 4.0)) * pr.getWidth();
+        g.setColour (b % 16 == 0 ? gold.withAlpha (0.35f) : b % 4 == 0 ? cyan.withAlpha (0.12f) : cyan.withAlpha (0.04f));
+        g.drawVerticalLine ((int) x, pr.getY() + 2.0f, pr.getBottom() - 2.0f);
+    }
     const auto notes = proc.renderArp (beats, 7u);
     if (! notes.empty())
     {
         int lo = 127, hi = 0;
         for (auto& n : notes) { lo = std::min (lo, n.note); hi = std::max (hi, n.note); }
         lo -= 1; hi += 1;
-        const float rowH = pr.getHeight() / (float) (hi - lo + 1);
-        for (int b = 0; b <= (int) beats; ++b)
-        {
-            g.setColour (b % 4 == 0 ? cyan.withAlpha (0.3f) : line.withAlpha (0.6f));
-            const float x = pr.getX() + (float) (b / beats) * pr.getWidth();
-            g.drawVerticalLine ((int) x, pr.getY(), pr.getBottom());
-        }
-        for (auto& n : notes)
-        {
-            const float x = pr.getX() + (float) (n.startSteps / beats) * pr.getWidth();
-            const float w = std::max (2.0f, (float) (n.lengthSteps / beats) * pr.getWidth() - 1.0f);
-            const float y = pr.getBottom() - (float) (n.note - lo + 1) * rowH;
-            g.setColour ((posMod (n.note - proc.currentKey().root, 12) == 0 ? green : magenta).withAlpha (on ? 0.95f : 0.4f));
-            g.fillRoundedRectangle (x, y + 0.5f, std::min (w, pr.getRight() - x), std::max (2.0f, rowH - 1.0f), 2.0f);
-        }
+        const float rowH = (pr.getHeight() - 8.0f) / (float) (hi - lo + 1);
+        for (int pass = 0; pass < 2; ++pass)
+            for (auto& n : notes)
+            {
+                const float x = pr.getX() + (float) (n.startSteps / beats) * pr.getWidth();
+                const float w = std::max (3.0f, (float) (n.lengthSteps / beats) * pr.getWidth() - 1.0f);
+                const float y = pr.getBottom() - 4.0f - (float) (n.note - lo + 1) * rowH;
+                const auto col = posMod (n.note - proc.currentKey().root, 12) == 0 ? gold : cyan;
+                auto r = juce::Rectangle<float> (x, y + 0.5f, std::min (w, pr.getRight() - x - 1.0f), std::max (2.5f, rowH - 1.5f));
+                if (pass == 0) { g.setColour (col.withAlpha (on ? 0.22f : 0.08f)); g.fillRoundedRectangle (r.expanded (2.5f), 3.5f); }
+                else { g.setColour (col.withAlpha (on ? 0.95f : 0.35f)); g.fillRoundedRectangle (r, 2.0f); }
+            }
     }
     if (! on)
     {
-        g.setColour (text.withAlpha (0.8f));
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("ARP ist aus – oben auf  ARP  klicken"), pr, juce::Justification::centred);
+        g.setColour (bg.withAlpha (0.55f));
+        g.fillRoundedRectangle (pr, 6.0f);
+        g.setColour (text);
+        g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 ("ARP ist aus  –  oben auf  ARP  klicken"), pr, juce::Justification::centred);
     }
 }
 
@@ -1019,6 +1082,18 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     addAndMakeVisible (arpButton);
 
+    const char* pageNames[] = { "GENERATOR", "ARP  &  AKKORDE" };
+    for (int i = 0; i < 2; ++i)
+    {
+        pageButtons[i].setButtonText (pageNames[i]);
+        pageButtons[i].setClickingTogglesState (false);
+        pageButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? gold : cyan);
+        pageButtons[i].setColour (juce::TextButton::textColourOnId, bg);
+        pageButtons[i].onClick = [this, i] { setPage (i); };
+        addAndMakeVisible (pageButtons[i]);
+    }
+    page = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("page", 0));
+
     // Akkorde
     addCombo ("chordType", "Akkord");
     addKnob ("chordInv", "Umkehrung");
@@ -1069,6 +1144,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addToggle ("genEnding", "Abschluss");
     addCombo ("genRoll", "Bass-Stil");
     addCombo ("genBar2", "Takt 2");
+    addCombo ("genBassTone", U ("Töne"));
     addKnob ("genShift", "Beat-Wechsel");
     addKnob ("genRatchet", "Roll");
     addKnob ("genTension", "Spannung");
@@ -1096,6 +1172,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
     splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
+    glitchButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
+    glitchButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown())); };
     mergeButton.onClick = [this] { showInfo (proc.leadBlockAction (2)); };
     swapButton.setColour (juce::TextButton::buttonColourId, panelHi.brighter (0.15f));
     notesButton.onClick = [this] { proc.diceNotes(); };
@@ -1200,7 +1279,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &diceButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+    for (auto* b : { &diceButton, &glitchButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
 
@@ -1309,6 +1388,20 @@ void FractalKeysEditor::place (const juce::String& id, juce::Rectangle<int> r)
         c.comp->setBounds (r.removeFromTop (24));
 }
 
+void FractalKeysEditor::setPage (int p)
+{
+    page = juce::jlimit (0, 1, p);
+    proc.apvts.state.setProperty ("page", page, nullptr);
+    if (page == 1)
+    {
+        const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
+        showInfo (mode == 2 ? U ("ARP & AKKORDE: der Arp wirkt in NOTEN oder AKKORDE – oben umschalten und ARP einschalten.")
+                            : U ("ARP & AKKORDE: Akkorde einstellen, ARP an – unten die Steps bauen."));
+    }
+    resized();
+    repaint();
+}
+
 void FractalKeysEditor::setMode (int m)
 {
     if (auto* prm = proc.apvts.getParameter ("mode"))
@@ -1402,10 +1495,22 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (10.5f));
     g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 55, header.getY() + 36, 150, 14, juce::Justification::centredLeft);
 
-    drawPanel (g, panelChords, "AKKORDE", green);
-    drawPanel (g, panelArp, "ARP", cyan);
-    drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
-    const bool genView = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load()) == 2;
+    // Seiten-Leiste
+    {
+        g.setColour (bg.withAlpha (0.7f));
+        g.fillRoundedRectangle (tabBar.toFloat(), 6.0f);
+        auto active = pageButtons[page].getBounds().toFloat();
+        g.setColour ((page == 0 ? gold : cyan).withAlpha (0.25f));
+        g.fillRoundedRectangle (active.expanded (3.0f, 2.0f), 7.0f);
+        g.setColour (page == 0 ? gold : cyan);
+        g.fillRoundedRectangle (active.getX() + 8.0f, (float) tabBar.getBottom() - 2.0f, active.getWidth() - 16.0f, 2.5f, 1.2f);
+        g.setColour (line.brighter (0.15f));
+        g.drawHorizontalLine (tabBar.getBottom(), (float) tabBar.getX(), (float) tabBar.getRight());
+    }
+    if (! panelChords.isEmpty()) drawPanel (g, panelChords, "AKKORDE", green);
+    if (! panelArp.isEmpty())    drawPanel (g, panelArp, U ("ARP  ·  Richtung, Tempo, Länge"), cyan);
+    if (! panelPattern.isEmpty()) drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
+    const bool genView = (page == 0);
     drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("ARP-SEQUENZER"), genView ? gold : cyan);
 
     g.setColour (dim);
@@ -1466,53 +1571,72 @@ void FractalKeysEditor::resized()
         infoLabel.setBounds (row2);
     }
 
-    area.reduce (10, 8);
+    area.reduce (10, 6);
 
-    // ---- Live-Panels ----
-    auto live = area.removeFromTop (150);
-    panelChords = live.removeFromLeft (280);
-    live.removeFromLeft (8);
-    panelArp = live.removeFromLeft (440);
-    live.removeFromLeft (8);
-    panelPattern = live;
+    // ---- Seiten-Leiste (wie in Serum) ----
+    tabBar = area.removeFromTop (34);
+    {
+        auto t = tabBar.reduced (0, 3);
+        pageButtons[0].setBounds (t.removeFromLeft (170));
+        t.removeFromLeft (6);
+        pageButtons[1].setBounds (t.removeFromLeft (190));
+        for (int i = 0; i < 2; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+    }
+    area.removeFromTop (6);
 
+    const bool genView = (page == 0);
+    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv",
+                                      "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate" };
+    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct" };
+    for (auto* id : chordIds) showCtrl (id, ! genView);
+    for (auto* id : patIds)   showCtrl (id, genView);
+    panelChords = panelArp = panelPattern = {};
+
+    if (genView)
     {
-        auto r = panelChords.reduced (12).withTrimmedTop (22);
-        auto left = r.removeFromLeft (150);
-        place ("chordType", left.removeFromTop (46));
-        place ("chordSpread", left.removeFromTop (26));
-        place ("chordBass", left.removeFromTop (26));
-        place ("chordInv", r.withTrimmedLeft (20).withHeight (80));
+        // Pattern live: schmale Leiste über dem Generator
+        panelPattern = area.removeFromTop (112);
+        auto r = panelPattern.reduced (12, 8).withTrimmedTop (20);
+        auto toggles = r.removeFromLeft (560);
+        place ("patAuto", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("patRetrig", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("liveEvolve", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("patRate", r.removeFromLeft (80));
+        place ("patOct", r.removeFromLeft (80));
     }
+    else
     {
-        auto r = panelArp.reduced (12).withTrimmedTop (22);
-        auto col1 = r.removeFromLeft (180);
-        place ("arpMode", col1.removeFromTop (46).withWidth (150));
-        place ("arpOn", col1.removeFromTop (26));
-        place ("latch", col1.removeFromTop (26));
-        r.removeFromLeft (10);
-        place ("arpRate", r.removeFromLeft (70).withHeight (84));
-        place ("arpOct", r.removeFromLeft (64).withHeight (84));
-        place ("arpGate", r.removeFromLeft (64).withHeight (84));
-    }
-    {
-        auto r = panelPattern.reduced (12).withTrimmedTop (22);
-        auto col1 = r.removeFromLeft (175);
-        place ("patAuto", col1.removeFromTop (26));
-        place ("patRetrig", col1.removeFromTop (26));
-        place ("liveEvolve", col1.removeFromTop (26));
-        r.removeFromLeft (6);
-        place ("patRate", r.removeFromLeft (70).withHeight (84));
-        place ("patOct", r.removeFromLeft (64).withHeight (84));
+        auto live = area.removeFromTop (150);
+        panelChords = live.removeFromLeft (330);
+        live.removeFromLeft (8);
+        panelArp = live;
+        {
+            auto r = panelChords.reduced (12).withTrimmedTop (22);
+            auto left = r.removeFromLeft (170);
+            place ("chordType", left.removeFromTop (46));
+            place ("chordSpread", left.removeFromTop (26));
+            place ("chordBass", left.removeFromTop (26));
+            place ("chordInv", r.withTrimmedLeft (30).withHeight (84));
+        }
+        {
+            auto r = panelArp.reduced (12).withTrimmedTop (22);
+            auto col1 = r.removeFromLeft (200);
+            place ("arpMode", col1.removeFromTop (46).withWidth (170));
+            place ("arpOn", col1.removeFromTop (26));
+            place ("latch", col1.removeFromTop (26));
+            r.removeFromLeft (20);
+            place ("arpRate", r.removeFromLeft (84).withHeight (84));
+            place ("arpOct", r.removeFromLeft (84).withHeight (84));
+            place ("arpGate", r.removeFromLeft (84).withHeight (84));
+        }
     }
 
     area.removeFromTop (8);
 
-    // ---- Unten: Generator (PATTERN) oder Arp-Sequenzer (NOTEN/AKKORDE) ----
-    const bool genView = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load()) == 2;
+    // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView })
+                                                             &unlockButton, &clearButton, &stepView, &glitchButton })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
@@ -1546,7 +1670,7 @@ void FractalKeysEditor::resized()
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
         for (auto* id : allGenIds) showCtrl (id, false);
         a.removeFromTop (22);
         auto knobs = a.removeFromTop (84);
@@ -1561,7 +1685,9 @@ void FractalKeysEditor::resized()
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
-    diceButton.setBounds (buttons.removeFromLeft (120).reduced (0, 2));
+    diceButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    glitchButton.setBounds (buttons.removeFromLeft (74).reduced (0, 2));
     buttons.removeFromLeft (8);
     if (leadView)
     {
@@ -1618,15 +1744,15 @@ void FractalKeysEditor::resized()
                                     "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                     "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                     "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide" };
+                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
     for (auto* id : allGen) showCtrl (id, false);
 
     std::vector<const char*> comboIds, toggleIds, knobIdList;
     if (cat == 1)        // BASSLINE
     {
-        comboIds   = { "genRoll", "genLength", "genBar2", "genFill", "genFillWhere" };
+        comboIds   = { "genRoll", "genBassTone", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genShift", "genRatchet", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
+        knobIdList = { "genJump", "genShift", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -1695,13 +1821,38 @@ void FractalKeysEditor::refreshLibrary()
 void FractalKeysEditor::refreshPresetList()
 {
     presetBox.clear (juce::dontSendNotification);
-    presetBox.addSectionHeading (U ("Werks-Presets (gemeinfreie Melodien)"));
-    const auto& fm = factoryMelodies();
-    for (int i = 0; i < (int) fm.size(); ++i)
-        presetBox.addItem (U (fm[(size_t) i].name), 1 + i);
-    presetBox.addSectionHeading (U ("Bassline-Presets (FractalKeys, 50)"));
-    for (int i = 0; i < (int) bassPresets().size(); ++i)
-        presetBox.addItem (U (bassPresets()[(size_t) i].name), 500 + i);
+    const bool bassCat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
+    auto* root = presetBox.getRootMenu();
+    if (bassCat)
+    {
+        // Nur Bassline-Presets, in Unterkategorien (einfach -> komplex)
+        presetBox.addSectionHeading (U ("Bassline-Presets"));
+        const auto& all = bassPresets();
+        juce::String current;
+        juce::PopupMenu sub;
+        int countInSub = 0;
+        auto flush = [&]
+        {
+            if (current.isNotEmpty())
+                root->addSubMenu (current + "  (" + juce::String (countInSub) + ")", sub);
+            sub = juce::PopupMenu(); countInSub = 0;
+        };
+        for (int i = 0; i < (int) all.size(); ++i)
+        {
+            const auto cat = U (all[(size_t) i].category);
+            if (cat != current) { flush(); current = cat; }
+            ++countInSub;
+            sub.addItem (500 + i, juce::String (countInSub).paddedLeft ('0', 2) + "  " + U (all[(size_t) i].name));
+        }
+        flush();
+    }
+    else
+    {
+        presetBox.addSectionHeading (U ("Werks-Presets (gemeinfreie Melodien)"));
+        const auto& fm = factoryMelodies();
+        for (int i = 0; i < (int) fm.size(); ++i)
+            presetBox.addItem (U (fm[(size_t) i].name), 1 + i);
+    }
     userPresetFiles = FractalKeysProcessor::userPresets();
     presetBox.addSectionHeading (U ("Eigene Presets"));
     if (userPresetFiles.isEmpty())
@@ -1816,8 +1967,9 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "genAccent",   "Akzente: betonte Noten auf den Beats." },
         { "genGateRand", "Längen-Zufall: wie unterschiedlich lang die Noten sind." },
         { "genRoll",     "Bass-Stil: Rolling (K-B-B-B), Offbeat, Broken oder Triolen – gelernt aus deinen Basslines." },
+        { "genBassTone", "Töne: 1 Flach (nur Grundton) · 2 Oktave Mitte (mittlere Bassnote eine Oktave höher) · 3 Grundton-Quinte-Oktave · 4 Melodisch (wie in deinen Dateien) · 5 Beat-Wechsel. WÜRFELN bleibt in dieser Stufe." },
         { "genBar2",     "Takt 2: gleich wie Takt 1, anderes Ende (wie meist in deinen Dateien) oder mehr Variation." },
-        { "genShift",    "Beat-Wechsel: ganze Beats rücken auf einen Nachbar-Grundton (z. B. H H H | C C C | A A A) – wie in den VB-1-Dateien." },
+        { "genShift",    "Beat-Wechsel (nur bei Töne = 5): wie oft ganze Beats auf einen Nachbar-Grundton rücken (H H H | C C C | A A A)." },
         { "genRatchet",  "Roll: Noten werden in schnelle 32stel/64stel zerhackt, vor allem am Phrasenende. Taste R in der Pianoroll = Roll für ausgewählte Noten." },
         { "genFill",     "Bass-Fill: Übergang am Takt-/Phrasenende – bei „Zufall“ jedes Würfeln anders." },
         { "genFillWhere","Fill wo: nur am Ende, alle 2 Takte oder in jedem Takt." },
@@ -1870,6 +2022,7 @@ void FractalKeysEditor::timerCallback()
     {
         lastCategory = cat;
         for (int i = 0; i < 3; ++i) catButtons[i].setToggleState (i == cat, juce::dontSendNotification);
+        refreshPresetList();
         resized();
         repaint();
     }

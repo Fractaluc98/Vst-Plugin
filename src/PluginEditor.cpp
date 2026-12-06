@@ -151,7 +151,7 @@ StepView::Geometry StepView::geometry (const Pattern& p) const
     geo.lo = lo; geo.hi = hi; geo.steps = std::max (1, p.length());
     geo.gutter = 46.0f;
     geo.colW = ((float) getWidth() - geo.gutter) / (float) geo.steps;
-    geo.rowH = (float) getHeight() / (float) (hi - lo + 1);
+    geo.rowH = rollH() / (float) (hi - lo + 1);
     return geo;
 }
 
@@ -162,7 +162,7 @@ void StepView::paint (juce::Graphics& g)
     const auto key = proc.currentKey();
     const int n = key.size();
     const int base = proc.exportBaseDegree();
-    const float w = (float) getWidth(), h = (float) getHeight();
+    const float w = (float) getWidth(), h = rollH();
     const float lenFactor = proc.noteLengthFactor();
 
     g.setGradientFill (juce::ColourGradient (bgTop.withAlpha (0.9f), 0, 0, bg, 0, h, false));
@@ -274,6 +274,38 @@ void StepView::paint (juce::Graphics& g)
         g.fillEllipse (x1 - 2.5f, y1 - 2.5f, 5.0f, 5.0f);
     }
 
+    // ---- Velocity-Spur unten (wie in Cubase) ----
+    {
+        const float top = rollH() + 4.0f;
+        const float vh = (float) getHeight() - top - 2.0f;
+        g.setColour (bg.withAlpha (0.85f));
+        g.fillRect (0.0f, top - 2.0f, w, (float) getHeight() - top + 2.0f);
+        g.setColour (line.brighter (0.2f));
+        g.drawHorizontalLine ((int) top - 2, 0.0f, w);
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (10.5f));
+        g.drawText ("Velocity", juce::Rectangle<float> (2.0f, top, geo.gutter - 4.0f, 14.0f), juce::Justification::centredLeft);
+        for (float lvl : { 0.5f, 1.0f })
+        {
+            g.setColour (line.withAlpha (0.5f));
+            g.drawHorizontalLine ((int) (top + vh * (1.0f - lvl)), geo.gutter, w);
+        }
+        for (int i = 0; i < p.length(); ++i)
+        {
+            const auto& s = p.steps[(size_t) i];
+            if (! s.on) continue;
+            const float x = geo.gutter + (float) i * geo.colW;
+            const float bh = vh * juce::jlimit (0.0f, 1.0f, s.velocity);
+            const bool isSel = sel.count (i) > 0;
+            const auto c = isSel ? juce::Colours::white : (posMod (s.degree, n) == 0 ? green : magenta);
+            g.setColour (c.withAlpha (0.85f));
+            g.fillRect (x + 1.0f, top + vh - bh, 2.5f, bh);                     // Stiel wie in Cubase
+            g.fillEllipse (x - 0.5f, top + vh - bh - 2.5f, 5.5f, 5.5f);
+            g.setColour (c.withAlpha (0.18f));
+            g.fillRect (x + 3.5f, top + vh - bh, std::max (0.0f, geo.colW * 0.6f - 3.0f), bh);
+        }
+    }
+
     if (drag == Drag::Marquee && ! marquee.isEmpty())
     {
         g.setColour (cyan.withAlpha (0.12f));
@@ -291,7 +323,7 @@ bool StepView::hit (const juce::MouseEvent& e, const Pattern& p, int& step, int&
     const auto geo = geometry (p);
     if (e.position.x < geo.gutter) return false;
     step = juce::jlimit (0, geo.steps - 1, (int) ((e.position.x - geo.gutter) / geo.colW));
-    const int row = (int) (((float) getHeight() - e.position.y) / geo.rowH);
+    const int row = (int) ((rollH() - e.position.y) / geo.rowH);
     degree = juce::jlimit (geo.lo, geo.hi, geo.lo + row);
     return true;
 }
@@ -299,7 +331,7 @@ bool StepView::hit (const juce::MouseEvent& e, const Pattern& p, int& step, int&
 int StepView::noteAt (juce::Point<float> pos, const Pattern& p, bool& onRightEdge) const
 {
     const auto geo = geometry (p);
-    const float h = (float) getHeight();
+    const float h = rollH();
     const float lenFactor = proc.noteLengthFactor();
     onRightEdge = false;
     for (int i = p.length() - 1; i >= 0; --i)
@@ -382,10 +414,18 @@ void StepView::mouseDown (const juce::MouseEvent& e)
     origPattern = p;
     downPos = e.position;
 
+    // Velocity-Spur: klicken/ziehen setzt die Lautstärke (über mehrere Noten ziehen = malen)
+    if (e.position.y > rollH() && e.position.x >= geo.gutter)
+    {
+        drag = Drag::Velocity;
+        setVelocityAt (e.position, false);
+        return;
+    }
+
     // Klick auf die Tasten links: alle Noten dieser Tonhöhe auswählen
     if (e.position.x < geo.gutter)
     {
-        const int row = (int) (((float) getHeight() - e.position.y) / geo.rowH);
+        const int row = (int) ((rollH() - e.position.y) / geo.rowH);
         selectRow (juce::jlimit (geo.lo, geo.hi, geo.lo + row), e.mods.isShiftDown() || e.mods.isCommandDown());
         return;
     }
@@ -439,8 +479,38 @@ void StepView::mouseDown (const juce::MouseEvent& e)
     origSel = (e.mods.isShiftDown() || e.mods.isCommandDown()) ? sel : std::set<int>();
 }
 
+void StepView::setVelocityAt (juce::Point<float> pos, bool)
+{
+    auto p = proc.getPattern();
+    const auto geo = geometry (p);
+    const float top = rollH() + 4.0f;
+    const float vh = (float) getHeight() - top - 2.0f;
+    const int step = (int) std::floor ((pos.x - geo.gutter) / geo.colW);
+    if (step < 0 || step >= p.length()) return;
+    // Note an diesem Step, sonst die Note, die hier gerade klingt
+    int idx = -1;
+    for (int k = step; k >= 0 && k >= step - 16; --k)
+        if (p.steps[(size_t) k].on) { idx = k; break; }
+    if (idx < 0) return;
+    const float v = juce::jlimit (0.05f, 1.0f, (top + vh - pos.y) / vh);
+    // ausgewählte Note -> alle ausgewählten bekommen die Änderung
+    if (sel.count (idx) > 0 && sel.size() > 1)
+    {
+        const float delta = v - p.steps[(size_t) idx].velocity;
+        for (int i : sel)
+            if (i < p.length() && p.steps[(size_t) i].on)
+                p.steps[(size_t) i].velocity = juce::jlimit (0.05f, 1.0f, p.steps[(size_t) i].velocity + delta);
+    }
+    else
+        p.steps[(size_t) idx].velocity = v;
+    changed = true;
+    if (onInfo) onInfo ("Velocity " + juce::String (juce::roundToInt (v * 127.0f)));
+    commit (p, false);
+}
+
 void StepView::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drag == Drag::Velocity) { setVelocityAt (e.position, false); return; }
     if (drag == Drag::Pending && e.position.getDistanceFrom (downPos) > 4.0f)
         drag = Drag::Marquee;
 
@@ -448,7 +518,7 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
     {
         marquee = juce::Rectangle<float> (downPos, e.position);
         const auto geo = geometry (origPattern);
-        const float h = (float) getHeight();
+        const float h = rollH();
         const float lenFactor = proc.noteLengthFactor();
         sel = origSel;
         for (int i = 0; i < origPattern.length(); ++i)
@@ -1468,7 +1538,7 @@ void FractalKeysEditor::resized()
     statusLabel.setBounds (buttons);
 
     g.removeFromTop (6);
-    auto rollRow = g.removeFromTop (240);
+    auto rollRow = g.removeFromTop (262);
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);

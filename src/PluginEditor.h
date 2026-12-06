@@ -50,7 +50,10 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum class Drag { None, Move, Resize, Marquee, Pending };
+    enum class Drag { None, Move, Resize, Marquee, Pending, Velocity };
+    static constexpr float velLaneH = 46.0f;
+    float rollH() const { return std::max (40.0f, (float) getHeight() - velLaneH - 4.0f); }
+    void setVelocityAt (juce::Point<float> pos, bool commitNow);
     Drag drag = Drag::None;
     std::set<int> sel;          // ausgewählte Noten (Step-Indizes)
     std::set<int> origSel;

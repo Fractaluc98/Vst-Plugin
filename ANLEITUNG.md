@@ -42,7 +42,7 @@ Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen 
 - **NOTEN** – einzelne Noten, immer richtig.
 - **AKKORDE** – ein Finger spielt einen ganzen Akkord aus der Skala.
 - **ARP** – gehaltene Tasten (oder deren Akkorde) werden im Songtempo arpeggiert.
-- **PATTERN** – Taste halten → die Sequenz aus dem Generator läuft ab diesem Ton.
+- **PATTERN** – Taste halten → die Sequenz aus dem Generator läuft ab diesem Ton. **Tempo** (Drehknopf) meist auf 1/16.
 
 ## Presets & MIDI laden
 
@@ -89,7 +89,14 @@ In BASSLINE und SCHNELLE MELODIE heißt der Regler **Glide**, bei LEAD **Legato*
 - **Variieren** – Rhythmus bleibt, einige Töne wandern in der Skala
 - **< >** – durch die letzten Würfe blättern; **Sperren lösen**, **Leeren**
 
-**Pianoroll:** Klick = Note setzen/löschen · Ziehen = Ton ändern · Rechtsklick = Step sperren · Shift+Klick = Slide.
+**Pianoroll (wie in Ableton/Cubase):**
+- Klick auf leere Stelle = neue Note (gleich weiterziehen = Länge einstellen)
+- Klick auf Note = auswählen · Note ziehen = verschieben (Zeit und Tonhöhe)
+- Rechten Rand ziehen = Länge ändern (rastet auf 1/4 Step, mit Cmd stufenlos)
+- Alt/⌥ + ziehen = Kopie · Cmd+D = duplizieren (direkt dahinter)
+- Doppelklick oder Entf/Backspace = löschen · Pfeiltasten = verschieben (Shift+↑/↓ = Oktave)
+- Rechtsklick = Step sperren · Shift+Klick = Glide an/aus
+- Von Hand bearbeitete Patterns werden von den Reglern nicht überschrieben – erst beim nächsten WÜRFELN.
 
 ## Entwicklung über den Track
 

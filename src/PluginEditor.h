@@ -37,21 +37,33 @@ public:
 class StepView : public juce::Component
 {
 public:
-    explicit StepView (FractalKeysProcessor& p) : proc (p) {}
+    explicit StepView (FractalKeysProcessor& p) : proc (p) { setWantsKeyboardFocus (true); }
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    std::function<void (const juce::String&)> onInfo;   // Hinweise an die Kopfzeile
 
 private:
     FractalKeysProcessor& proc;
-    int dragStep = -1;
-    bool dragChanged = false;
-    psy::Pattern dragPattern;
+    enum class Drag { None, Move, Resize };
+    Drag drag = Drag::None;
+    int selected = -1;          // ausgewählte Note (Step-Index)
+    int dragNote = -1;          // Step, an dem die Note beim Drücken lag
+    int grabOffset = 0;         // Abstand Maus-Step zum Notenanfang
+    bool duplicating = false;   // Option/Alt beim Ziehen = Kopie
+    bool changed = false;
+    float lastLength = 1.0f;    // Länge (in Steps) für neue Noten
+    psy::Pattern origPattern;
 
     struct Geometry { int lo, hi, steps; float gutter, colW, rowH; };
     Geometry geometry (const psy::Pattern&) const;
     bool hit (const juce::MouseEvent&, const psy::Pattern&, int& step, int& degree) const;
+    int noteAt (juce::Point<float> pos, const psy::Pattern&, bool& onRightEdge) const;
+    void commit (const psy::Pattern& p, bool toHistory);
 };
 
 // ---------------------------------------------------------------------------

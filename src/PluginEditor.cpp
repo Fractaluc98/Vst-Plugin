@@ -557,7 +557,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     drawPanel (g, panelChords, "AKKORDE", green);
     drawPanel (g, panelArp, "ARP", cyan);
     drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
-    drawPanel (g, panelGen, "GENERATOR  -  erst Rhythmus, dann Töne", magenta);
+    drawPanel (g, panelGen, U ("GENERATOR  –  erst Rhythmus, dann Töne"), magenta);
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));

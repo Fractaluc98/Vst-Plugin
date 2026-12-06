@@ -18,7 +18,8 @@ int main (int argc, char** argv)
         FractalKeysProcessor proc;
         proc.setParamIndex ("mode", 2);
         proc.setParamIndex ("cat", cat);
-        setFloat (proc, "genLegato", cat == 0 ? 0.2f : 0.45f);
+        setFloat (proc, "genGlide", cat == 0 ? 0.0f : 0.5f);
+        setFloat (proc, "genLegato", 0.4f);
         if (cat == 1) proc.setParamIndex ("genLength", 3);
         proc.dice();
         proc.playingStep = 5;

@@ -112,7 +112,8 @@ Gelernt aus deinen Basslines (Outerverse + VB-1). Im Plugin stecken nur die Rege
 - **Melodie-Anteil:** wie oft die Bassline vom Grundton weggeht.
 - **Beat-Wechsel:** Ganze Beats rücken auf einen Nachbar-Grundton, z. B. H H H | C C C | A A A.
 - **Roll:** Noten werden in schnelle 32stel/64stel zerhackt, vor allem am Phrasenende. In der Pianoroll: Noten auswählen und **R** drücken.
-- **Glide**, **Bass-Fill**, **Fill wo**, **Entwicklung** wie gehabt.
+- **Glide** + **Glide-Anteil**, **Bass-Fill**, **Fill wo**, **Entwicklung** wie gehabt.
+- **50 Bassline-Presets** (eigene, aus dem gelernten Generator) stehen in der Preset-Liste unter „Bassline-Presets“.
 - **Bibliothek:** „Ordner…“ wählt deinen MIDI-Ordner. Danach stehen alle Basslines nach Unterordner sortiert in der Liste. Ein Klick lädt die Bassline **in deine Tonart und Skala**. Die Dateien bleiben nur auf deinem Rechner.
 
 ### SCHNELLE MELODIE (Oktave 4)
@@ -126,7 +127,10 @@ Wenn du einen Generator-Regler drehst, ändert sich die Pianoroll **sofort mit**
 Geladene Melodien (Presets, MIDI-Dateien, gespeicherte Projekte) werden von den Reglern **nicht überschrieben** – die wirken dann erst beim nächsten WÜRFELN.
 
 ### Glide
-In BASSLINE und SCHNELLE MELODIE heißt der Regler **Glide**, bei LEAD **Legato**. Noten mit Glide überlappen die nächste Note – in der Pianoroll siehst du das als **geschwungene Pitch-Linie** in die nächste Tonhöhe. Damit der Synth wirklich gleitet: im Synth (z. B. Serum) **Mono** und **Legato/Portamento** einschalten und eine Porta-Zeit einstellen. Per Shift+Klick auf eine Note schaltest du Glide einzeln an/aus.
+- **Glide:** 0 = aus. Aufdrehen lässt die Töne ineinander gleiten, je weiter, desto länger. Die geschwungene Linie zeigt es.
+  - Der Wert geht auch als **MIDI-CC 5** raus. In Serum legst du Porta per Rechtsklick → MIDI Learn auf CC 5.
+- **Glide-Anteil:** bei wie vielen Noten der Glide **zufällig** angewendet wird. Voll = alle Noten, halb = 50 %.
+- Im Synth **Mono + Legato + Porta** einschalten.
 
 ### Buttons (alle Kategorien)
 - **WÜRFELN** – neues Pattern (gesperrte Steps bleiben)

@@ -1086,7 +1086,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("genAccent", "Akzente");
     addKnob ("genGateRand", U ("Längen-Zuf."));
     addKnob ("genLegato", "Glide-Anteil");
-    addKnob ("genGlide", "Glide-Zeit");
+    addKnob ("genGlide", "Glide");
     addCombo ("expLoops", "Wiederh.");
 
     // Generator-Buttons
@@ -1260,11 +1260,11 @@ void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& tex
         if (! sl->isMouseOverOrDragging()) return;            // nur echte Bewegungen durch dich
         showInfo (describe (id) + U ("   [") + sl->getTextFromValue (sl->getValue()) + U ("]"));
         if (id == "genLegato") { proc.applyGlideToCurrent(); stepView.repaint(); }        // Glide-Anteil: sofort sichtbar, auch bei geladenen Patterns
-        else if (id == "genGlide") stepView.repaint();                                     // Glide-Zeit: nur Anzeige + CC 5
+        else if (id == "genGlide") { proc.applyGlideToCurrent(); stepView.repaint(); }   // Glide: an/aus + Stärke (Linie + CC 5)
         else if (id.startsWith ("gen") && ! suppressRegen) requestRegen (false);
         if (id == "noteLen" || id == "octShift") stepView.repaint();
     };
-    s->onDragEnd = [this, id] { if ((id.startsWith ("gen") && ! proc.patternFromImport) || id == "genLegato") proc.commitPreview(); };
+    s->onDragEnd = [this, id] { if ((id.startsWith ("gen") && ! proc.patternFromImport) || id == "genLegato" || id == "genGlide") proc.commitPreview(); };
     s->addMouseListener (this, true);
     c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
     c.label->setFont (juce::FontOptions (12.0f));
@@ -1626,7 +1626,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genRoll", "genLength", "genBar2", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genShift", "genRatchet", "genLegato", "genGlide", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
+        knobIdList = { "genJump", "genShift", "genRatchet", "genGlide", "genLegato", "genFillLen", "genLowOct", "genStaccato", "genVelRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -1635,7 +1635,7 @@ void FractalKeysEditor::resized()
         comboIds   = { "genLength", "genPhrase", "genStructure", "genContour" };
         toggleIds  = {};
         knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
-                       "genVelRand", "genAccent", "genLegato", "genGlide" };
+                       "genVelRand", "genAccent", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -1643,7 +1643,7 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genLegato", "genGlide" };
+        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -1833,9 +1833,9 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
                  : cat == 2 ? "Sprünge: wie oft Oktav-Spitzen und größere Sprünge vorkommen."
                             : "Flach / Wild: links kleine Schritte und Wiederholungen, rechts große Sprünge.");
     if (id == "genGlide")
-        return U ("Glide-Zeit: wie lang die Töne ineinander gleiten – die Linie wird länger. Wird als MIDI-CC 5 gesendet: in Serum Porta per Rechtsklick → MIDI Learn auf CC 5 legen.");
+        return U ("Glide: 0 = aus. Aufdrehen = Töne gleiten ineinander, je weiter, desto länger (die Linie zeigt es). Wird auch als MIDI-CC 5 gesendet – in Serum Porta per MIDI Learn auf CC 5 legen.");
     if (id == "genLegato")
-        return U ("Glide-Anteil: bei wie vielen Noten geglitten wird – halb = zufällig jede zweite, voll = alle. Im Synth Mono + Legato + Porta aktivieren.");
+        return U ("Glide-Anteil: bei wie vielen Noten der Glide zufällig angewendet wird – voll = alle, halb = 50 %. Wirkt, sobald Glide aufgedreht ist.");
     auto it = d.find (id);
     return it != d.end() ? U (it->second) : juce::String();
 }

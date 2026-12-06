@@ -101,7 +101,7 @@ jobs:
   release:
     name: Download-Seite aktualisieren
     needs: [windows, mac]
-    if: always() && github.ref == 'refs/heads/main' && (needs.windows.result == 'success' || needs.mac.result == 'success')
+    if: always() && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.mac.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

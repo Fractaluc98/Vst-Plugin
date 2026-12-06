@@ -2216,6 +2216,17 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int mode = param ("mode");
     const int channel = param ("channel");
 
+    wasBypassed = false;
+    const bool panicNow = panicRequest.exchange (false);
+    const bool killAll = flushRequest.exchange (false) || panicNow;
+    if (killAll)
+    {
+        // Host hat neu gestartet bzw. PANIC: alles vergessen, Ausgabe beendet unten jede klingende Note
+        resetLiveState();
+        allNotesOff (0, lastChannel);
+        outEvents.clear();
+    }
+
     const bool arpOnNow = flag ("arpOn");
     if (mode != lastMode || channel != lastChannel || arpOnNow != lastArpOn)
     {
@@ -2342,12 +2353,100 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     std::stable_sort (outEvents.begin(), outEvents.end(),
                       [] (const OutEvent& a, const OutEvent& b)
                       { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });
-    midi.clear();
-    for (auto& e : outEvents)
-        midi.addEvent (e.msg, juce::jlimit (0, std::max (0, numSamples - 1), e.sample));
+    writeOutput (midi, numSamples, killAll, panicNow);
 
     if (flag ("preview"))
         preview.render (buffer, midi, value ("previewVol"));
+}
+
+void FractalKeysProcessor::resetLiveState()
+{
+    held.clear();
+    latched.clear();
+    arpRunning = progRunning = jRunning = false;
+    arpIndex = 0;
+    patIndex = 0;
+    arpSeqDirty = true;
+    playingStep = -1;
+    playingArpStep = -1;
+    playingChord = -1;
+}
+
+void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, bool killAll, bool sendPanicCC)
+{
+    const int last = std::max (0, numSamples - 1);
+    midi.clear();
+
+    if (killAll)
+    {
+        for (int c = 0; c < 16; ++c)
+            for (int n = 0; n < 128; ++n)
+                if (outActive[(size_t) c][(size_t) n] > 0)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), 0);
+                    outActive[(size_t) c][(size_t) n] = 0;
+                }
+        if (sendPanicCC)
+            midi.addEvent (juce::MidiMessage::allNotesOff (lastChannel), 0);
+    }
+
+    for (auto& e : outEvents)
+    {
+        const int s = juce::jlimit (0, last, e.sample);   // nie hinter das Blockende (Cubase verwirft das)
+        const auto& m = e.msg;
+        if (m.isNoteOn())
+        {
+            const int c = juce::jlimit (1, 16, m.getChannel()) - 1, n = m.getNoteNumber();
+            auto& a = outActive[(size_t) c][(size_t) n];
+            if (a > 0)   // klingt schon -> sauber neu anschlagen statt doppeltem Note-On
+                midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), s);
+            if (a < 255) ++a;
+            midi.addEvent (m, s);
+        }
+        else if (m.isNoteOff())
+        {
+            const int c = juce::jlimit (1, 16, m.getChannel()) - 1, n = m.getNoteNumber();
+            auto& a = outActive[(size_t) c][(size_t) n];
+            if (a == 0) continue;           // Note-Off ohne Note-On: weglassen
+            if (--a > 0) continue;          // eine andere Quelle hält die Note noch
+            midi.addEvent (m, s);
+        }
+        else
+            midi.addEvent (m, s);
+    }
+
+    // Wächter: jede Note, die keine Quelle mehr hält, wird spätestens jetzt beendet
+    const int ch = juce::jlimit (1, 16, lastChannel) - 1;
+    for (int c = 0; c < 16; ++c)
+        for (int n = 0; n < 128; ++n)
+        {
+            auto& a = outActive[(size_t) c][(size_t) n];
+            if (a == 0) continue;
+            const int owners = (c == ch) ? (refCount[(size_t) n] > 0 ? 1 : 0) + (seqSounding[(size_t) n] ? 1 : 0) : 0;
+            if (owners == 0)
+            {
+                midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), last);
+                a = 0;
+            }
+            else if (a > owners)
+                a = (uint8_t) owners;
+        }
+}
+
+void FractalKeysProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    buffer.clear();
+    outEvents.clear();
+    const bool first = ! wasBypassed;
+    wasBypassed = true;
+    if (first)
+    {
+        resetLiveState();
+        allNotesOff (0, lastChannel);
+        outEvents.clear();
+    }
+    // Bypass: Plugin ist stumm, vorher klingende Noten werden beendet
+    writeOutput (midi, buffer.getNumSamples(), first, false);
 }
 
 // ============================================================================

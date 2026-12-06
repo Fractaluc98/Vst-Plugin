@@ -24,6 +24,10 @@ Danach in Cubase: **Studio → VST-PlugIn-Manager → Neu scannen** (oder Cubase
 Jetzt spielst du auf dem Keyboard, FractalKeys korrigiert bzw. erzeugt die Noten, und Serum spielt sie.
 **Aufnehmen:** Auf Spur 2 aufnehmen – dort landen die fertigen, korrigierten Noten.
 
+**Hängt doch mal ein Ton?** Rechts in der Seitenleiste auf **PANIC** klicken – alle Noten aus.
+FractalKeys beendet außerdem selbst jede Note, die keine Taste und kein Sequencer-Schritt mehr hält.
+Falls es trotzdem hakt: in Cubase unter *Studio-Einstellungen → VST → Plug-ins* „VST3-Plug-in-Verarbeitung unterbrechen, wenn keine Audiosignale empfangen werden“ ausschalten.
+
 Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen Sound, damit du auch ohne zweite Spur etwas hörst.
 
 ## Oben: Tonart, Notenlänge, Oktave

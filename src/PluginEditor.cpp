@@ -1494,6 +1494,11 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     showInfo (U ("Tipp: MIDI-Datei einfach aufs Plugin ziehen – Tonart wird erkannt."));
     backButton.onClick = [this] { proc.historyBack(); showInfo (U ("Undo – einen Schritt zurück (auch Cmd + Z in der Pianoroll).")); };
     fwdButton.onClick = [this] { proc.historyForward(); showInfo (U ("Redo – wieder vor (Cmd + Shift + Z).")); };
+    panicButton.onClick = [this] { proc.panic(); showInfo (U ("PANIC: alle Noten aus – hängende Töne sind beendet.")); };
+    panicButton.setTooltip (U ("Alle Noten aus (falls im Synth ein Ton hängen bleibt)"));
+    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff7a1f2b));
+    panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    addAndMakeVisible (panicButton);
     presetPrev.onClick = [this] { stepPreset (-1); };
     presetNext.onClick = [this] { stepPreset (+1); };
     addAndMakeVisible (presetPrev);
@@ -2040,6 +2045,7 @@ void FractalKeysEditor::resized()
         pageButtons[4].setBounds (t.removeFromLeft (130));
         t.removeFromLeft (6);
         pageButtons[5].setBounds (t.removeFromLeft (90));
+        panicButton.setBounds (t.removeFromRight (80));
         for (int i = 0; i < 6; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
     }
     area.removeFromTop (6);

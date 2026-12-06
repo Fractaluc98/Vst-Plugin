@@ -17,6 +17,7 @@
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
+#include <limits>
 
 class FractalKeysProcessor : public juce::AudioProcessor
 {
@@ -27,6 +28,8 @@ public:
     // --- AudioProcessor ---
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override { flushRequest = true; }   // Host hat die Verarbeitung angehalten -> beim nächsten Block alle Noten beenden
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using juce::AudioProcessor::processBlock;
@@ -38,7 +41,8 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // Unendlicher Tail: Cubase darf das Plugin nie "schlafen legen", sonst gehen Note-Offs verloren
+    double getTailLengthSeconds() const override { return std::numeric_limits<double>::infinity(); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -144,6 +148,9 @@ public:
     juce::String loadUserPreset (const juce::File& file);
     juce::String lastPresetName;
     juce::File writeMidiFile() const;
+
+    // Notfall: alle Noten aus (GUI-Knopf PANIC)
+    void panic() { panicRequest = true; }
 
     // Anzeige
     std::atomic<int> playingStep { -1 };
@@ -275,6 +282,14 @@ private:
     // Hilfsfunktionen Audio
     struct OutEvent { int sample; int order; juce::MidiMessage msg; };
     std::vector<OutEvent> outEvents;
+
+    // Buchhaltung über alles, was wirklich an den Synth rausgeht (pro Kanal und Note).
+    // Garantiert: zu jedem Note-On kommt genau ein Note-Off, nie ein doppeltes Note-On.
+    std::array<std::array<uint8_t, 128>, 16> outActive {};
+    std::atomic<bool> panicRequest { false }, flushRequest { false };
+    bool wasBypassed = false;
+    void resetLiveState();
+    void writeOutput (juce::MidiBuffer& midi, int numSamples, bool killAll, bool sendPanicCC);
 
 
     void handleNoteOn  (int note, float vel, int sample, int mode, int channel);

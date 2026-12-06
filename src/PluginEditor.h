@@ -214,6 +214,7 @@ private:
     juce::Rectangle<int> tabBar;
     void setPage (int p);
     juce::TextButton arpButton { "ARP" };
+    juce::TextButton panicButton { "PANIC" };
     std::unique_ptr<APVTS::ButtonAttachment> arpButtonAtt;
     juce::Rectangle<int> panelArpSeq;
     int lastModeShown = -1;

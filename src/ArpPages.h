@@ -854,3 +854,165 @@ private:
     FractalKeysProcessor& proc;
     std::vector<juce::Rectangle<float>> boxes;
 };
+
+// ============================================================================
+//  DIALOG-ANSICHT: deine Phrase oben, die Antwort darunter – oder die 4 Wege
+// ============================================================================
+class DialogView : public juce::Component
+{
+public:
+    explicit DialogView (FractalKeysProcessor& p) : proc (p) {}
+    void tick() { phase += 0.033f; if (isShowing()) repaint(); }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (proc.param ("dlgMode") != 1) return;
+        const int lane = juce::jlimit (0, 3, (int) ((e.position.y - lanesTop) / laneH));
+        if (auto* prm = proc.apvts.getParameter ("dlgPath"))
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) (lane + 1)));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        auto r = getLocalBounds().toFloat();
+        spaceBackground (g, r, phase);
+        const auto v = proc.getDialogView();
+        const int mode = proc.param ("dlgMode");
+        const auto key = proc.currentKey();
+        const float chaos = proc.value ("dlgChaos");
+        auto area = r.reduced (16.0f, 34.0f);
+
+        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+        g.setColour (textC);
+        static const char* titles[] = { "ANTWORT  ·  du spielst, das Plugin antwortet", "WEGE  ·  eine Note, vier Wege", "GEGENSTIMME LIVE" };
+        g.drawText (juce::String::fromUTF8 (titles[juce::jlimit (0, 2, mode)]), r.reduced (14.0f, 8.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
+        // Intelligenz <-> Chaos als Farbverlauf
+        {
+            auto bar = r.reduced (14.0f, 12.0f).removeFromTop (14.0f).removeFromRight (220.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4fe3c1), bar.getX(), 0, juce::Colour (0xffff5a6e), bar.getRight(), 0, false));
+            g.fillRoundedRectangle (bar.withHeight (5.0f).withY (bar.getCentreY()), 2.5f);
+            glowDot (g, { bar.getX() + bar.getWidth() * chaos, bar.getCentreY() + 2.5f }, 4.5f, juce::Colours::white, 1.0f);
+            g.setFont (juce::FontOptions (10.0f));
+            g.setColour (dimC);
+            g.drawText (juce::String::fromUTF8 ("Intelligenz"), bar.withWidth (80.0f).translated (0, -12.0f), juce::Justification::centredLeft);
+            g.drawText ("Chaos", bar.withTrimmedLeft (bar.getWidth() - 60.0f).translated (0, -12.0f), juce::Justification::centredRight);
+        }
+
+        if (mode == 1)
+        {
+            const int sel = proc.param ("dlgPath") - 1;
+            const int step = proc.dlgPathStep.load();
+            laneH = area.getHeight() / 4.0f;
+            lanesTop = area.getY();
+            static const juce::Colour cols[] = { juce::Colour (0xffffc857), juce::Colour (0xff6bea6b), juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e) };
+            for (int k = 0; k < 4; ++k)
+            {
+                auto lane = juce::Rectangle<float> (area.getX(), area.getY() + laneH * (float) k, area.getWidth(), laneH).reduced (0.0f, 4.0f);
+                const bool isSel = k == sel;
+                g.setColour (cols[k].withAlpha (isSel ? 0.14f : 0.04f));
+                g.fillRoundedRectangle (lane, 8.0f);
+                g.setColour (cols[k].withAlpha (isSel ? 0.9f : 0.3f));
+                g.drawRoundedRectangle (lane, 8.0f, isSel ? 1.6f : 0.8f);
+                g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+                g.drawText (juce::String (k + 1) + "  " + juce::String::fromUTF8 (psy::dialog::pathNames()[(size_t) k]), lane.removeFromLeft (150.0f).reduced (10.0f, 0.0f), juce::Justification::centredLeft);
+                const auto& p = v.paths[(size_t) k];
+                if (p.empty())
+                {
+                    g.setFont (juce::FontOptions (11.0f));
+                    g.setColour (dimC);
+                    g.drawText (juce::String::fromUTF8 ("eine Taste spielen …"), lane, juce::Justification::centredLeft);
+                    continue;
+                }
+                int lo = 127, hi = 0;
+                for (int n : p) { lo = std::min (lo, n); hi = std::max (hi, n); }
+                lo -= 2; hi += 2;
+                juce::Path line;
+                const float dx = lane.getWidth() / (float) std::max (1, (int) p.size());
+                for (size_t i = 0; i < p.size(); ++i)
+                {
+                    const float x = lane.getX() + dx * ((float) i + 0.5f);
+                    const float y = lane.getBottom() - 6.0f - (lane.getHeight() - 12.0f) * (float) (p[i] - lo) / (float) std::max (1, hi - lo);
+                    if (i == 0) line.startNewSubPath (x, y); else line.lineTo (x, y);
+                }
+                glowStroke (g, line, cols[k].withAlpha (isSel ? 0.9f : 0.4f), isSel ? 1.8f : 1.0f, isSel ? 1.0f : 0.4f);
+                for (size_t i = 0; i < p.size(); ++i)
+                {
+                    const float x = lane.getX() + dx * ((float) i + 0.5f);
+                    const float y = lane.getBottom() - 6.0f - (lane.getHeight() - 12.0f) * (float) (p[i] - lo) / (float) std::max (1, hi - lo);
+                    const bool now = isSel && (int) i == step;
+                    glowDot (g, { x, y }, now ? 5.5f : 3.2f, now ? juce::Colours::white : cols[k], now ? 1.4f : (isSel ? 0.8f : 0.3f));
+                    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+                    g.setColour ((key.isInScale (p[i]) ? textC : juce::Colour (0xffff5a6e)).withAlpha (isSel ? 1.0f : 0.5f));
+                    g.drawText (noteName (p[i]), juce::Rectangle<float> (x - 14.0f, y - 20.0f, 28.0f, 12.0f), juce::Justification::centred);
+                }
+            }
+            return;
+        }
+
+        if (mode == 2)
+        {
+            g.setFont (juce::FontOptions (13.0f));
+            g.setColour (dimC);
+            g.drawFittedText (juce::String::fromUTF8 ("Spiel eine Note oder eine Melodie – eine zweite Stimme läuft im eingestellten Tempo in Gegenbewegung "
+                                                      "(Terzen, Sexten, Quinten). Mit Chaos wird sie freier."),
+                              area.reduced (40.0f).toNearestInt(), juce::Justification::centred, 3);
+            const int n = proc.lastOutputNote.load();
+            if (n >= 0) glowDot (g, area.getCentre().translated (0.0f, 60.0f), 8.0f + 2.0f * std::sin (phase * 6.0f), juce::Colour (0xff9b7bff), 1.3f);
+            return;
+        }
+
+        // Antwort: zwei Bahnen
+        const int st = proc.dlgState.load();
+        const char* stateTxt[] = { "hört zu – spiel einfach ein paar Töne", "nimmt auf …", "antwortet" };
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setColour (st == 2 ? juce::Colour (0xffffc857) : st == 1 ? juce::Colour (0xffff5a6e) : dimC);
+        g.drawText (juce::String::fromUTF8 (stateTxt[juce::jlimit (0, 2, st)]), r.reduced (14.0f, 8.0f).removeFromBottom (18.0f), juce::Justification::centredLeft);
+        auto top = area.removeFromTop (area.getHeight() * 0.5f).reduced (0.0f, 6.0f);
+        auto bot = area.reduced (0.0f, 6.0f);
+        double len = 1.0;
+        for (auto& n : v.phrase) len = std::max (len, n.beat + n.length);
+        for (auto& n : v.response) len = std::max (len, n.beat + n.length);
+        len = std::ceil (len);
+        auto drawLane = [&] (juce::Rectangle<float> lane, const juce::String& label, juce::Colour col, const auto& notes, int playing)
+        {
+            g.setColour (col.withAlpha (0.06f));
+            g.fillRoundedRectangle (lane, 8.0f);
+            g.setColour (col.withAlpha (0.5f));
+            g.drawRoundedRectangle (lane, 8.0f, 1.0f);
+            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.drawText (label, lane.removeFromLeft (110.0f).reduced (10.0f, 0.0f), juce::Justification::centredLeft);
+            // Beat-Linien
+            for (int b = 0; b <= (int) len; ++b)
+            {
+                const float x = lane.getX() + lane.getWidth() * (float) b / (float) len;
+                g.setColour (juce::Colours::white.withAlpha (b % 4 == 0 ? 0.12f : 0.05f));
+                g.drawVerticalLine ((int) x, lane.getY(), lane.getBottom());
+            }
+            if (notes.empty()) return;
+            int lo = 127, hi = 0;
+            for (auto& n : notes) { lo = std::min (lo, n.note); hi = std::max (hi, n.note); }
+            lo -= 2; hi += 2;
+            int i = 0;
+            for (auto& n : notes)
+            {
+                const float x0 = lane.getX() + lane.getWidth() * (float) (n.beat / len);
+                const float w = std::max (6.0f, lane.getWidth() * (float) (n.length / len) - 2.0f);
+                const float y = lane.getBottom() - 8.0f - (lane.getHeight() - 16.0f) * (float) (n.note - lo) / (float) std::max (1, hi - lo);
+                const bool now = i == playing;
+                g.setColour (now ? juce::Colours::white : col.withAlpha (0.85f));
+                g.fillRoundedRectangle (x0, y - 4.0f, w, 8.0f, 3.0f);
+                g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+                g.setColour (textC.withAlpha (0.8f));
+                g.drawText (noteName (n.note), juce::Rectangle<float> (x0 - 2.0f, y - 18.0f, 30.0f, 11.0f), juce::Justification::centredLeft);
+                ++i;
+            }
+        };
+        drawLane (top, juce::String::fromUTF8 ("DU"), juce::Colour (0xff4fe3c1), v.phrase, -1);
+        drawLane (bot, juce::String::fromUTF8 ("ANTWORT"), juce::Colour (0xffffc857), v.response, proc.dlgPlaying.load());
+    }
+
+private:
+    FractalKeysProcessor& proc;
+    float phase = 0.0f, laneH = 40.0f, lanesTop = 0.0f;
+};

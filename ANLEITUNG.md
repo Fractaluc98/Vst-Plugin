@@ -222,3 +222,14 @@ Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, son
 - **Swing** (Generator: Pattern Live, ARP: Retrigger-Feld): jeder zweite Step kommt später – auch im MIDI-Export.
 - **Längen-Zufall** (Lead/Bass): Noten unterschiedlich lang.
 - **INTERVALLE ▾** (Generator → EXPERTE): Intervall-Engine an und Gewichte für Gleich, Sekunde, Terz, Quarte, Quinte, Oktave. Die Melodie behält ihr Hoch/Runter, benutzt aber nur die gewünschten Abstände (z. B. nur Quarten + Quinten). Wirkt beim Würfeln und beim Drehen der Regler.
+
+## Seite DIALOG
+Auf der Seite DIALOG hört das Plugin zu (der Generator ist dort aus). Du musst nicht Klavier spielen können – zufällige Töne reichen.
+- **Antwort (Call & Response)**: spiel ein paar Töne, lass los – nach einer kurzen Pause antwortet das Plugin ab dem nächsten Beat. Es nimmt deine Geste (Richtung, Rhythmus, Start/Ziel, Sprünge) und baut eine saubere Phrase in der Skala.
+  - **Antwort-Art**: Variation, Gegenrichtung, Spiegel, Oktav-Antwort, Intervall-Antwort, Rhythmus-Antwort, Neue verwandte Melodie, Zufall.
+  - **Aufräumen**: wie stark dein Spiel auf Raster und Skala gezogen wird. **Phrasen-Länge**: wie gespielt oder 1/2/4 Takte.
+  - **Entwicklung**: wenig = jede Antwort bleibt nah an der letzten, viel = jedes Mal neu. **Einfrieren**: die letzte Antwort festhalten. **NEU ANTWORTEN**: neue Antwort auf deine letzte Phrase.
+- **Wege**: eine Note spielen und halten – 4 Wege entstehen (Akkord, Quart/Quint, Schritte, Sprung). Den Weg wählst du per Klick auf die Bahn oder Regler „Weg“; **Weg-Länge**, **Entfernung** (wie weit weg vom Startton), **NEUE WEGE**.
+- **Gegenstimme live**: während du spielst, läuft eine zweite Stimme im eingestellten Tempo in Gegenbewegung (Terzen, Sexten, Quinten).
+- **Intelligenz ↔ Chaos**: 0 = streng in Skala und Harmonie, Mitte = sinnvolle Überraschungen, 100 % = experimentell.
+- **Tempo / Raster**, **Oktave**, **Eigene Noten hören** (Thru). MIDI speichern / ziehen exportiert die Antwort bzw. den gewählten Weg.

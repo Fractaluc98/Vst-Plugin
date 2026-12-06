@@ -1149,7 +1149,7 @@ void MidiDragBox::mouseDrag (const juce::MouseEvent& e)
 //  Editor
 // ============================================================================
 FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), stepView (p), arpView (p), musterView (p), chordWheel (p), progStrip (p), dragBox (p)
+    : AudioProcessorEditor (&p), proc (p), stepView (p), arpView (p), musterView (p), chordWheel (p), progStrip (p), dialogView (p), dragBox (p)
 {
     setLookAndFeel (&look);
 
@@ -1182,17 +1182,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     addAndMakeVisible (arpButton);
 
-    const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP" };
-    for (int i = 0; i < 3; ++i)
+    const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP", "DIALOG" };
+    for (int i = 0; i < 4; ++i)
     {
         pageButtons[i].setButtonText (pageNames[i]);
         pageButtons[i].setClickingTogglesState (false);
-        pageButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? gold : i == 1 ? cyan : magenta);
+        pageButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? gold : i == 1 ? cyan : i == 2 ? magenta : green);
         pageButtons[i].setColour (juce::TextButton::textColourOnId, bg);
         pageButtons[i].onClick = [this, i] { setPage (i); };
         addAndMakeVisible (pageButtons[i]);
     }
-    page = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("page", 0));
+    page = juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("page", 0));
 
     // Akkorde
     addCombo ("chordType", "Akkord");
@@ -1542,6 +1542,27 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addChildComponent (musterView);
     addChildComponent (chordWheel);
     addChildComponent (progStrip);
+    addChildComponent (dialogView);
+    addCombo ("dlgMode", U ("Modus"));
+    addCombo ("dlgType", U ("Antwort-Art"));
+    addCombo ("dlgLen", U ("Phrasen-Länge"));
+    addCombo ("dlgRate", U ("Tempo / Raster"));
+    addKnob ("dlgClean", U ("Aufräumen"));
+    addKnob ("dlgChaos", U ("Intellig.↔Chaos"));
+    addKnob ("dlgEvolve", U ("Entwicklung"));
+    addKnob ("dlgOct", U ("Oktave"));
+    addKnob ("dlgPath", U ("Weg"));
+    addKnob ("dlgPathLen", U ("Weg-Länge"));
+    addKnob ("dlgDist", U ("Entfernung"));
+    addToggle ("dlgFreeze", U ("Einfrieren"));
+    addToggle ("dlgThru", U ("Eigene Noten hören"));
+    dlgPower.setClickingTogglesState (true);
+    dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
+    dlgPower.setColour (juce::TextButton::textColourOnId, bg);
+    dlgPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "dlgOn", dlgPower);
+    dlgNew.onClick = [this] { proc.regenerateDialog(); showInfo (proc.param ("dlgMode") == 1 ? U ("Neue Wege gewürfelt.") : U ("Neue Antwort auf deine letzte Phrase – kommt beim nächsten Beat.")); };
+    addChildComponent (dlgPower);
+    addChildComponent (dlgNew);
     chordWheel.onInfo = [this] (const juce::String& t) { showInfo (t); progStrip.repaint(); };
     progStrip.onInfo = [this] (const juce::String& t) { showInfo (t); chordWheel.repaint(); };
     addCombo ("arpMuster", "Muster");
@@ -1728,14 +1749,20 @@ void FractalKeysEditor::stepParam (const char* id, int dir)
 
 void FractalKeysEditor::setPage (int p)
 {
-    page = juce::jlimit (0, 2, p);
+    page = juce::jlimit (0, 3, p);
     proc.apvts.state.setProperty ("page", page, nullptr);
     auto setP = [this] (const char* id, float v)
     {
         if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
     };
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
-    if (page >= 1)
+    setP ("dlgOn", page == 3 ? 1.0f : 0.0f);   // Dialog läuft auf seiner Seite
+    if (page == 3)
+    {
+        if (mode == 2) { modeBeforeArp = 2; setMode (0); }
+        showInfo (U ("DIALOG: spiel einfach ein paar Töne – nach einer kurzen Pause antwortet das Plugin. Modus oben: Antwort, Wege oder Gegenstimme."));
+    }
+    else if (page >= 1)
     {
         // Auf STERN & AKKORDE und ARP läuft der Generator nicht – eine Taste spielt Muster, Akkordfolge bzw. den Arp
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
@@ -1850,7 +1877,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         g.setColour (bg.withAlpha (0.7f));
         g.fillRoundedRectangle (tabBar.toFloat(), 6.0f);
         auto active = pageButtons[page].getBounds().toFloat();
-        const auto pc = page == 0 ? gold : page == 1 ? cyan : magenta;
+        const auto pc = page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : green;
         g.setColour (pc.withAlpha (0.25f));
         g.fillRoundedRectangle (active.expanded (3.0f, 2.0f), 7.0f);
         g.setColour (pc);
@@ -1862,7 +1889,13 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     if (! panelArp.isEmpty())    drawPanel (g, panelArp, U ("ARP  ·  Richtung, Tempo, Länge"), cyan);
     if (! panelPattern.isEmpty()) drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
     const bool genView = (page == 0);
-    if (page == 2)
+    if (page == 3)
+    {
+        drawPanel (g, dlgPanels[0], "DIALOG", green);
+        drawPanel (g, dlgPanels[1], U ("INTELLIGENZ  ·  ENTWICKLUNG  ·  WEGE"), green);
+        drawPanel (g, panelGen, U ("DIALOG"), green);
+    }
+    else if (page == 2)
     {
         const char* t[] = { "GLOBAL", "PATTERN", "TRANSPOSE", "PLAYBACK", "RETRIGGER" };
         for (int i = 0; i < 5; ++i) if (! arpPanels[i].isEmpty()) drawPanel (g, arpPanels[i], t[i], magenta);
@@ -1944,7 +1977,9 @@ void FractalKeysEditor::resized()
         pageButtons[1].setBounds (t.removeFromLeft (200));
         t.removeFromLeft (6);
         pageButtons[2].setBounds (t.removeFromLeft (120));
-        for (int i = 0; i < 3; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+        t.removeFromLeft (6);
+        pageButtons[3].setBounds (t.removeFromLeft (140));
+        for (int i = 0; i < 4; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
     }
     area.removeFromTop (6);
 
@@ -1961,6 +1996,11 @@ void FractalKeysEditor::resized()
         c->setVisible (page == 2);
     panelChords = panelArp = panelPattern = {};
     for (auto& r : arpPanels) r = {};
+    static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
+                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru" };
+    for (auto* id : dlgIds) showCtrl (id, false);
+    for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
+    for (auto& r : dlgPanels) r = {};
 
     if (genView)
     {
@@ -1974,6 +2014,44 @@ void FractalKeysEditor::resized()
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));
         place ("swing", r.removeFromLeft (80));
+    }
+    else if (page == 3)
+    {
+        auto top = area.removeFromTop (178);
+        dlgPanels[0] = top.removeFromLeft (top.getWidth() / 2 - 3);
+        top.removeFromLeft (6);
+        dlgPanels[1] = top;
+        const int dm = proc.param ("dlgMode");
+        {
+            auto r = dlgPanels[0].reduced (12).withTrimmedTop (22);
+            auto row = r.removeFromTop (28);
+            dlgPower.setBounds (row.removeFromLeft (90).reduced (0, 1));
+            row.removeFromLeft (8);
+            dlgNew.setButtonText (dm == 1 ? U ("NEUE WEGE") : U ("NEU ANTWORTEN"));
+            dlgNew.setBounds (row.removeFromLeft (130).reduced (0, 1));
+            row.removeFromLeft (8);
+            place ("dlgThru", row);
+            r.removeFromTop (6);
+            auto row2 = r.removeFromTop (46);
+            place ("dlgMode", row2.removeFromLeft (190).withTrimmedRight (6));
+            if (dm == 0) place ("dlgType", row2.removeFromLeft (200).withTrimmedRight (6));
+            r.removeFromTop (6);
+            auto row3 = r.removeFromTop (46);
+            place ("dlgRate", row3.removeFromLeft (130).withTrimmedRight (6));
+            if (dm == 0) place ("dlgLen", row3.removeFromLeft (130).withTrimmedRight (6));
+            if (dm == 0) place ("dlgFreeze", row3.withTrimmedTop (20));
+            for (auto* id : { "dlgMode", "dlgRate", "dlgThru" }) showCtrl (id, true);
+            for (auto* id : { "dlgType", "dlgLen", "dlgFreeze" }) showCtrl (id, dm == 0);
+        }
+        {
+            auto r = dlgPanels[1].reduced (12).withTrimmedTop (22);
+            auto row = r.removeFromTop (84);
+            std::vector<const char*> ks { "dlgChaos" };
+            if (dm == 0) { ks.push_back ("dlgClean"); ks.push_back ("dlgEvolve"); }
+            if (dm == 1) { ks.push_back ("dlgPath"); ks.push_back ("dlgPathLen"); ks.push_back ("dlgDist"); }
+            ks.push_back ("dlgOct");
+            for (auto* id : ks) { place (id, row.removeFromLeft (92)); showCtrl (id, true); }
+        }
     }
     else if (page == 1)
     {
@@ -2072,6 +2150,34 @@ void FractalKeysEditor::resized()
     rhythmButton.setVisible (genView && ! leadView);
     varyButton.setVisible (genView && ! leadView);
     arpView.setVisible (page == 2);
+    if (page == 3)
+    {
+        panelGen = area;
+        auto a = panelGen.reduced (12).withTrimmedTop (6);
+        auto side = a.removeFromRight (150);
+        a.removeFromRight (10);
+        dragBox.setBounds (side.removeFromTop (76));
+        side.removeFromTop (4);
+        saveButton.setBounds (side.removeFromTop (28));
+        dialogView.setBounds (a);
+        static const char* hideGen[] = { "expLoops" };
+        for (auto* id : hideGen) showCtrl (id, false);
+        for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
+        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterSnap", "progOn", "chordLen" };
+        for (auto* id : musterIds2) showCtrl (id, false);
+        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft" }) showCtrl (id, false);
+        for (auto& b : chapterButtons) b.setVisible (false);
+        musterView.setVisible (false); chordWheel.setVisible (false); progStrip.setVisible (false);
+        for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
+        static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
+                                           "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
+                                           "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
+                                           "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
+        for (auto* id : allGenIds) showCtrl (id, false);
+        statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
+        return;
+    }
     showCtrl ("expEvolve", genView);
 
     // ---- Generator ----
@@ -2576,7 +2682,7 @@ void FractalKeysEditor::timerCallback()
         regenCommit = false;
     }
 
-    const int musterNow = juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0);
+    const int musterNow = (juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0)) * 4 + proc.param ("dlgMode");
     if (musterNow != lastMusterShown)
     {
         lastMusterShown = musterNow;
@@ -2603,6 +2709,7 @@ void FractalKeysEditor::timerCallback()
     lastModeShown = mode;
     if (arpView.isVisible() && (++arpTick % 2) == 0) arpView.repaint();
     if (musterView.isVisible()) musterView.tick();
+    if (dialogView.isVisible()) dialogView.tick();
     if (chordWheel.isVisible()) { chordWheel.tick(); if (arpTick % 3 == 0) progStrip.repaint(); }
     for (int i = 0; i < 3; ++i)
         if (modeButtons[i].getToggleState() != (i == mode))

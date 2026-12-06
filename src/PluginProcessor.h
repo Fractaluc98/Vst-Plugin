@@ -11,6 +11,7 @@
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
+#include "core/Dialog.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -88,6 +89,16 @@ public:
     juce::String diceSelection (const std::vector<int>& selection);
     juce::String fillSelection (const std::vector<int>& selection);
     juce::String transformPattern (int type, const std::vector<int>& selection);
+    // ---- DIALOG ----
+    bool dialogActive() const { return flag ("dlgOn"); }
+    struct DialogView { std::vector<psy::dialog::NoteIn> phrase; std::vector<psy::dialog::NoteOut> response; std::array<std::vector<int>, 4> paths; };
+    DialogView getDialogView() const { const juce::SpinLock::ScopedLockType sl (dlgLock); return dlgView; }
+    std::atomic<int> dlgPlaying { -1 }, dlgPathStep { -1 }, dlgState { 0 };   // 0 hört zu, 1 nimmt auf, 2 antwortet
+    std::atomic<double> dlgNowBeatUi { 0.0 };
+    std::vector<psy::NoteEvent> renderDialog() const;
+    void regenerateDialog();      // GUI: Antwort/Wege neu würfeln
+    void dialogDemo();            // nur für Screenshots
+    std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
     std::atomic<bool> patternHasGlide { false };
@@ -192,6 +203,26 @@ private:
     bool jRunning = false;
     std::atomic<double> lastBpm { 140.0 };
     void runJourney (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    void runDialog (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    void dialogNoteOn (int note, float vel);
+    void dialogNoteOff (int note);
+    psy::dialog::Settings currentDialogSettings() const;
+    // Dialog-Zustand (Audio-Thread)
+    std::vector<psy::dialog::NoteIn> dlgRec;
+    std::array<int, 128> dlgRecIdx {};
+    double dlgNowBeat = 0.0, dlgLastRelease = -1.0, dlgPhraseStart = 0.0;
+    std::vector<psy::dialog::NoteOut> dlgEvents, dlgPrevResp, dlgLastPhraseResp;
+    std::vector<psy::dialog::NoteIn> dlgLastPhrase;
+    size_t dlgNext = 0;
+    std::array<std::vector<int>, 4> dlgPaths;
+    int dlgPathPos = 0, dlgLastPlayed = -1, dlgLastCounter = -1, dlgCounterPrev = -1;
+    double dlgTickBeat = 0.0;
+    bool dlgTicking = false;
+    uint32_t dlgSeed = 1;
+    std::mt19937 dlgRng { 7u };
+    mutable juce::SpinLock dlgLock;
+    DialogView dlgView;
+    void publishDialogView();
     psy::Pattern freshDicePattern();
     bool lastArpOn = false;
     std::vector<int> lastArpNotes;

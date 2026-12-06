@@ -109,6 +109,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // Pattern (live)
     choice ("patRate", "Pattern-Tempo", rateNames(), 3);
     real ("swing", "Swing", 0.0f, 0.6f, 0.0f);
+    boolean ("dlgOn", "Dialog an", false);
+    choice ("dlgMode", "Dialog-Modus", StringArray { "Antwort (Call & Response)", "Wege (aus einer Note)", "Gegenstimme live" }, 0);
+    choice ("dlgType", "Antwort-Art", toSA (psy::dialog::responseNames()), 0);
+    choice ("dlgLen", "Phrasen-Länge", StringArray { "Wie gespielt", "1 Takt", "2 Takte", "4 Takte" }, 0);
+    real ("dlgClean", "Aufräumen", 0.0f, 1.0f, 0.75f);
+    real ("dlgChaos", "Intelligenz <-> Chaos", 0.0f, 1.0f, 0.3f);
+    real ("dlgEvolve", "Entwicklung", 0.0f, 1.0f, 0.4f);
+    boolean ("dlgFreeze", "Einfrieren", false);
+    choice ("dlgRate", "Dialog-Tempo", rateNames(), 3);
+    integer ("dlgOct", "Antwort-Oktave", -2, 2, 0);
+    boolean ("dlgThru", "Eigene Noten hören", true);
+    integer ("dlgPath", "Weg", 1, 4, 1);
+    integer ("dlgPathLen", "Weg-Länge", 3, 16, 8);
+    integer ("dlgDist", "Entfernung (Halbtöne)", 2, 24, 12);
     boolean ("ivOn", "Intervall-Engine an", false);
     real ("ivSame", "Intervall: Wiederholung", 0.0f, 1.0f, 0.3f);
     real ("ivSecond", "Intervall: Sekunde", 0.0f, 1.0f, 0.8f);
@@ -820,6 +834,218 @@ juce::String FractalKeysProcessor::diceSelection (const std::vector<int>& select
     return U8 ("Nur der markierte Bereich neu gewürfelt (Step ") + juce::String (lo + 1) + " - " + juce::String (hi + 1) + U8 (") – der Rest bleibt.");
 }
 
+// ================= DIALOG =================
+psy::dialog::Settings FractalKeysProcessor::currentDialogSettings() const
+{
+    psy::dialog::Settings s;
+    s.type = param ("dlgType");
+    s.grid = rateToBeats (param ("dlgRate"));
+    static const double lens[] = { 0.0, 4.0, 8.0, 16.0 };
+    s.lengthBeats = lens[juce::jlimit (0, 3, param ("dlgLen"))];
+    s.clean = value ("dlgClean");
+    s.chaos = value ("dlgChaos");
+    s.octave = param ("dlgOct");
+    return s;
+}
+
+void FractalKeysProcessor::publishDialogView()
+{
+    DialogView v;
+    v.phrase = dlgLastPhrase;
+    v.response = dlgLastPhraseResp;
+    v.paths = dlgPaths;
+    const juce::SpinLock::ScopedLockType sl (dlgLock);
+    dlgView = std::move (v);
+}
+
+void FractalKeysProcessor::dialogNoteOn (int note, float vel)
+{
+    const int mode = param ("dlgMode");
+    if (mode == 1)
+    {
+        // Wege: aus dieser Note entstehen 4 Wege
+        const auto key = currentKey();
+        dlgSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+        for (int c = 0; c < 4; ++c)
+            dlgPaths[(size_t) c] = psy::dialog::path (note, c, param ("dlgPathLen"), param ("dlgDist"), value ("dlgChaos"), key, dlgSeed);
+        dlgPathPos = 0;
+        dlgTicking = false;
+        publishDialogView();
+        return;
+    }
+    if (mode == 2) { dlgLastPlayed = note; return; }
+    // Antwort: Phrase aufnehmen
+    if (dlgRec.empty()) dlgPhraseStart = dlgNowBeat;
+    if (dlgRec.size() < 128)
+    {
+        dlgRecIdx[(size_t) note] = (int) dlgRec.size();
+        dlgRec.push_back ({ dlgNowBeat, 0.25, note, vel });
+    }
+    dlgState = 1;
+}
+
+void FractalKeysProcessor::dialogNoteOff (int note)
+{
+    if (param ("dlgMode") != 0) return;
+    const int i = dlgRecIdx[(size_t) note];
+    if (i >= 0 && i < (int) dlgRec.size() && dlgRec[(size_t) i].note == note)
+        dlgRec[(size_t) i].length = std::max (0.05, dlgNowBeat - dlgRec[(size_t) i].beat);
+    dlgLastRelease = dlgNowBeat;
+}
+
+void FractalKeysProcessor::regenerateDialog() { dlgRegen = true; }
+
+void FractalKeysProcessor::dialogDemo()
+{
+    const auto key = currentKey();
+    dlgLastPhrase = { { 0.0, 0.25, 66, 0.9f }, { 0.5, 0.25, 69, 0.8f }, { 0.75, 0.5, 68, 0.8f }, { 1.5, 0.5, 73, 0.8f }, { 2.25, 0.75, 71, 0.8f } };
+    dlgLastPhraseResp = psy::dialog::respond (dlgLastPhrase, currentDialogSettings(), key, 5u);
+    for (int c = 0; c < 4; ++c) dlgPaths[(size_t) c] = psy::dialog::path (66, c, 8, 12, value ("dlgChaos"), key, 9u);
+    dlgState = 2;
+    publishDialogView();
+}
+
+void FractalKeysProcessor::runDialog (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const int mode = param ("dlgMode");
+    const auto key = currentKey();
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    auto sampleAt = [&] (double b) { return juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), sampleFrom + (int) std::lround ((b - beatFrom) * spb)); };
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    auto vel = [&] (float v) { return ((float) vMin + juce::jlimit (0.0f, 1.0f, v) * (float) (vMax - vMin)) / 127.0f; };
+    const double grid = rateToBeats (param ("dlgRate"));
+    dlgNowBeatUi = beatFrom;
+
+    if (mode == 1)   // ---- Wege ----
+    {
+        if (dlgRegen.exchange (false) && ! dlgPaths[0].empty())
+        {
+            dlgSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+            const int start = dlgPaths[0].front();
+            for (int c = 0; c < 4; ++c)
+                dlgPaths[(size_t) c] = psy::dialog::path (start, c, param ("dlgPathLen"), param ("dlgDist"), value ("dlgChaos"), key, dlgSeed);
+            publishDialogView();
+        }
+        if (activeKeys().empty() || dlgPaths[0].empty()) { dlgTicking = false; dlgPathStep = -1; return; }
+        if (! dlgTicking) { dlgTicking = true; dlgTickBeat = std::ceil (beatFrom / grid - 1e-7) * grid; dlgPathPos = 0; }
+        if (dlgTickBeat < beatFrom - 8.0 || dlgTickBeat > beatTo + 8.0) dlgTickBeat = std::ceil (beatFrom / grid - 1e-7) * grid;
+        const auto& path = dlgPaths[(size_t) juce::jlimit (0, 3, param ("dlgPath") - 1)];
+        int guard = 0;
+        while (dlgTickBeat < beatTo && guard++ < 256)
+        {
+            const int idx = dlgPathPos % (int) path.size();
+            const int n = std::clamp (path[(size_t) idx] + 12 * param ("dlgOct"), 0, 127);
+            seqNoteOn (n, vel (idx == 0 ? 1.0f : 0.75f), grid * 0.8 * spb, sampleAt (dlgTickBeat), channel);
+            dlgPathStep = idx;
+            ++dlgPathPos;
+            dlgTickBeat += grid;
+        }
+        return;
+    }
+
+    if (mode == 2)   // ---- Gegenstimme live ----
+    {
+        const auto& keys = activeKeys();
+        if (keys.empty()) { dlgTicking = false; dlgLastCounter = -1; return; }
+        if (! dlgTicking) { dlgTicking = true; dlgTickBeat = std::ceil (beatFrom / grid - 1e-7) * grid; }
+        if (dlgTickBeat < beatFrom - 8.0 || dlgTickBeat > beatTo + 8.0) dlgTickBeat = std::ceil (beatFrom / grid - 1e-7) * grid;
+        int guard = 0;
+        int& prevPlayed = dlgCounterPrev;
+        while (dlgTickBeat < beatTo && guard++ < 256)
+        {
+            const int played = keys.back().inNote;
+            const int c = psy::dialog::counterNote (played, prevPlayed < 0 ? played : prevPlayed, dlgLastCounter, key, value ("dlgChaos"), dlgRng);
+            prevPlayed = played;
+            dlgLastCounter = c;
+            const int n = std::clamp (c + 12 * param ("dlgOct"), 0, 127);
+            seqNoteOn (n, vel (0.7f + 0.3f * keys.back().velocity), grid * 0.8 * spb, sampleAt (dlgTickBeat), channel);
+            dlgTickBeat += grid;
+        }
+        return;
+    }
+
+    // ---- Antwort (Call & Response) ----
+    const auto s = currentDialogSettings();
+    const bool keysDown = ! held.empty();
+    // Phrase fertig: nach einer kurzen Pause (alle Tasten los) – bei fester Länge erst, wenn die Länge erreicht ist
+    const bool pauseAfter = ! dlgRec.empty() && ! keysDown && dlgLastRelease >= 0.0 && beatFrom - dlgLastRelease >= std::max (0.5, grid * 3.0);
+    const bool lengthReached = s.lengthBeats <= 0.0 || beatFrom - dlgPhraseStart >= s.lengthBeats - 0.5;
+    if (pauseAfter && lengthReached)
+    {
+        auto phrase = dlgRec;
+        for (auto& n : phrase) if (n.length <= 0.0 || n.length == 0.25) n.length = std::max (n.length, grid);
+        dlgRec.clear();
+        dlgLastRelease = -1.0;
+        std::vector<psy::dialog::NoteOut> resp;
+        if (flag ("dlgFreeze") && ! dlgPrevResp.empty())
+            resp = dlgPrevResp;
+        else
+        {
+            resp = psy::dialog::respond (phrase, s, key, (uint32_t) juce::Random::getSystemRandom().nextInt());
+            // Entwicklung: wenig = nah an der letzten Antwort, viel = jedes Mal neu
+            const float ev = value ("dlgEvolve");
+            if (! dlgPrevResp.empty() && resp.size() == dlgPrevResp.size())
+                for (size_t i = 0; i < resp.size(); ++i)
+                    if (juce::Random::getSystemRandom().nextFloat() > ev) resp[i].note = dlgPrevResp[i].note;
+        }
+        dlgPrevResp = resp;
+        // Antwort startet auf dem nächsten Beat
+        const double startAt = std::ceil (beatFrom - 1e-6);
+        dlgEvents.clear();
+        for (auto r : resp) { r.beat += startAt; dlgEvents.push_back (r); }
+        dlgNext = 0;
+        dlgLastPhrase = phrase;
+        for (auto& n : dlgLastPhrase) n.beat -= phrase.front().beat;
+        dlgLastPhraseResp = resp;
+        publishDialogView();
+        dlgState = 2;
+    }
+    if (dlgRegen.exchange (false) && ! dlgLastPhrase.empty())
+    {
+        // "Neu antworten": gleiche Phrase, neue Antwort (spielt beim nächsten Beat)
+        auto resp = psy::dialog::respond (dlgLastPhrase, s, key, (uint32_t) juce::Random::getSystemRandom().nextInt());
+        dlgPrevResp = resp;
+        dlgLastPhraseResp = resp;
+        const double startAt = std::ceil (beatFrom - 1e-6);
+        dlgEvents.clear();
+        for (auto r : resp) { r.beat += startAt; dlgEvents.push_back (r); }
+        dlgNext = 0;
+        publishDialogView();
+        dlgState = 2;
+    }
+    int guard = 0;
+    while (dlgNext < dlgEvents.size() && guard++ < 256)
+    {
+        const auto& e = dlgEvents[dlgNext];
+        if (e.beat >= beatTo) break;
+        if (e.beat >= beatFrom - 1.0)
+            seqNoteOn (e.note, vel (e.vel), e.length * 0.95 * spb, sampleAt (std::max (e.beat, beatFrom)), channel);
+        dlgPlaying = (int) dlgNext;
+        ++dlgNext;
+    }
+    if (dlgNext >= dlgEvents.size() && ! dlgEvents.empty() && beatFrom > dlgEvents.back().beat + dlgEvents.back().length)
+    {
+        dlgPlaying = -1;
+        if (dlgState == 2) dlgState = dlgRec.empty() ? 0 : 1;
+    }
+}
+
+std::vector<NoteEvent> FractalKeysProcessor::renderDialog() const
+{
+    std::vector<NoteEvent> out;
+    const auto v = getDialogView();
+    if (param ("dlgMode") == 1)
+    {
+        const auto& p = v.paths[(size_t) juce::jlimit (0, 3, param ("dlgPath") - 1)];
+        const double g = rateToBeats (param ("dlgRate"));
+        for (size_t i = 0; i < p.size(); ++i) out.push_back ({ (double) i * g, g * 0.8, std::clamp (p[i] + 12 * param ("dlgOct"), 0, 127), i == 0 ? 0.95f : 0.75f });
+        return out;
+    }
+    for (auto& n : v.response) out.push_back ({ n.beat, n.length * 0.95, n.note, n.vel });
+    return out;
+}
+
 // Verwandlungen auf das ganze Pattern bzw. den markierten Bereich
 juce::String FractalKeysProcessor::transformPattern (int type, const std::vector<int>& selection)
 {
@@ -952,7 +1178,13 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const bool journeyExport = param ("mode") < 2 && journeyActive();
     const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
     double unitBeats = stepBeats;
-    if (journeyExport)
+    const bool dialogExport = dialogActive();
+    if (dialogExport)
+    {
+        notes = renderDialog();
+        unitBeats = 1.0;
+    }
+    else if (journeyExport)
     {
         notes = renderJourney();   // die ganze Reise (aktive Kapitel) einmal
         unitBeats = 1.0;
@@ -1282,6 +1514,17 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     }
     arpSeqDirty = true;
 
+    if (dialogActive())
+    {
+        dialogNoteOn (note, vel);
+        if (flag ("dlgThru") && param ("dlgMode") != 1)
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+        }
+        return;
+    }
     if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
@@ -1327,6 +1570,7 @@ void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel
                 held.end());
     for (int n : directOut[(size_t) note]) directNoteOff (n, sample, channel);
     directOut[(size_t) note].clear();
+    if (dialogActive()) dialogNoteOff (note);
     arpSeqDirty = true;
 }
 
@@ -1334,6 +1578,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                                      bool hostPlaying, int mode, int channel)
 {
     if (beatTo <= beatFrom) return;
+    if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
     {
         if (journeyActive())
@@ -1751,6 +1996,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         const int t = juce::jlimit (0, std::max (0, numSamples - 1), e.sample);
         advance (t);
 
+        dlgNowBeat = blockBeat + (double) t / spb;
         if (e.msg.isNoteOn())
         {
             handleNoteOn (e.msg.getNoteNumber(), e.msg.getFloatVelocity(), t, mode, channel);

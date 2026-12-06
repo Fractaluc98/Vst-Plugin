@@ -172,6 +172,8 @@ private:
     juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
     juce::TextButton splitButton { "Teilen" };
     juce::TextButton glitchButton { "GLITCH" };
+    juce::TextButton flatButton { "FLAT" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flatAtt;
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
     juce::TextButton backButton { juce::String::fromUTF8 ("↶ Undo") }, fwdButton { juce::String::fromUTF8 ("Redo ↷") };

@@ -1212,6 +1212,24 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     glitchButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
     glitchButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown())); };
+    flatButton.setClickingTogglesState (true);
+    flatButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    flatButton.setColour (juce::TextButton::textColourOnId, bg);
+    flatAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "genFlat", flatButton);
+    flatButton.onClick = [this]
+    {
+        if (flatButton.getToggleState())
+        {
+            proc.applyGlideToCurrent();   // sofort flach machen
+            showInfo (U ("FLAT an: alle Noten auf dem Grundton – WÜRFELN ändert nur noch den Rhythmus."));
+        }
+        else
+        {
+            if (! proc.regeneratePreview()) showInfo (U ("FLAT aus – geladene/bearbeitete Patterns bleiben flach, WÜRFELN bringt die Töne zurück."));
+            else { proc.commitPreview(); showInfo (U ("FLAT aus: die Töne sind zurück.")); }
+        }
+        stepView.repaint();
+    };
     mergeButton.onClick = [this] { showInfo (proc.leadBlockAction (2)); };
     swapButton.setColour (juce::TextButton::buttonColourId, panelHi.brighter (0.15f));
     notesButton.onClick = [this] { proc.diceNotes(); };
@@ -1320,7 +1338,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &diceButton, &glitchButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+    for (auto* b : { &diceButton, &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
 
@@ -1681,7 +1699,7 @@ void FractalKeysEditor::resized()
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView, &glitchButton })
+                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
@@ -1730,9 +1748,11 @@ void FractalKeysEditor::resized()
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
-    diceButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+    diceButton.setBounds (buttons.removeFromLeft (100).reduced (0, 2));
     buttons.removeFromLeft (4);
-    glitchButton.setBounds (buttons.removeFromLeft (74).reduced (0, 2));
+    glitchButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    flatButton.setBounds (buttons.removeFromLeft (56).reduced (0, 2));
     buttons.removeFromLeft (8);
     if (leadView)
     {

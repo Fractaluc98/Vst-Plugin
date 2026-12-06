@@ -127,6 +127,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genGateRand", String::fromUTF8 ("Längen-Zufall").toRawUTF8(), 0.0f, 1.0f, 0.15f);
     real ("genLegato", "Glide-Anteil", 0.0f, 1.0f, 1.0f);
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
+    boolean ("genFlat", "Flat (nur Grundton)", false);
     choice ("genStructure", "Struktur", toSA (structureNames()), 1);
     choice ("genRoll", "Bass-Stil", toSA (bassStyleNames()), 0);
     choice ("genBar2", "Takt 2", toSA (bassBar2Names()), 1);
@@ -409,6 +410,12 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
 
 Pattern FractalKeysProcessor::withGlide (Pattern p) const
 {
+    // FLAT: alle Noten auf dem Grundton ("Zuhause") – Würfeln ändert dann nur den Rhythmus
+    if (flag ("genFlat"))
+    {
+        const int home = currentGeneratorSettings().lowestOctave * currentKey().size();
+        for (auto& st : p.steps) if (st.on) { st.degree = home; st.legato = false; }
+    }
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
     applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed);

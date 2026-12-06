@@ -621,6 +621,16 @@ private:
             p.steps[(size_t) lastUpperIdx].degree = lo + n;
 
         applyBassFills (g, n, lo, p);
+
+        // Glide: Noten, nach denen sich die Tonhöhe ändert, gleiten in die nächste (Slide bei Mono-Synths)
+        if (g.legato > 0.0f)
+            for (int i = 0; i < p.length(); ++i)
+            {
+                auto& s = p.steps[(size_t) i];
+                if (! s.on || s.locked) continue;
+                const int nx = (i + p.distanceToNextNote (i)) % p.length();
+                if (p.steps[(size_t) nx].degree != s.degree && chance (g.legato)) s.legato = true;
+            }
     }
 
     // Stufe für eine Note im Fill (relativ zu lo). b = Beat im Fill, k = Note im Beat

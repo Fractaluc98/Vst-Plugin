@@ -5,18 +5,20 @@
 #include "PluginProcessor.h"
 #include <map>
 
+// Farbwelt "Eiskristall im Gegenlicht": Nachtblau, Eisblau, Frostweiß, Prisma-Lavendel, Sonnengold
 namespace PsyColours
 {
-    const juce::Colour bg       { 0xff0c0a12 };
-    const juce::Colour panel    { 0xff16121f };
-    const juce::Colour panelHi  { 0xff201a2d };
-    const juce::Colour line     { 0xff2c2440 };
-    const juce::Colour text     { 0xffd9d3e8 };
-    const juce::Colour dim      { 0xff8a82a0 };
-    const juce::Colour green    { 0xff39ff88 };
-    const juce::Colour magenta  { 0xffff3dbb };
-    const juce::Colour cyan     { 0xff3de0ff };
-    const juce::Colour gold     { 0xffffc23d };
+    const juce::Colour bg       { 0xff060a14 };   // Nachthimmel
+    const juce::Colour bgTop    { 0xff0d1a33 };   // Himmelblau oben
+    const juce::Colour panel    { 0xd90d1527 };   // leicht durchscheinend
+    const juce::Colour panelHi  { 0xff16223b };
+    const juce::Colour line     { 0xff263856 };
+    const juce::Colour text     { 0xffe8f3ff };
+    const juce::Colour dim      { 0xff7f93b4 };
+    const juce::Colour green    { 0xff8fe3ff };   // Eisblau (Hauptakzent, Grundton)
+    const juce::Colour magenta  { 0xffb9a8ff };   // Prisma-Lavendel (Melodietöne)
+    const juce::Colour cyan     { 0xffd9f6ff };   // Frostweiß
+    const juce::Colour gold     { 0xffffd47a };   // Sonne (Sperren, Fast-Kategorie)
 }
 
 class PsyLook : public juce::LookAndFeel_V4
@@ -84,6 +86,7 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dropHighlight = true; repaint(); }
     void fileDragExit (const juce::StringArray&) override { dropHighlight = false; repaint(); }
+    void mouseEnter (const juce::MouseEvent&) override;
 
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
@@ -123,6 +126,9 @@ private:
     bool dropHighlight = false;
     int lastGenHash = 0;
     void refreshPresetList();
+    bool regenPending = false, regenCommit = false, suppressRegen = false;
+    void requestRegen (bool commit);
+    juce::String describe (const juce::String& id) const;
     void showInfo (const juce::String& text);
     juce::Label historyLabel;
     juce::Label statusLabel;

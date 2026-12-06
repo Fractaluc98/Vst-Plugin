@@ -59,3 +59,13 @@ target_link_libraries(FractalKeys
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# Optional: Screenshot-Werkzeug für die Design-Kontrolle (nur im CI)
+option(FK_BUILD_SNAPSHOT "Snapshot-Tool bauen" OFF)
+if(FK_BUILD_SNAPSHOT)
+    add_executable(FractalKeysSnapshot tools/Snapshot.cpp)
+    target_include_directories(FractalKeysSnapshot PRIVATE $<TARGET_PROPERTY:FractalKeys,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(FractalKeysSnapshot PRIVATE $<TARGET_PROPERTY:FractalKeys,COMPILE_DEFINITIONS>)
+    target_compile_features(FractalKeysSnapshot PRIVATE cxx_std_17)
+    target_link_libraries(FractalKeysSnapshot PRIVATE FractalKeys)
+endif()

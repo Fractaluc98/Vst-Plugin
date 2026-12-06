@@ -76,6 +76,13 @@ Viele kurze Noten: Ein kleines **Motiv** (2–8 Töne) läuft durchgehend und wa
 - **Dichte** (wie viele Pausen), **Sprünge** (Oktav-Spitzen), **Spannung** (Spannungston am Phrasenende)
 - Tipp: **Pattern-Tempo 1/32** für richtig schnelle Hitech-Melodien.
 
+### Regler mit Live-Vorschau
+Wenn du einen Generator-Regler drehst, ändert sich die Pianoroll **sofort mit** – ohne neu zu würfeln (es bleibt derselbe Zufallswert, nur der gedrehte Aspekt ändert sich). Unten rechts in der Kopfzeile steht dabei, **was der Regler macht**. Fährst du mit der Maus über einen Regler, erscheint die Erklärung ebenfalls.
+Geladene Melodien (Presets, MIDI-Dateien, gespeicherte Projekte) werden von den Reglern **nicht überschrieben** – die wirken dann erst beim nächsten WÜRFELN.
+
+### Glide
+In BASSLINE und SCHNELLE MELODIE heißt der Regler **Glide**, bei LEAD **Legato**. Noten mit Glide überlappen die nächste Note – in der Pianoroll siehst du das als **geschwungene Pitch-Linie** in die nächste Tonhöhe. Damit der Synth wirklich gleitet: im Synth (z. B. Serum) **Mono** und **Legato/Portamento** einschalten und eine Porta-Zeit einstellen. Per Shift+Klick auf eine Note schaltest du Glide einzeln an/aus.
+
 ### Buttons (alle Kategorien)
 - **WÜRFELN** – neues Pattern (gesperrte Steps bleiben)
 - **Nur Rhythmus** / **Nur Töne** – nur einen Teil neu würfeln

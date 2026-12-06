@@ -46,6 +46,9 @@ public:
     psy::Pattern getPattern() const;
     void setPattern (const psy::Pattern& p, bool addToHistory);
     void dice();
+    bool regeneratePreview();      // Live-Vorschau beim Drehen (gleicher Zufallswert)
+    void commitPreview();          // Ergebnis in den Verlauf übernehmen
+    bool patternFromImport = false; // geladene Melodie -> Regler überschreiben sie nicht
     void diceRhythm();
     void diceNotes();
     void historyBack();
@@ -98,6 +101,7 @@ private:
     int audioPatternVersion = -1;
     psy::Generator generator { (uint32_t) juce::Time::currentTimeMillis() };
     psy::PatternHistory history;
+    uint32_t genSeed = 1;
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };

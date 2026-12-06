@@ -33,28 +33,41 @@ PsyLook::PsyLook()
 void PsyLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                                 float start, float end, juce::Slider& s)
 {
-    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
+    const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4.0f);
     const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto c = bounds.getCentre();
     const float angle = start + pos * (end - start);
     const auto accent = s.findColour (juce::Slider::rotarySliderFillColourId);
+    const bool active = s.isMouseOverOrDragging();
 
+    // Spur
     juce::Path track;
     track.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, end, true);
     g.setColour (line);
     g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // Wert-Bogen mit Leuchten (stärker, wenn der Regler bewegt wird)
     juce::Path val;
     val.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, angle, true);
+    g.setColour (accent.withAlpha (active ? 0.35f : 0.16f));
+    g.strokePath (val, juce::PathStrokeType (active ? 9.0f : 7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setColour (accent);
     g.strokePath (val, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    g.setColour (panelHi);
-    g.fillEllipse (c.x - r + 6, c.y - r + 6, (r - 6) * 2, (r - 6) * 2);
-    juce::Path p;
-    p.addRoundedRectangle (-1.5f, -(r - 7), 3.0f, r * 0.45f, 1.5f);
+    // Knopf: dunkles Glas mit Frostkante
+    const float kr = r - 7.0f;
+    g.setGradientFill (juce::ColourGradient (panelHi.brighter (0.25f), c.x, c.y - kr, bg, c.x, c.y + kr, false));
+    g.fillEllipse (c.x - kr, c.y - kr, kr * 2, kr * 2);
+    g.setColour (cyan.withAlpha (0.25f));
+    g.drawEllipse (c.x - kr, c.y - kr, kr * 2, kr * 2, 1.0f);
+
+    // Zeiger als leuchtender Punkt
+    const float px = c.x + std::sin (angle) * (kr - 4.0f);
+    const float py = c.y - std::cos (angle) * (kr - 4.0f);
+    g.setColour (accent.withAlpha (0.4f));
+    g.fillEllipse (px - 4.5f, py - 4.5f, 9.0f, 9.0f);
     g.setColour (juce::Colours::white);
-    g.fillPath (p, juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+    g.fillEllipse (px - 2.2f, py - 2.2f, 4.4f, 4.4f);
 }
 
 void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
@@ -62,23 +75,45 @@ void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const ju
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
     const bool on = b.getToggleState();
     auto base = on ? b.findColour (juce::TextButton::buttonOnColourId) : panelHi;
+    if (b.findColour (juce::TextButton::buttonColourId) != panelHi && ! on)
+        base = b.findColour (juce::TextButton::buttonColourId);
     if (over) base = base.brighter (0.15f);
     if (down) base = base.darker (0.2f);
-    g.setColour (base);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (on ? base.brighter (0.4f) : line);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    if (on)
+    {
+        g.setColour (base.withAlpha (0.25f));                       // Leuchten um aktive Taste
+        g.fillRoundedRectangle (r.expanded (2.0f), 7.0f);
+    }
+    g.setGradientFill (juce::ColourGradient (base.brighter (0.12f), r.getX(), r.getY(), base.darker (0.12f), r.getX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (on ? base.brighter (0.5f) : line.brighter (0.15f));
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
 }
 
 void PsyLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
 {
     auto r = b.getLocalBounds().toFloat();
-    auto box = r.removeFromLeft (r.getHeight()).reduced (4.0f);
-    g.setColour (b.getToggleState() ? green : panelHi);
-    g.fillRoundedRectangle (box, 3.0f);
-    g.setColour (over ? green : line);
-    g.drawRoundedRectangle (box, 3.0f, 1.0f);
-    g.setColour (text);
+    auto box = r.removeFromLeft (r.getHeight()).reduced (5.0f);
+    const bool on = b.getToggleState();
+    if (on)
+    {
+        g.setColour (green.withAlpha (0.25f));
+        g.fillRoundedRectangle (box.expanded (2.0f), 5.0f);
+    }
+    g.setColour (on ? green : panelHi);
+    g.fillRoundedRectangle (box, 4.0f);
+    g.setColour (over ? green : line.brighter (0.2f));
+    g.drawRoundedRectangle (box, 4.0f, 1.0f);
+    if (on)
+    {
+        juce::Path tick;
+        tick.startNewSubPath (box.getX() + 3, box.getCentreY());
+        tick.lineTo (box.getCentreX() - 1, box.getBottom() - 3.5f);
+        tick.lineTo (box.getRight() - 3, box.getY() + 3);
+        g.setColour (bg);
+        g.strokePath (tick, juce::PathStrokeType (2.0f));
+    }
+    g.setColour (on ? text : text.withAlpha (0.8f));
     g.setFont (13.0f);
     g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (3), juce::Justification::centredLeft, 2);
 }
@@ -86,10 +121,10 @@ void PsyLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool o
 void PsyLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
     auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-    g.setColour (panelHi);
-    g.fillRoundedRectangle (r, 4.0f);
-    g.setColour (box.hasKeyboardFocus (false) ? green : line);
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.setGradientFill (juce::ColourGradient (panelHi.brighter (0.08f), 0, 0, panelHi.darker (0.1f), 0, (float) h, false));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (box.hasKeyboardFocus (false) || box.isMouseOver() ? green.withAlpha (0.8f) : line.brighter (0.15f));
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
     juce::Path arrow;
     const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
     arrow.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
@@ -128,27 +163,37 @@ void StepView::paint (juce::Graphics& g)
     const int n = key.size();
     const int base = proc.exportBaseDegree();
     const float w = (float) getWidth(), h = (float) getHeight();
+    const float lenFactor = proc.noteLengthFactor();
 
-    g.fillAll (bg);
+    g.setGradientFill (juce::ColourGradient (bgTop.withAlpha (0.9f), 0, 0, bg, 0, h, false));
+    g.fillAll();
 
     // Zeilen
     for (int d = geo.lo; d <= geo.hi; ++d)
     {
         const float y = h - (float) (d - geo.lo + 1) * geo.rowH;
         const bool root = posMod (d, n) == 0;
-        g.setColour (root ? panelHi.brighter (0.08f) : (posMod (d, 2) ? panel : panel.darker (0.15f)));
-        g.fillRect (geo.gutter, y, w - geo.gutter, geo.rowH);
-        g.setColour (root ? green.withAlpha (0.8f) : dim);
+        if (root)
+        {
+            g.setColour (green.withAlpha (0.07f));
+            g.fillRect (geo.gutter, y, w - geo.gutter, geo.rowH);
+        }
+        else if (posMod (d, 2) == 0)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.015f));
+            g.fillRect (geo.gutter, y, w - geo.gutter, geo.rowH);
+        }
+        g.setColour (root ? green : dim);
         g.setFont (juce::jmin (12.0f, geo.rowH * 0.8f));
         g.drawText (juce::String (midiNoteName (key.degreeToNote (base + d))),
                     juce::Rectangle<float> (2, y, geo.gutter - 6, geo.rowH), juce::Justification::centredRight);
     }
 
-    // Spalten-Linien (Beat = 4 Steps)
+    // Spalten-Linien (Beat = 4 Steps, Takt = 16)
     for (int i = 0; i <= geo.steps; ++i)
     {
         const float x = geo.gutter + (float) i * geo.colW;
-        g.setColour (i % 16 == 0 ? dim.withAlpha (0.7f) : i % 4 == 0 ? line.brighter (0.3f) : line.withAlpha (0.5f));
+        g.setColour (i % 16 == 0 ? cyan.withAlpha (0.35f) : i % 4 == 0 ? line.brighter (0.35f) : line.withAlpha (0.45f));
         g.drawVerticalLine ((int) x, 0.0f, h);
     }
 
@@ -156,9 +201,11 @@ void StepView::paint (juce::Graphics& g)
     const int playing = proc.playingStep.load();
     if (playing >= 0 && playing < geo.steps)
     {
-        g.setColour (cyan.withAlpha (0.12f));
+        g.setGradientFill (juce::ColourGradient (cyan.withAlpha (0.22f), 0, 0, cyan.withAlpha (0.04f), 0, h, false));
         g.fillRect (geo.gutter + (float) playing * geo.colW, 0.0f, geo.colW, h);
     }
+
+    auto centreY = [&] (int degree) { return h - ((float) (degree - geo.lo) + 0.5f) * geo.rowH; };
 
     // Noten
     for (int i = 0; i < p.length(); ++i)
@@ -166,32 +213,56 @@ void StepView::paint (juce::Graphics& g)
         const auto& s = p.steps[(size_t) i];
         if (s.locked)
         {
-            g.setColour (gold.withAlpha (0.08f));
+            g.setColour (gold.withAlpha (0.07f));
             g.fillRect (geo.gutter + (float) i * geo.colW, 0.0f, geo.colW, h);
         }
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
         const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-        const float len = (float) p.playedLength (i) * geo.colW;
-        auto r = juce::Rectangle<float> (x + 1, y + 1, std::max (3.0f, len - 2), geo.rowH - 2);
+        const float len = (float) (p.playedLength (i) * lenFactor) * geo.colW;
+        auto r = juce::Rectangle<float> (x + 1, y + 1.5f, std::max (3.0f, len - 2), geo.rowH - 3);
         const bool isRoot = posMod (s.degree, n) == 0;
         auto c = (isRoot ? green : magenta).withMultipliedBrightness (0.55f + 0.45f * s.velocity);
-        if (i == playing) c = c.brighter (0.6f);
-        g.setColour (c);
-        g.fillRoundedRectangle (r, 2.5f);
+        if (i == playing) c = juce::Colours::white;
+
+        g.setColour (c.withAlpha (0.25f));                     // Frost-Leuchten
+        g.fillRoundedRectangle (r.expanded (1.5f), 4.0f);
+        g.setGradientFill (juce::ColourGradient (c.brighter (0.35f), r.getX(), r.getY(), c.darker (0.15f), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));  // Glanzkante oben
+        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2, r.getRight() - 2);
         if (s.locked)
         {
             g.setColour (gold);
-            g.drawRoundedRectangle (r, 2.5f, 1.6f);
-        }
-        if (s.legato)
-        {
-            g.setColour (juce::Colours::white.withAlpha (0.7f));
-            g.fillRect (r.getRight() - 3.0f, r.getCentreY() - 1.0f, 4.0f, 2.0f);
+            g.drawRoundedRectangle (r, 3.0f, 1.6f);
         }
     }
-    g.setColour (line);
-    g.drawRect (getLocalBounds());
+
+    // Glide / Slide: geschwungene Pitch-Linie von der Note in die nächste – wie eine Pitch-Modulation
+    for (int i = 0; i < p.length(); ++i)
+    {
+        const auto& s = p.steps[(size_t) i];
+        if (! s.on || ! s.legato) continue;
+        const int dist = p.distanceToNextNote (i);
+        const int nx = (i + dist) % p.length();
+        const float x0 = geo.gutter + ((float) i + (float) dist * 0.55f) * geo.colW;   // Glide beginnt gegen Ende der Note
+        float x1 = geo.gutter + (float) (i + dist) * geo.colW + 2.0f;
+        const float y0 = centreY (s.degree);
+        const float y1 = centreY (p.steps[(size_t) nx].degree);
+        x1 = std::min (x1, w - 2.0f);
+        juce::Path glide;
+        glide.startNewSubPath (x0, y0);
+        const float mid = (x0 + x1) * 0.5f;
+        glide.cubicTo (mid, y0, mid, y1, x1, y1);
+        g.setColour (cyan.withAlpha (0.25f));
+        g.strokePath (glide, juce::PathStrokeType (6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colours::white.withAlpha (0.95f));
+        g.strokePath (glide, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.fillEllipse (x1 - 2.5f, y1 - 2.5f, 5.0f, 5.0f);
+    }
+
+    g.setColour (line.brighter (0.2f));
+    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f, 1.0f);
 }
 
 bool StepView::hit (const juce::MouseEvent& e, const Pattern& p, int& step, int& degree) const
@@ -338,7 +409,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     for (int i = 0; i < 3; ++i)
     {
         catButtons[i].setButtonText (U (categoryNames()[(size_t) i]));
-        catButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? magenta : i == 1 ? green : cyan);
+        catButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? green : i == 1 ? magenta : gold);
         catButtons[i].onClick = [this, i] { setCategory (i); };
         addAndMakeVisible (catButtons[i]);
     }
@@ -367,7 +438,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("expLoops", "Wiederh.");
 
     // Generator-Buttons
-    diceButton.setColour (juce::TextButton::buttonColourId, magenta);
+    diceButton.setColour (juce::TextButton::buttonColourId, gold);
+    diceButton.setColour (juce::TextButton::textColourOffId, bg);
     diceButton.onClick = [this] { proc.dice(); };
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     notesButton.onClick = [this] { proc.diceNotes(); };
@@ -380,6 +452,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                               [this] (const juce::FileChooser& fc)
                               {
                                   auto f = fc.getResult();
+                                  const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
                                   if (f.existsAsFile()) showInfo (proc.importMidiFile (f));
                               });
     };
@@ -404,6 +477,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     {
         const int id = presetBox.getSelectedId();
         if (id <= 0) return;
+        const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
         if (id < 1000)
             showInfo (proc.loadFactoryMelody (id - 1));
         else if (id - 1000 < userPresetFiles.size())
@@ -474,6 +548,9 @@ void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& te
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id)))
         box->addItemList (choice->choices, 1);
     c.ca = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, id, *box);
+    if (id.startsWith ("gen"))
+        box->onChange = [this] { if (! suppressRegen) requestRegen (true); };
+    box->addMouseListener (this, true);
     c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
     c.label->setFont (juce::FontOptions (12.0f));
     c.label->setColour (juce::Label::textColourId, dim);
@@ -490,6 +567,16 @@ void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& tex
     s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
     s->setColour (juce::Slider::rotarySliderFillColourId, id.startsWith ("gen") ? magenta : green);
     c.sa = std::make_unique<APVTS::SliderAttachment> (proc.apvts, id, *s);
+    auto* sl = s.get();
+    s->onValueChange = [this, sl, id]
+    {
+        if (! sl->isMouseOverOrDragging()) return;            // nur echte Bewegungen durch dich
+        showInfo (describe (id) + U ("   [") + sl->getTextFromValue (sl->getValue()) + U ("]"));
+        if (id.startsWith ("gen") && ! suppressRegen) requestRegen (false);
+        if (id == "noteLen" || id == "octShift") stepView.repaint();
+    };
+    s->onDragEnd = [this, id] { if (id.startsWith ("gen") && ! proc.patternFromImport) proc.commitPreview(); };
+    s->addMouseListener (this, true);
     c.label = std::make_unique<juce::Label> (id + "_l", textLabel);
     c.label->setFont (juce::FontOptions (12.0f));
     c.label->setJustificationType (juce::Justification::centred);
@@ -505,6 +592,9 @@ void FractalKeysEditor::addToggle (const juce::String& id, const juce::String& t
     Ctrl c;
     auto b = std::make_unique<juce::ToggleButton> (textLabel);
     c.ba = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, id, *b);
+    if (id.startsWith ("gen"))
+        b->onClick = [this] { requestRegen (true); };
+    b->addMouseListener (this, true);
     addAndMakeVisible (*b);
     c.comp = std::move (b);
     ctrls[id] = std::move (c);
@@ -542,38 +632,95 @@ void FractalKeysEditor::setMode (int m)
 
 void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
 {
+    const auto rf = r.toFloat();
     g.setColour (panel);
-    g.fillRoundedRectangle (r.toFloat(), 8.0f);
-    g.setColour (line);
-    g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    g.fillRoundedRectangle (rf, 10.0f);
+    // Frostkante oben (Licht von oben, wie bei den Eiskristallen)
+    g.setGradientFill (juce::ColourGradient (cyan.withAlpha (0.10f), rf.getX(), rf.getY(), juce::Colours::transparentWhite, rf.getX(), rf.getY() + 40, false));
+    g.fillRoundedRectangle (rf.withHeight (40.0f), 10.0f);
+    g.setColour (line.brighter (0.1f));
+    g.drawRoundedRectangle (rf.reduced (0.5f), 10.0f, 1.0f);
     g.setColour (accent);
-    g.fillRect (r.getX() + 12, r.getY() + 10, 3, 14);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText (title, r.getX() + 20, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
+    g.fillRoundedRectangle ((float) r.getX() + 12, (float) r.getY() + 10, 3.0f, 14.0f, 1.5f);
+    g.setColour (text);
+    g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
+    g.drawText (title, r.getX() + 21, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
+}
+
+// Eiskristall (6 Arme mit Seitenästen) – das Logo
+static void drawCrystal (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col, float thickness)
+{
+    juce::Path p;
+    for (int arm = 0; arm < 6; ++arm)
+    {
+        const float a = juce::MathConstants<float>::twoPi * (float) arm / 6.0f;
+        const juce::Point<float> dir (std::sin (a), -std::cos (a));
+        p.startNewSubPath (c);
+        p.lineTo (c + dir * radius);
+        for (int b = 1; b <= 2; ++b)
+        {
+            const float t = radius * (0.38f + 0.27f * (float) b);
+            const float len = radius * (0.42f - 0.12f * (float) b);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                const float ba = a + (float) side * 0.62f;
+                const juce::Point<float> bdir (std::sin (ba), -std::cos (ba));
+                p.startNewSubPath (c + dir * t);
+                p.lineTo (c + dir * t + bdir * len);
+            }
+        }
+    }
+    g.setColour (col.withAlpha (0.25f));
+    g.strokePath (p, juce::PathStrokeType (thickness * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (col);
+    g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 void FractalKeysEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (bg);
+    const float W = (float) getWidth(), H = (float) getHeight();
+
+    // Himmel: Nachtblau, oben heller
+    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bg, 0, H * 0.75f, false));
+    g.fillAll();
+
+    // Sonne im Gegenlicht oben rechts mit feinen Strahlen
+    const juce::Point<float> sun (W * 0.80f, -30.0f);
+    juce::ColourGradient glow (juce::Colours::white.withAlpha (0.20f), sun.x, sun.y,
+                               juce::Colours::transparentWhite, sun.x + 520.0f, sun.y, true);
+    glow.addColour (0.25, cyan.withAlpha (0.10f));
+    g.setGradientFill (glow);
+    g.fillEllipse (sun.x - 520.0f, sun.y - 520.0f, 1040.0f, 1040.0f);
+    for (int k = 0; k < 9; ++k)
+    {
+        const float a = juce::MathConstants<float>::pi * (0.32f + 0.05f * (float) k);
+        const float len = 260.0f + 60.0f * (float) (k % 3);
+        g.setColour ((k % 3 == 0 ? magenta : cyan).withAlpha (0.045f));
+        g.drawLine (sun.x, sun.y, sun.x + std::cos (a) * len, sun.y + std::sin (a) * len, 2.0f);
+    }
 
     // Kopfzeile
-    g.setColour (panel);
+    g.setColour (panel.withAlpha (0.55f));
     g.fillRect (header);
-    g.setColour (green);
-    g.setFont (juce::FontOptions (21.0f, juce::Font::bold));
-    g.drawText ("FRACTALKEYS", header.getX() + 14, header.getY() + 9, 175, 28, juce::Justification::centredLeft);
+    g.setColour (line);
+    g.drawHorizontalLine (header.getBottom() - 1, 0.0f, W);
+
+    drawCrystal (g, { (float) header.getX() + 30.0f, (float) header.getY() + 32.0f }, 17.0f, cyan, 1.6f);
+    g.setColour (text);
+    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    g.drawText ("FRACTALKEYS", header.getX() + 54, header.getY() + 12, 150, 26, juce::Justification::centredLeft);
     g.setColour (dim);
-    g.setFont (juce::FontOptions (11.0f));
-    g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 16, header.getY() + 38, 175, 16, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (10.5f));
+    g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 55, header.getY() + 36, 150, 14, juce::Justification::centredLeft);
 
     drawPanel (g, panelChords, "AKKORDE", green);
     drawPanel (g, panelArp, "ARP", cyan);
     drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
-    drawPanel (g, panelGen, U ("GENERATOR  ·  Kategorie:"), magenta);
+    drawPanel (g, panelGen, U ("GENERATOR  ·  Kategorie:"), gold);
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
-    g.drawText (U ("Klick: Note setzen/löschen · Ziehen: Ton ändern · Rechtsklick: Step sperren · Shift+Klick: Slide"),
+    g.drawText (U ("Klick: Note setzen/löschen · Ziehen: Ton ändern · Rechtsklick: Step sperren · Shift+Klick: Glide"),
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth(), 16, juce::Justification::centredLeft);
 
     if (dropHighlight)
@@ -721,8 +868,9 @@ void FractalKeysEditor::resized()
     {
         comboIds   = { "genLength", "genRoll", "genFill", "genFillWhere" };
         toggleIds  = { "genEvolve" };
-        knobIdList = { "genJump", "genTension", "genFillLen", "genRange", "genLowOct", "genStaccato", "genVelRand", "genGateRand" };
+        knobIdList = { "genJump", "genTension", "genLegato", "genFillLen", "genRange", "genLowOct", "genStaccato", "genVelRand", "genGateRand" };
         setCtrlLabel ("genJump", U ("Melodie-Anteil"));
+        setCtrlLabel ("genLegato", U ("Glide"));
     }
     else if (cat == 2)   // SCHNELLE MELODIE
     {
@@ -731,6 +879,7 @@ void FractalKeysEditor::resized()
         knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
                        "genVelRand", "genAccent", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
+        setCtrlLabel ("genLegato", U ("Glide"));
     }
     else                 // LEAD
     {
@@ -739,6 +888,7 @@ void FractalKeysEditor::resized()
         knobIdList = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                        "genVelRand", "genAccent", "genGateRand", "genLegato" };
         setCtrlLabel ("genJump", U ("Flach / Wild"));
+        setCtrlLabel ("genLegato", U ("Legato"));
     }
 
     g.removeFromTop (20);
@@ -801,6 +951,7 @@ void FractalKeysEditor::filesDropped (const juce::StringArray& files, int, int)
     for (auto& f : files)
         if (f.endsWithIgnoreCase (".mid") || f.endsWithIgnoreCase (".midi"))
         {
+            const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
             showInfo (proc.importMidiFile (juce::File (f)));
             return;
         }
@@ -823,7 +974,10 @@ void FractalKeysEditor::setCtrlLabel (const juce::String& id, const juce::String
 
 void FractalKeysEditor::setCategory (int c)
 {
-    proc.setParamIndex ("cat", c);
+    {
+        const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
+        proc.setParamIndex ("cat", c);
+    }
     proc.dice();   // sofort ein passendes Pattern für die neue Kategorie
     static const char* hints[] = {
         "LEAD: Rhythmus-Zellen nach der Methode „erst Rhythmus, dann Töne“.",
@@ -832,8 +986,90 @@ void FractalKeysEditor::setCategory (int c)
     showInfo (U (hints[juce::jlimit (0, 2, c)]));
 }
 
+void FractalKeysEditor::requestRegen (bool commit)
+{
+    regenPending = true;
+    regenCommit = regenCommit || commit;
+}
+
+juce::String FractalKeysEditor::describe (const juce::String& id) const
+{
+    const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
+    static const std::map<juce::String, const char*> d = {
+        { "root",        "Grundton: der Ton, um den sich alles dreht (Tonart)." },
+        { "scale",       "Skala: welche Töne erlaubt sind – alle erzeugten und gespielten Noten bleiben darin." },
+        { "keymap",      "Tasten: Einrasten = falsche Töne werden korrigiert, Nur weiße Tasten = C3 ist der Grundton." },
+        { "noteLen",     "Notenlänge: alle erzeugten Noten kürzer (links) oder länger (rechts) – siehst du direkt in der Pianoroll." },
+        { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
+        { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
+        { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
+        { "chordInv",    "Umkehrung: welcher Akkordton unten liegt – gleiche Töne, andere Klangfarbe." },
+        { "arpOct",      "Arp-Oktaven: über wie viele Oktaven der Arp läuft." },
+        { "arpGate",     "Arp-Länge: wie lang jede Arp-Note klingt." },
+        { "patOct",      "Pattern-Oktave: verschiebt das live gespielte Pattern." },
+        { "genComplex",  "Komplexität: wie stark der Rhythmus aufgeteilt wird – von einer Note pro Kick bis „wie Sprache“." },
+        { "genPhrase",   "Phrase: Länge eines rhythmischen Satzes, der sich wiederholt." },
+        { "genLength",   "Länge: Gesamtlänge des Patterns (16 Steps = 1 Takt bei 1/16)." },
+        { "genStructure","Struktur: wie Phrasen sich wiederholen – gleich, Frage-Antwort oder leicht verändert." },
+        { "genTone",     "Töne: ein Ton, Oktaven, Grundton-Quinte-Oktave oder freie Melodie in der Skala." },
+        { "genRhythm",   "Rhythmus: Zellen nach der „erst Rhythmus“-Methode oder Zufall pro Step." },
+        { "genEnding",   "Abschluss: zwei kurze Noten am Phrasenende geben Balance." },
+        { "genStaccato", "Staccato: links lange Noten, rechts kurze, knackige Noten." },
+        { "genDensity",  "Dichte: links mehr Pausen, rechts mehr Noten." },
+        { "genRange",    "Umfang: über wie viele Oktaven sich die Töne bewegen dürfen." },
+        { "genLowOct",   "Tiefste Oktave: schiebt den Tonbereich nach unten oder oben." },
+        { "genAnchor",   "Anker Kick: wie oft die Note auf der Kick auf dem Grundton bleibt." },
+        { "genTension",  "Spannung: Spannungstöne vor der Rückkehr zum Grundton – hält den Hörer bei der Stange." },
+        { "genFillLen",  "Fill-Länge: wie viele Beats der Bass-Fill am Ende dauert." },
+        { "genVelRand",  "Velocity-Zufall: wie unterschiedlich laut die Noten sind." },
+        { "genAccent",   "Akzente: betonte Noten auf den Beats." },
+        { "genGateRand", "Längen-Zufall: wie unterschiedlich lang die Noten sind." },
+        { "genRoll",     "Bass-Rhythmus: wie viele Bassnoten zwischen den Kicks liegen." },
+        { "genFill",     "Bass-Fill: Übergang am Takt-/Phrasenende – bei „Zufall“ jedes Würfeln anders." },
+        { "genFillWhere","Fill wo: nur am Ende, alle 2 Takte oder in jedem Takt." },
+        { "genEvolve",   "Entwicklung: am Anfang statisch, gegen Ende mehr Bewegung." },
+        { "genMotif",    "Motiv-Länge: wie viele Töne das kleine Motiv hat, das durch die Skala wandert." },
+        { "genContour",  "Motiv-Richtung: wohin das Motiv wandert – aufwärts, abwärts, Welle, Pendel oder Zufall." },
+        { "expLoops",    "Wiederholungen: wie oft das Pattern im exportierten MIDI-Clip steht." },
+        { "expEvolve",   "Entwicklung im Clip: jede Wiederholung bekommt eine eigene Variante." },
+        { "liveEvolve",  "Entwicklung live: beim Spielen/Auto-Play laufen 8 Varianten nacheinander." },
+    };
+    if (id == "genJump")
+        return U (cat == 1 ? "Melodie-Anteil: wie oft die Bassline nach oben in die Melodie springt."
+                 : cat == 2 ? "Sprünge: wie oft Oktav-Spitzen und größere Sprünge vorkommen."
+                            : "Flach / Wild: links kleine Schritte und Wiederholungen, rechts große Sprünge.");
+    if (id == "genLegato")
+        return U (cat == 0 ? "Legato: Anteil der Noten, die in die nächste übergehen – sichtbar als Linie."
+                           : "Glide: Noten gleiten in die nächste Tonhöhe – die Linie zeigt den Pitch-Verlauf. Im Synth Mono + Portamento/Legato aktivieren.");
+    auto it = d.find (id);
+    return it != d.end() ? U (it->second) : juce::String();
+}
+
+void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
+{
+    for (auto& [id, c] : ctrls)
+        if (c.comp.get() == e.eventComponent || (c.comp != nullptr && c.comp->isParentOf (e.eventComponent)))
+        {
+            const auto text = describe (id);
+            if (text.isNotEmpty()) showInfo (text);
+            return;
+        }
+}
+
 void FractalKeysEditor::timerCallback()
 {
+    if (regenPending)
+    {
+        regenPending = false;
+        if (proc.regeneratePreview())
+        {
+            if (regenCommit) proc.commitPreview();
+        }
+        else
+            showInfo (U ("Geladene Melodie bleibt erhalten – die Regler wirken beim nächsten WÜRFELN. Zum Verändern: Variieren / Nur Töne."));
+        regenCommit = false;
+    }
+
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
     if (cat != lastCategory)
     {

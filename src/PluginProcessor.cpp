@@ -241,7 +241,25 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
 void FractalKeysProcessor::dice()
 {
     const auto old = getPattern();
+    genSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+    generator.setSeed (genSeed);
+    patternFromImport = false;
     setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), true);
+}
+
+bool FractalKeysProcessor::regeneratePreview()
+{
+    // Gleicher Zufallswert wie beim letzten Würfeln -> beim Drehen ändert sich nur, was der Regler beeinflusst.
+    if (patternFromImport) return false;
+    const auto old = getPattern();
+    generator.setSeed (genSeed);
+    setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), false);
+    return true;
+}
+
+void FractalKeysProcessor::commitPreview()
+{
+    history.push (getPattern());
 }
 
 void FractalKeysProcessor::diceRhythm()
@@ -358,6 +376,7 @@ juce::String FractalKeysProcessor::importMelody (const std::vector<MelodyNote>& 
     const int base = (baseOctave() + 2) * key.size();
     auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
     setPattern (p, true);
+    patternFromImport = true;
     lastPresetName = name;
 
     return name + U8 (" geladen: ") + juce::String (noteNames()[(size_t) key.root]) + " "
@@ -439,6 +458,7 @@ juce::String FractalKeysProcessor::loadUserPreset (const juce::File& file)
     juce::MemoryBlock mb;
     if (! file.loadFileAsData (mb)) return U8 ("Preset konnte nicht geladen werden.");
     setStateInformation (mb.getData(), (int) mb.getSize());
+    patternFromImport = true;
     lastPresetName = file.getFileNameWithoutExtension();
     return U8 ("Preset geladen: ") + lastPresetName;
 }
@@ -824,7 +844,10 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         apvts.replaceState (state);
         Pattern p;
         if (Pattern::deserialise (pat, p))
+        {
             setPattern (p, true);
+            patternFromImport = true;   // gespeichertes Pattern nicht durch Regler-Vorschau überschreiben
+        }
     }
 }
 

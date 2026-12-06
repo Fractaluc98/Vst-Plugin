@@ -111,11 +111,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("genMotif", "Motiv-Länge", 2, 8, 4);
     choice ("genContour", "Motiv-Richtung", toSA (contourNames()), 0);
     choice ("genComplex", String::fromUTF8 ("Komplexität").toRawUTF8(), toSA (complexityNames()), 2);
-    choice ("genPhrase", "Phrase", { "1 Beat", "2 Beats", "1 Takt" }, 1);
+    choice ("genPhrase", "Phrase", { "2 Beats", "1 Takt", "2 Takte" }, 0);
+    choice ("genLevel", "Stufe", toSA (leadLevelNames()), 3);
+    choice ("genAnswer", "Wiederholung", toSA (leadAnswerNames()), 0);
     boolean ("genEnding", "Abschluss", true);
     real ("genStaccato", "Staccato", 0.0f, 1.0f, 0.35f);
     real ("genDensity", "Dichte", 0.0f, 1.0f, 0.75f);
-    choice ("genTone", String::fromUTF8 ("Töne").toRawUTF8(), toSA (toneModeNames()), 1);
+    choice ("genTone", String::fromUTF8 ("Töne").toRawUTF8(), toSA (toneModeNames()), 0);
     integer ("genRange", "Tonumfang (Okt.)", 1, 4, 1);
     integer ("genLowOct", "Tiefste Oktave", -2, 2, 0);
     real ("genJump", String::fromUTF8 ("Flach / Wild").toRawUTF8(), 0.0f, 1.0f, 0.3f);
@@ -145,7 +147,7 @@ FractalKeysProcessor::FractalKeysProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "FractalKeys", createLayout())
 {
-    pattern = generator.generate (currentGeneratorSettings(), currentKey().size());
+    pattern = isLead() ? makeLeadPattern() : generator.generate (currentGeneratorSettings(), currentKey().size());
     history.push (pattern);
     patternVersion++;
 }
@@ -178,7 +180,7 @@ GeneratorSettings FractalKeysProcessor::currentGeneratorSettings() const
 {
     GeneratorSettings g;
     static const int lengths[] = { 8, 16, 32, 64 };
-    static const int phrases[] = { 4, 8, 16 };
+    static const int phrases[] = { 8, 16, 32 };
     g.length       = lengths[juce::jlimit (0, 3, param ("genLength"))];
     switch ((Category) param ("cat"))
     {
@@ -264,8 +266,80 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     patternVersion++;
 }
 
+LeadSettings FractalKeysProcessor::currentLeadSettings() const
+{
+    const auto g = currentGeneratorSettings();
+    LeadSettings s;
+    s.length = g.length;
+    s.phrase = std::min (g.phraseSteps, g.length);
+    s.level = param ("genLevel") + 1;
+    s.ending = flag ("genEnding");
+    s.answer = param ("genAnswer");
+    s.tone = g.tone;
+    s.rangeOctaves = g.rangeOctaves;
+    s.lowestOctave = g.lowestOctave;
+    s.jumpiness = g.jumpiness;
+    s.staccato = g.staccato;
+    s.velRandom = g.velRandom;
+    s.accent = g.accent;
+    s.legato = g.legato;
+    return s;
+}
+
+bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
+
+Pattern FractalKeysProcessor::makeLeadPattern()
+{
+    const auto s = currentLeadSettings();
+    lead::Blocks blocks;
+    if (! leadOverride.empty() && leadOverrideLevel == s.level && leadOverridePhrase == s.phrase)
+        blocks = leadOverride;                               // getauschte/geteilte Blöcke behalten
+    else
+    {
+        leadOverride.clear();
+        std::mt19937 r (leadRhythmSeed);
+        blocks = lead::makeBlocks (s.phrase, 0, s.level, s.ending, r);
+    }
+    return lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed);
+}
+
+juce::String FractalKeysProcessor::leadBlockAction (int which)
+{
+    if (! isLead()) return {};
+    const auto s = currentLeadSettings();
+    auto blocks = lead::blocksFromPattern (getPattern(), s.phrase);
+    std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
+    const auto before = blocks;
+    if (which == 0)      blocks = lead::swapBlocks (blocks, s.level, s.ending, r);
+    else if (which == 1) blocks = lead::splitBlocks (blocks, s.level, s.ending, r);
+    else                 blocks = lead::mergeBlocks (blocks, s.level, s.ending, r);
+    leadOverride = blocks;
+    leadOverrideLevel = s.level;
+    leadOverridePhrase = s.phrase;
+    patternFromImport = false;
+    setPattern (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed), true);
+    if (blocks == before)
+        return juce::String::fromUTF8 (which == 0 ? "Bei diesen Blöcken gibt es keine andere passende Reihenfolge – erst Teilen."
+                                     : which == 1 ? "Nichts mehr zu teilen – alles sind schon Sechzehntel."
+                                                  : "Nichts zum Zusammenfügen.");
+    juce::String txt;
+    for (int l : blocks) txt << (l == 4 ? "lang " : l == 3 ? "punktiert " : l == 2 ? "mittel " : "kurz ");
+    return juce::String::fromUTF8 (which == 0 ? "Blöcke getauscht: " : which == 1 ? "Geteilt: " : "Zusammengefügt: ") + txt.trim();
+}
+
 void FractalKeysProcessor::dice()
 {
+    if (isLead())
+    {
+        auto& rnd = juce::Random::getSystemRandom();
+        leadRhythmSeed = (uint32_t) rnd.nextInt();
+        leadPitchSeed = (uint32_t) rnd.nextInt();
+        leadAnswerSeed = (uint32_t) rnd.nextInt();
+        leadOverride.clear();
+        patternFromImport = false;
+        setPattern (makeLeadPattern(), true);
+        return;
+    }
     const auto old = getPattern();
     genSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     generator.setSeed (genSeed);
@@ -277,6 +351,7 @@ bool FractalKeysProcessor::regeneratePreview()
 {
     // Gleicher Zufallswert wie beim letzten Würfeln -> beim Drehen ändert sich nur, was der Regler beeinflusst.
     if (patternFromImport) return false;
+    if (isLead()) { setPattern (makeLeadPattern(), false); return true; }
     const auto old = getPattern();
     generator.setSeed (genSeed);
     setPattern (generator.generate (currentGeneratorSettings(), currentKey().size(), &old), false);
@@ -290,11 +365,32 @@ void FractalKeysProcessor::commitPreview()
 
 void FractalKeysProcessor::diceRhythm()
 {
+    if (isLead())
+    {
+        leadRhythmSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+        leadAnswerSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+        leadOverride.clear();
+        patternFromImport = false;
+        setPattern (makeLeadPattern(), true);
+        return;
+    }
     setPattern (generator.rerollRhythm (currentGeneratorSettings(), getPattern()), true);
 }
 
 void FractalKeysProcessor::diceNotes()
 {
+    if (isLead())
+    {
+        // neue Töne, gleicher Rhythmus (auch nach Tauschen/Teilen)
+        const auto s = currentLeadSettings();
+        leadOverride = lead::blocksFromPattern (getPattern(), s.phrase);
+        leadOverrideLevel = s.level;
+        leadOverridePhrase = s.phrase;
+        leadPitchSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+        patternFromImport = false;
+        setPattern (makeLeadPattern(), true);
+        return;
+    }
     setPattern (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern()), true);
 }
 
@@ -307,7 +403,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const auto p = getPattern();
     static const int loopCounts[] = { 1, 2, 4, 8, 16 };
     const int loops = loopCounts[juce::jlimit (0, 4, param ("expLoops"))];
-    const bool evolve = flag ("expEvolve") && loops > 1;
+    const bool evolve = flag ("expEvolve") && loops > 1 && ! isLead();   // Lead: Wiederholung/Antwort steckt im Pattern
     const bool bass = (Category) param ("cat") == Category::Bassline;
     const uint32_t seed = (uint32_t) juce::Time::currentTimeMillis();
     const double stepBeats = stepLengthBeats ("patRate");

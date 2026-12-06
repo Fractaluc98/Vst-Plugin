@@ -162,6 +162,9 @@ private:
     void setCtrlLabel (const juce::String& id, const juce::String& text);
     juce::TextButton diceButton { juce::String::fromUTF8 ("WÜRFELN") };
     juce::TextButton rhythmButton { "Nur Rhythmus" };
+    juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
+    juce::TextButton splitButton { "Teilen" };
+    juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
     juce::TextButton backButton { "<" }, fwdButton { ">" };
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };

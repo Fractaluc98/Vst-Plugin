@@ -81,11 +81,24 @@ Die Vorschau unten zeigt, was aus dem Grundton bzw. Grundakkord wird. Ist ARP an
 Oben im Generator wählst du die **Kategorie**. Jede zeigt nur ihre passenden Regler, hat ihre eigene Oktave und würfelt beim Umschalten sofort ein passendes Pattern.
 
 ### LEAD (Oktave 3)
-Methode „erst Rhythmus, dann Töne“:
-1. **Komplexität:** *Jeder Kick* → *Groß + Mittel* → *Aufgeteilt* → *Unregelmäßig* → *Wie Sprache*
-2. **Phrase** (Standard 2 Beats), **Abschluss** (zwei kurze Noten am Ende für Balance)
-3. **Struktur:** *Wiederholen (A A)*, *Frage-Antwort (A B)*, *Variation (A A')*
-4. **Töne:** *Ein Ton* → *Oktaven* → *Grundton-Quinte-Oktave* → *Melodie (Skala)*
+Methode „erst Rhythmus, dann Töne“. Am Anfang liegen alle Noten auf dem Grundton.
+
+1. **Phrase:** 2 Beats (Standard), 1 Takt oder 2 Takte. Die Phrase wiederholt sich über das Pattern.
+2. **Stufe:**
+   1. Pro Kick
+   2. Geteilt (ein Viertel wird zu zwei Achteln)
+   3. Achtel
+   4. Sechzehntel (klein, mittel, groß)
+   5. Wörter
+   6. Fallen (Noten neben dem Beat, groovig)
+3. **WÜRFELN** erzeugt einen neuen Rhythmus der gewählten Stufe. Die Töne bleiben dabei gleich.
+4. **Blöcke tauschen:** gleiche Blöcke, andere Reihenfolge.
+5. **Teilen:** ein Block wird feiner. **Zusammenfügen:** zwei Blöcke werden zu einem.
+6. **Abschluss:** Die Phrase endet mit einer längeren Note und hat dadurch Balance.
+7. **Wiederholung:**
+   - *Gleich:* jede Phrase identisch
+   - *Antwort:* Jede zweite Phrase behält den Anfang und endet anders.
+8. **Töne** erst danach: *Ein Ton* → *Oktaven* → *Grundton-Quinte-Oktave* → *Melodie*. „Nur Töne“ würfelt neue Töne, der Rhythmus bleibt.
 
 ### BASSLINE (Oktave 0)
 Rolling Bass in zwei Schichten:

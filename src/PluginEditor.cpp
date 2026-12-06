@@ -974,6 +974,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     }
     addCombo ("genComplex", U ("Komplexität"));
     addCombo ("genPhrase", "Phrase");
+    addCombo ("genAnswer", "Wiederholung");
+    addKnob ("genLevel", "Stufe");
     addCombo ("genLength", U ("Länge"));
     addCombo ("genStructure", "Struktur");
     addCombo ("genTone", U ("Töne"));
@@ -1001,6 +1003,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     diceButton.setColour (juce::TextButton::textColourOffId, bg);
     diceButton.onClick = [this] { proc.dice(); };
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
+    swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
+    splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
+    mergeButton.onClick = [this] { showInfo (proc.leadBlockAction (2)); };
+    swapButton.setColour (juce::TextButton::buttonColourId, panelHi.brighter (0.15f));
     notesButton.onClick = [this] { proc.diceNotes(); };
     varyButton.onClick = [this] { proc.vary(); showInfo (U ("Variation: Rhythmus bleibt, einige Töne bewegen sich in der Skala.")); };
     importButton.onClick = [this]
@@ -1075,7 +1081,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &diceButton, &rhythmButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+    for (auto* b : { &diceButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
 
@@ -1387,6 +1393,10 @@ void FractalKeysEditor::resized()
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
                                                              &unlockButton, &clearButton, &stepView })
         c->setVisible (genView);
+    const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
+    for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
+    rhythmButton.setVisible (genView && ! leadView);
+    varyButton.setVisible (genView && ! leadView);
     arpView.setVisible (! genView);
     static const char* arpKnobs[] = { "arpSteps", "arpChance", "arpRepeats", "arpOffset", "arpShift", "arpRange" };
     for (auto* id : arpKnobs) showCtrl (id, ! genView);
@@ -1411,7 +1421,8 @@ void FractalKeysEditor::resized()
         static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                                           "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif" };
+                                           "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
+                                           "genLevel", "genAnswer" };
         for (auto* id : allGenIds) showCtrl (id, false);
         a.removeFromTop (22);
         auto knobs = a.removeFromTop (84);
@@ -1426,13 +1437,26 @@ void FractalKeysEditor::resized()
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
-    diceButton.setBounds (buttons.removeFromLeft (130).reduced (0, 2));
+    diceButton.setBounds (buttons.removeFromLeft (120).reduced (0, 2));
     buttons.removeFromLeft (8);
-    rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
-    buttons.removeFromLeft (4);
-    notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
-    buttons.removeFromLeft (4);
-    varyButton.setBounds (buttons.removeFromLeft (80).reduced (0, 2));
+    if (leadView)
+    {
+        swapButton.setBounds (buttons.removeFromLeft (124).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        splitButton.setBounds (buttons.removeFromLeft (66).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        mergeButton.setBounds (buttons.removeFromLeft (112).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        notesButton.setBounds (buttons.removeFromLeft (86).reduced (0, 2));
+    }
+    else
+    {
+        rhythmButton.setBounds (buttons.removeFromLeft (110).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        notesButton.setBounds (buttons.removeFromLeft (90).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        varyButton.setBounds (buttons.removeFromLeft (80).reduced (0, 2));
+    }
     buttons.removeFromLeft (12);
     backButton.setBounds (buttons.removeFromLeft (32).reduced (0, 2));
     historyLabel.setBounds (buttons.removeFromLeft (56));
@@ -1455,13 +1479,15 @@ void FractalKeysEditor::resized()
     place ("expLoops", side.removeFromTop (46));
     side.removeFromTop (2);
     place ("expEvolve", side.removeFromTop (24));
+    showCtrl ("expEvolve", ! leadView);   // Lead: Wiederholung/Antwort ist im Pattern
 
     // ---- Regler je nach Kategorie ----
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
     static const char* allGen[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
                                     "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                     "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                                    "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif" };
+                                    "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
+                                    "genLevel", "genAnswer" };
     for (auto* id : allGen) showCtrl (id, false);
 
     std::vector<const char*> comboIds, toggleIds, knobIdList;
@@ -1484,11 +1510,10 @@ void FractalKeysEditor::resized()
     }
     else                 // LEAD
     {
-        comboIds   = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone" };
+        comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                       "genVelRand", "genAccent", "genGateRand", "genLegato" };
-        setCtrlLabel ("genJump", U ("Flach / Wild"));
+        knobIdList = { "genLevel", "genStaccato", "genJump", "genRange", "genLowOct", "genVelRand", "genAccent", "genLegato" };
+        setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Legato"));
     }
 
@@ -1581,7 +1606,7 @@ void FractalKeysEditor::setCategory (int c)
     }
     proc.dice();   // sofort ein passendes Pattern für die neue Kategorie
     static const char* hints[] = {
-        "LEAD: Rhythmus-Zellen nach der Methode „erst Rhythmus, dann Töne“.",
+        "LEAD: erst Rhythmus, dann Töne – Stufe wählen, WÜRFELN, Blöcke tauschen/teilen; Töne kommen danach.",
         "BASSLINE: Rolling Bass, erste Note nach der Kick = Grundton, oben Melodie, Fills am Ende.",
         "SCHNELLE MELODIE: kurzes Motiv in 1/16 oder 1/32, wandert durch die Skala." };
     showInfo (U (hints[juce::jlimit (0, 2, c)]));
@@ -1618,12 +1643,14 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "arpRate",     "Arp-Tempo: Notenwert pro Arp-Ton – 1/16 typisch, 1/32 für schnelle Hitech-Läufe, T = Triolen." },
         { "patRate",     "Pattern-Tempo: Notenwert pro Step – 1/16 typisch, 1/32 doppelt so schnell, T = Triolen." },
         { "genComplex",  "Komplexität: wie stark der Rhythmus aufgeteilt wird – von einer Note pro Kick bis „wie Sprache“." },
-        { "genPhrase",   "Phrase: Länge eines rhythmischen Satzes, der sich wiederholt." },
+        { "genPhrase",   "Phrase: Länge eines rhythmischen Satzes (2 Beats wie im Video, 1 Takt oder 2 Takte), der sich wiederholt." },
+        { "genLevel",    "Stufe: 1 eine Note pro Kick · 2 ein Viertel geteilt · 3 Achtel · 4 mit Sechzehnteln · 5 „Wörter“ · 6 „Fallen“ (neben dem Beat, groovig)." },
+        { "genAnswer",   "Wiederholung: Gleich = jede Phrase identisch. Antwort = jede zweite Phrase behält den Anfang und endet anders." },
         { "genLength",   "Länge: Gesamtlänge des Patterns (16 Steps = 1 Takt bei 1/16)." },
         { "genStructure","Struktur: wie Phrasen sich wiederholen – gleich, Frage-Antwort oder leicht verändert." },
-        { "genTone",     "Töne: ein Ton, Oktaven, Grundton-Quinte-Oktave oder freie Melodie in der Skala." },
+        { "genTone",     "Töne: erst ein Ton (straight), dann Oktaven, Grundton-Quinte-Oktave oder Melodie – der Rhythmus bleibt gleich." },
         { "genRhythm",   "Rhythmus: Zellen nach der „erst Rhythmus“-Methode oder Zufall pro Step." },
-        { "genEnding",   "Abschluss: zwei kurze Noten am Phrasenende geben Balance." },
+        { "genEnding",   "Abschluss: die Phrase endet mit einer längeren Note – nach dem „Fallen“ kommt wieder Balance." },
         { "genStaccato", "Staccato: links lange Noten, rechts kurze, knackige Noten." },
         { "genDensity",  "Dichte: links mehr Pausen, rechts mehr Noten." },
         { "genRange",    "Umfang: über wie viele Oktaven sich die Töne bewegen dürfen." },

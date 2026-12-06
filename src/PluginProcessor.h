@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "core/Melody.h"
 #include "core/StepArp.h"
+#include "core/LeadBlocks.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -52,6 +53,9 @@ public:
     bool patternFromImport = false; // geladene Melodie -> Regler überschreiben sie nicht
     void diceRhythm();
     void diceNotes();
+    juce::String leadBlockAction (int which);   // 0 = tauschen, 1 = teilen, 2 = zusammenfügen
+    psy::LeadSettings currentLeadSettings() const;
+    bool isLead() const;
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }
@@ -107,6 +111,10 @@ private:
     psy::Generator generator { (uint32_t) juce::Time::currentTimeMillis() };
     psy::PatternHistory history;
     uint32_t genSeed = 1;
+    uint32_t leadRhythmSeed = 11, leadPitchSeed = 23, leadAnswerSeed = 37;
+    psy::lead::Blocks leadOverride;
+    int leadOverrideLevel = 0, leadOverridePhrase = 0;
+    psy::Pattern makeLeadPattern();
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };

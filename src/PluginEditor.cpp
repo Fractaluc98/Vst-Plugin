@@ -1281,7 +1281,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         resized(); repaint();
     };
     addAndMakeVisible (expertButton);
-    diceButton.onClick = [this] { proc.dice(); };
+    diceButton.onClick = [this]
+    {
+        const auto sel = stepView.selection();
+        if (sel.empty()) proc.dice();
+        else showInfo (proc.diceSelection (sel));
+        stepView.repaint();
+    };
+    fillButton.setColour (juce::TextButton::buttonColourId, cyan.darker (0.6f));
+    fillButton.setTooltip (U ("Bass-Fill in den markierten Bereich setzen (Art: Regler Bass-Fill, Zufall = jedes Mal anders)"));
+    fillButton.onClick = [this] { showInfo (proc.fillSelection (stepView.selection())); stepView.repaint(); };
+    addChildComponent (fillButton);
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
     splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
@@ -1463,6 +1473,21 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("musterMessiaen", "Messiaen-Modus");
     addToggle ("musterPole", U ("+ Pol (aufwärts) / aus = − Pol gespiegelt"));
     addToggle ("musterSnap", U ("In meine Skala einrasten"));
+    addCombo ("journeyRate", U ("Reise-Tempo"));
+    addKnob ("journeyMs", U ("Frei (ms)"));
+    addCombo ("journeyBars", U ("Länge pro Kapitel"));
+    addKnob ("journeyOct", U ("Oktave"));
+    addToggle ("journeySoft", U ("Cluster weich (max. 4 Töne)"));
+    for (int c = 0; c < 7; ++c)
+    {
+        chapterButtons[c].setButtonText (juce::String (c + 1) + " " + U (psy::journey::chapterNames()[(size_t) c]));
+        chapterButtons[c].setClickingTogglesState (true);
+        chapterButtons[c].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857));
+        chapterButtons[c].setColour (juce::TextButton::textColourOnId, bg);
+        chapterButtons[c].setTooltip (U ("Kapitel an/aus – nur eins an = dieses Kapitel in Schleife"));
+        chapterAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "jCh" + juce::String (c), chapterButtons[c]));
+        addChildComponent (chapterButtons[c]);
+    }
     addToggle ("progOn", U ("Akkordfolge spielen (Taste halten)"));
     addCombo ("chordLen", U ("Länge pro Akkord"));
     const char* subNames[] = { "MUSTER", "AKKORDE", "SEQUENZER" };
@@ -1885,6 +1910,7 @@ void FractalKeysEditor::resized()
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
     const bool bassView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
+    fillButton.setVisible (bassView);
     libraryBox.setVisible (bassView);
     libFolderButton.setVisible (bassView);
     rhythmButton.setVisible (genView && ! leadView);
@@ -1900,6 +1926,8 @@ void FractalKeysEditor::resized()
     static const char* chordIdsB[] = { "progOn", "chordLen" };
     for (int i = 0; i < 3; ++i) subTabs[i].setVisible (! genView);
     for (auto* id : musterIds) showCtrl (id, ! genView && subPage == 0);
+    for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft" }) showCtrl (id, false);
+    for (auto& b : chapterButtons) b.setVisible (false);
     for (auto* id : chordIdsB) showCtrl (id, ! genView && subPage == 1);
     musterView.setVisible (! genView && subPage == 0);
     chordWheel.setVisible (! genView && subPage == 1);
@@ -1936,16 +1964,40 @@ void FractalKeysEditor::resized()
 
         if (subPage == 0)
         {
+            const bool reise = proc.journeyActive();
+            for (auto* id : { "musterRay", "musterMessiaen", "musterPole" }) showCtrl (id, ! reise);
+            for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft" }) showCtrl (id, reise);
+            for (auto& b : chapterButtons) b.setVisible (reise);
             auto left = a.removeFromLeft (250);
             a.removeFromLeft (10);
             place ("arpMuster", left.removeFromTop (46));
             left.removeFromTop (6);
-            place ("musterRay", left.removeFromTop (46));
-            left.removeFromTop (6);
-            place ("musterMessiaen", left.removeFromTop (46));
-            left.removeFromTop (10);
-            place ("musterPole", left.removeFromTop (26));
-            place ("musterSnap", left.removeFromTop (26));
+            if (reise)
+            {
+                place ("journeyRate", left.removeFromTop (46));
+                left.removeFromTop (6);
+                place ("journeyBars", left.removeFromTop (46));
+                left.removeFromTop (6);
+                auto kn = left.removeFromTop (84);
+                place ("journeyMs", kn.removeFromLeft (92));
+                place ("journeyOct", kn.removeFromLeft (92));
+                left.removeFromTop (4);
+                place ("journeySoft", left.removeFromTop (26));
+                place ("musterSnap", left.removeFromTop (26));
+                auto chap = a.removeFromBottom (30);
+                a.removeFromBottom (6);
+                const int cw = chap.getWidth() / 7;
+                for (auto& b : chapterButtons) b.setBounds (chap.removeFromLeft (cw).reduced (2, 0));
+            }
+            else
+            {
+                place ("musterRay", left.removeFromTop (46));
+                left.removeFromTop (6);
+                place ("musterMessiaen", left.removeFromTop (46));
+                left.removeFromTop (10);
+                place ("musterPole", left.removeFromTop (26));
+                place ("musterSnap", left.removeFromTop (26));
+            }
             musterView.setBounds (a);
         }
         else if (subPage == 1)
@@ -1989,6 +2041,12 @@ void FractalKeysEditor::resized()
     diceButton.setBounds (buttons.removeFromLeft (100).reduced (0, 2));
     buttons.removeFromLeft (4);
     glitchButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
+    fillButton.setVisible (bassView);
+    if (bassView)
+    {
+        buttons.removeFromLeft (4);
+        fillButton.setBounds (buttons.removeFromLeft (52).reduced (0, 2));
+    }
     buttons.removeFromLeft (4);
     flatButton.setBounds (buttons.removeFromLeft (56).reduced (0, 2));
     buttons.removeFromLeft (8);
@@ -2351,6 +2409,13 @@ void FractalKeysEditor::timerCallback()
         else
             showInfo (U ("Geladene Melodie bleibt erhalten – die Regler wirken beim nächsten WÜRFELN. Zum Verändern: Variieren / Nur Töne."));
         regenCommit = false;
+    }
+
+    const int musterNow = juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load());
+    if (musterNow != lastMusterShown)
+    {
+        lastMusterShown = musterNow;
+        if (page == 1) { resized(); repaint(); }
     }
 
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());

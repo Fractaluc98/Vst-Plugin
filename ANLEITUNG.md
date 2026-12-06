@@ -182,3 +182,16 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 - **Zufall** (neben Min/Max) würfelt nur die Velocity neu – für die markierten Noten oder alle.
 - **EXPERTE ▸** klappt die Profi-Knöpfe auf: Blöcke tauschen / teilen / zusammenfügen, Nur Töne (Lead) bzw. Nur Rhythmus / Nur Töne / Variieren.
 - Auf der Seite **ARP & AKKORDE** läuft der Generator nicht: eine Taste spielt das Muster (Unterseite MUSTER) bzw. die Akkordfolge (Unterseite AKKORDE). Zurück auf GENERATOR ist alles wie vorher.
+
+## STERN-REISE (ARP & AKKORDE → MUSTER → Muster „Stern-Reise“)
+Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton, und das Bild baut sich mit:
+1 Spirale · 2 Mutter-Skalen (+ Pol) · 3 Spiegel (− Pol) · 4 Quarten → Quinten · 5 Dur & Moll · 6 Terz-DNA · 7 Torus.
+- **Reise-Tempo**: 1/4 … 1/32 (zum Song-BPM) oder „Frei (ms)“.
+- **Länge pro Kapitel**: Natürlich (auf ganze Takte aufgefüllt) oder genau 1/2/4/8 Takte – passt ins Arrangement.
+- **Kapitel-Knöpfe** unten: an/aus. Nur eins an = dieses Kapitel in Schleife (z. B. „Dur & Moll“ als Pad).
+- **Oktave**, **Cluster weich** (Zusammenklänge max. 4 Töne), **In meine Skala einrasten**, Velocity Min/Max gilt auch hier.
+- Loslassen stoppt; mit „Halten (Latch)“ läuft sie weiter. **MIDI speichern / ziehen** exportiert die ganze Reise.
+
+## Auswahl: Würfeln & Fill
+- Noten markieren + **WÜRFELN** = nur dieser Bereich wird neu (Rhythmus und Töne), der Rest bleibt.
+- Bassline: Noten markieren + **FILL** = in genau diesen Bereich kommt ein Bass-Fill (Art über den Regler „Bass-Fill“, Zufall = jedes Mal anders, manchmal als durchgehender Lauf).

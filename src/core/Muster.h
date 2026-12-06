@@ -19,11 +19,11 @@
 
 namespace psy
 {
-enum class Muster { Klassisch = 0, Stern, Torus, Helix, Coltrane, Messiaen };
+enum class Muster { Klassisch = 0, Stern, Torus, Helix, Coltrane, Messiaen, Reise };
 
 inline const std::vector<const char*>& musterNames()
 {
-    static const std::vector<const char*> n = { "Klassisch (gehaltene Töne)", "Stern", "Torus", "Helix (endlos)", "Coltrane-Dreieck", "Messiaen-Modus" };
+    static const std::vector<const char*> n = { "Klassisch (gehaltene Töne)", "Stern", "Torus", "Helix (endlos)", "Coltrane-Dreieck", "Messiaen-Modus", "Stern-Reise (eine Taste = ganze Geschichte)" };
     return n;
 }
 

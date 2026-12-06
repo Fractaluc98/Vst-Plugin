@@ -134,6 +134,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("musterSnap", "In meiner Skala", false);
     choice ("musterMessiaen", "Messiaen-Modus", toSA (messiaenNames()), 1);
     boolean ("progOn", "Akkordfolge spielen", false);
+    choice ("journeyRate", "Reise-Tempo", StringArray { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "Frei (ms)" }, 1);
+    real ("journeyMs", "Reise-Tempo frei (ms)", 60.0f, 1200.0f, 320.0f);
+    choice ("journeyBars", "Reise: Länge pro Kapitel", StringArray { String::fromUTF8 ("Natürlich"), "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 0);
+    integer ("journeyOct", "Reise: Oktave", -2, 2, 0);
+    boolean ("journeySoft", "Reise: Cluster weich", true);
+    for (int c = 0; c < 7; ++c)
+        boolean (("jCh" + juce::String (c)).toRawUTF8(), (String::fromUTF8 ("Reise-Kapitel ") + juce::String (c + 1)).toRawUTF8(), true);
     choice ("chordLen", "Akkord-Länge", StringArray { String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte" }, 1);
     integer ("velMin", "Velocity Min", 1, 127, 20);
     integer ("velMax", "Velocity Max", 1, 127, 125);
@@ -558,6 +565,78 @@ MusterSettings FractalKeysProcessor::currentMuster() const
 
 bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") && progLen.load() > 0; }
 
+bool FractalKeysProcessor::journeyActive() const { return param ("arpMuster") == (int) psy::Muster::Reise; }
+
+psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
+{
+    psy::journey::Settings s;
+    static const double rates[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    const int r = param ("journeyRate");
+    if (r >= 6) s.stepBeats = juce::jlimit (0.03, 8.0, value ("journeyMs") / 1000.0 * lastBpm.load() / 60.0);
+    else s.stepBeats = rates[juce::jlimit (0, 5, r)];
+    static const int bars[] = { 0, 1, 2, 4, 8 };
+    s.barsPerChapter = bars[juce::jlimit (0, 4, param ("journeyBars"))];
+    s.chapterMask = 0;
+    for (int c = 0; c < psy::journey::numChapters; ++c)
+        if (flag (("jCh" + juce::String (c)).toRawUTF8())) s.chapterMask |= 1u << c;
+    s.softCluster = flag ("journeySoft");
+    s.snap = flag ("musterSnap");
+    return s;
+}
+
+std::vector<NoteEvent> FractalKeysProcessor::renderJourney() const
+{
+    std::vector<NoteEvent> out;
+    const auto ev = psy::journey::build (60 + currentKey().root + 12 * param ("journeyOct") + (baseOctave() - 3) * 12,
+                                         currentJourneySettings(), currentKey());
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    for (auto& e : ev)
+        for (int n : e.notes)
+            out.push_back ({ e.start, e.length * 0.95, n, ((float) vMin + e.velocity * (float) (vMax - vMin)) / 127.0f });
+    return out;
+}
+
+// Stern-Reise live: gehaltene Taste = Grundton, die Kapitel laufen nacheinander und dann von vorn
+void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& keys = activeKeys();
+    if (keys.empty()) { jRunning = false; jChapter = -1; jMask = 0; return; }
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    if (! jRunning)
+    {
+        jEvents = psy::journey::build (keys.front().inNote + 12 * param ("journeyOct"), currentJourneySettings(), currentKey());
+        jTotal = psy::journey::totalLength (jEvents);
+        if (jEvents.empty() || jTotal <= 0.0) return;
+        jRunning = true;
+        jStartBeat = beatFrom;
+        jNext = 0;
+    }
+    if (jStartBeat > beatTo + 8.0 || jStartBeat + jTotal < beatFrom - 8.0) { jStartBeat = beatFrom; jNext = 0; }
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    const float held = keys.back().velocity;
+    int guard = 0;
+    while (guard++ < 256)
+    {
+        if (jNext >= jEvents.size()) { jStartBeat += jTotal; jNext = 0; }
+        const auto& e = jEvents[jNext];
+        const double at = jStartBeat + e.start;
+        if (at >= beatTo) break;
+        int smp = sampleFrom + (int) std::lround ((std::max (at, beatFrom) - beatFrom) * spb);
+        smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+        const float v = ((float) vMin + e.velocity * (float) (vMax - vMin)) / 127.0f * juce::jlimit (0.6f, 1.0f, 0.6f + 0.4f * held);
+        int mask = 0;
+        for (int n : e.notes)
+        {
+            seqNoteOn (n, v, e.length * (e.cluster ? 0.98 : 0.9) * spb, smp, channel);
+            mask |= 1 << psy::posMod (n, 12);
+        }
+        jChapter = e.chapter; jIndex = e.index; jCount = e.count; jRay = e.ray; jPole = e.pole; jMask = mask; jCluster = e.cluster;
+        ++jNext;
+    }
+}
+
 // Töne eines Akkords der Folge, transponiert um die gespielte Taste (Grundton der Tonart in Oktave 3 = wie geschrieben)
 std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int transpose) const
 {
@@ -609,15 +688,14 @@ juce::String FractalKeysProcessor::leadBlockAction (int which)
     return juce::String::fromUTF8 (which == 0 ? "Blöcke getauscht: " : which == 1 ? "Geteilt: " : "Zusammengefügt: ") + txt.trim();
 }
 
-void FractalKeysProcessor::dice()
+Pattern FractalKeysProcessor::freshDicePattern()
 {
     glideSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+    patternFromImport = false;
     if (isBass())
     {
         bassSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
-        patternFromImport = false;
-        setPattern (withGlide (makeBassPattern()), true);
-        return;
+        return withGlide (makeBassPattern());
     }
     if (isLead())
     {
@@ -626,15 +704,74 @@ void FractalKeysProcessor::dice()
         leadPitchSeed = (uint32_t) rnd.nextInt();
         leadAnswerSeed = (uint32_t) rnd.nextInt();
         leadOverride.clear();
-        patternFromImport = false;
-        setPattern (withGlide (makeLeadPattern()), true);
-        return;
+        return withGlide (makeLeadPattern());
     }
     const auto old = getPattern();
     genSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     generator.setSeed (genSeed);
-    patternFromImport = false;
-    setPattern (withGlide (generator.generate (currentGeneratorSettings(), currentKey().size(), &old)), true);
+    return withGlide (generator.generate (currentGeneratorSettings(), currentKey().size(), &old));
+}
+
+void FractalKeysProcessor::dice()
+{
+    setPattern (freshDicePattern(), true);
+}
+
+// Würfeln nur im markierten Bereich – der Rest des Patterns bleibt genau so
+juce::String FractalKeysProcessor::diceSelection (const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    if (selection.empty() || p.length() == 0) { dice(); return U8 ("Neu gewürfelt."); }
+    const int lo = juce::jlimit (0, p.length() - 1, *std::min_element (selection.begin(), selection.end()));
+    int hi = juce::jlimit (0, p.length() - 1, *std::max_element (selection.begin(), selection.end()));
+    // die letzte markierte Note mit ihrer Länge einbeziehen
+    hi = juce::jlimit (lo, p.length() - 1, hi + std::max (0, (int) std::ceil (p.steps[(size_t) hi].gate - 1.0f - 1e-4f)));
+    const auto fresh = freshDicePattern();
+    for (int i = lo; i <= hi; ++i)
+    {
+        if (p.steps[(size_t) i].locked) continue;
+        p.steps[(size_t) i] = fresh.steps[(size_t) (i % std::max (1, fresh.length()))];
+    }
+    // Noten vor dem Bereich nicht in ihn hineinragen lassen
+    for (int i = 0; i < lo; ++i)
+    {
+        auto& st = p.steps[(size_t) i];
+        if (st.on && i + st.gate > lo && ! st.legato) st.gate = std::max (0.25f, (float) (lo - i));
+    }
+    patternFromImport = true;   // Regler-Vorschau soll den Rest nicht überschreiben
+    setPattern (withGlide (p), true);
+    return U8 ("Nur der markierte Bereich neu gewürfelt (Step ") + juce::String (lo + 1) + " - " + juce::String (hi + 1) + U8 (") – der Rest bleibt.");
+}
+
+// Bass-Fill genau in den markierten Bereich setzen
+juce::String FractalKeysProcessor::fillSelection (const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    if (selection.empty() || p.length() == 0) return U8 ("Erst Noten markieren (Rahmen ziehen), dann FILL drücken.");
+    const int lo = juce::jlimit (0, p.length() - 1, *std::min_element (selection.begin(), selection.end()));
+    const int hi = juce::jlimit (0, p.length() - 1, *std::max_element (selection.begin(), selection.end()));
+    const int n = std::max (1, currentKey().size());
+    const int home = currentGeneratorSettings().lowestOctave * n;
+    const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
+    auto& rnd = juce::Random::getSystemRandom();
+    int type = param ("genFill");
+    if (type < 2) type = 2 + rnd.nextInt (7);
+    const int beats = std::max (1, (hi - lo) / spb + 1);
+    // ein Drittel der Fills wird ein durchgehender Lauf (jeder Step eine Note)
+    const bool run = rnd.nextInt (3) == 0;
+    int k = 0;
+    for (int i = lo; i <= hi; ++i)
+    {
+        auto& st = p.steps[(size_t) i];
+        if (st.locked) continue;
+        if (run && ! st.on) { st.on = true; st.gate = 0.8f; st.velocity = 0.8f; st.ratchet = 1; st.subSet = false; }
+        if (! st.on) continue;
+        st.degree = home + psy::bass::fillDeg (type, (i - lo) / spb, k++, beats, n);
+        st.legato = false;
+    }
+    patternFromImport = true;
+    setPattern (withGlide (p), true);
+    return U8 ("FILL im markierten Bereich: ") + U8 (psy::fillTypeNames()[(size_t) type]) + (run ? U8 (" (als Lauf)") : juce::String());
 }
 
 bool FractalKeysProcessor::regeneratePreview()
@@ -716,9 +853,15 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     juce::MidiMessageSequence seq;
     const int ch = param ("channel");
     std::vector<NoteEvent> notes;
+    const bool journeyExport = param ("mode") < 2 && journeyActive();
     const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
     double unitBeats = stepBeats;
-    if (arpExport)
+    if (journeyExport)
+    {
+        notes = renderJourney();   // die ganze Reise (aktive Kapitel) einmal
+        unitBeats = 1.0;
+    }
+    else if (arpExport)
     {
         notes = renderArp (4.0 * loops, seed);   // 1 Takt pro Wiederholung
         unitBeats = 1.0;                         // Arp-Noten sind schon in Vierteln
@@ -758,7 +901,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
     dir.createDirectory();
     const juce::String name = juce::File::createLegalFileName (
-        juce::String (arpExport ? "FractalKeys Arp " : "FractalKeys Lead ") + juce::String (rootNames[key.root]) + " "
+        juce::String (journeyExport ? "FractalKeys Stern-Reise " : arpExport ? "FractalKeys Arp " : "FractalKeys Lead ") + juce::String (rootNames[key.root]) + " "
         + juce::String::fromUTF8 (allScales()[(size_t) key.scale].name) + " "
         + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
     auto f = dir.getChildFile (name);
@@ -1034,7 +1177,7 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     }
     arpSeqDirty = true;
 
-    if (mode < 2 && (flag ("arpOn") || progressionActive()))
+    if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
         return;
@@ -1081,7 +1224,8 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     if (beatTo <= beatFrom) return;
     if (mode < 2)
     {
-        if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
+        if (journeyActive()) runJourney (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
+        else if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         else if (progressionActive()) runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         return;
     }
@@ -1387,6 +1531,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         allNotesOff (0, lastChannel);
         arpRunning = false;
         progRunning = false;
+        jRunning = false;
         lastArpOn = arpOnNow;
         arpIndex = patIndex = 0;
         arpSeqDirty = true;
@@ -1407,6 +1552,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (auto p = pos->getPpqPosition()) ppq = *p;
         }
     bpm = juce::jlimit (20.0, 400.0, bpm);
+    lastBpm = bpm;
     const double spb = sr * 60.0 / bpm;
 
     if (wasHostPlaying && ! hostPlaying && held.empty())
@@ -1466,6 +1612,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 arpIndex = patIndex = 0;
                 arpRunning = false;
                 progRunning = false;
+                jRunning = false;
                 if (! hostPlaying)
                     blockBeat = -(double) t / spb; // freier Takt startet genau jetzt
             }
@@ -1492,7 +1639,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (activeKeys().empty() && ! (mode == 2 && flag ("patAuto") && hostPlaying))
         playingStep = -1;
-    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; }
+    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; }
 
     freeBeatAtBlockStart = blockBeat + numSamples / spb;
     sampleClock += numSamples;

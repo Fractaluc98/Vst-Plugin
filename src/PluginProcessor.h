@@ -8,6 +8,7 @@
 #include "core/BassStyles.h"
 #include "core/BassPresets.h"
 #include "core/Muster.h"
+#include "core/Journey.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -75,6 +76,14 @@ public:
     void setProgression (const std::vector<psy::Chord>& prog);
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
+    bool journeyActive() const;
+    psy::journey::Settings currentJourneySettings() const;
+    std::vector<psy::NoteEvent> renderJourney() const;
+    // Zustand der Stern-Reise für die Ansicht
+    std::atomic<int> jChapter { -1 }, jIndex { 0 }, jCount { 1 }, jRay { -1 }, jPole { 1 }, jMask { 0 };
+    std::atomic<bool> jCluster { false };
+    juce::String diceSelection (const std::vector<int>& selection);
+    juce::String fillSelection (const std::vector<int>& selection);
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
     std::atomic<bool> patternHasGlide { false };
@@ -170,6 +179,14 @@ private:
     int progIndex = 0;
     double progStartBeat = 0.0, progNextBeat = 0.0;
     bool progRunning = false;
+    // Stern-Reise
+    std::vector<psy::journey::Event> jEvents;
+    double jStartBeat = 0.0, jTotal = 0.0;
+    size_t jNext = 0;
+    bool jRunning = false;
+    std::atomic<double> lastBpm { 140.0 };
+    void runJourney (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    psy::Pattern freshDicePattern();
     bool lastArpOn = false;
     std::vector<int> lastArpNotes;
 

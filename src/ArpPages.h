@@ -122,6 +122,11 @@ public:
         const float targetFlip = ms.positivePole ? 1.0f : -1.0f;
         flip += (targetFlip - flip) * 0.18f;
 
+        if (ms.muster == psy::Muster::Reise)
+        {
+            drawJourney (g, r, key);
+            return;
+        }
         switch (ms.muster)
         {
             case psy::Muster::Torus:    drawTorus (g, r, ms, key, playing); break;
@@ -184,6 +189,202 @@ private:
             g.drawText (noteName (pc), juce::Rectangle<float> (q.x - 14.0f, q.y - 7.0f, 28.0f, 14.0f), juce::Justification::centred);
         }
     }
+
+    // ---------------- STERN-REISE ----------------
+    void drawJourney (juce::Graphics& g, juce::Rectangle<float> r, const psy::Key& key)
+    {
+        using namespace ArpLook;
+        const int chapter = proc.jChapter.load();
+        const int idx = proc.jIndex.load(), count = std::max (1, proc.jCount.load());
+        const int ray = proc.jRay.load(), pole = proc.jPole.load(), mask = proc.jMask.load();
+        const int in = proc.lastInputNote.load();
+        const int rootPc = in >= 0 ? psy::posMod (in, 12) : key.root;
+        const bool idle = chapter < 0;
+        const float progress = idle ? 1.0f : (float) (idx + 1) / (float) count;
+        flip += ((pole < 0 ? -1.0f : 1.0f) - flip) * 0.12f;
+        const auto c = r.getCentre();
+        const float R = std::min (r.getWidth(), r.getHeight()) * 0.36f;
+        const auto gold = juce::Colour (0xffffc857), blue = juce::Colour (0xff5b8cff);
+        const auto poleCol = pole < 0 ? blue : gold;
+
+        auto pcPoint = [&] (int pc, float rad) { return onCircle (c, rad, pc, rootPc); };
+        auto star = [&] (int interval, float rad, juce::Colour col, float w, float glow, bool full)
+        {
+            juce::Path p;
+            const int len = psy::cycleLength (interval);
+            for (int i = 0; i <= (interval == 0 ? 0 : len); ++i)
+            {
+                const auto q = pcPoint (rootPc + interval * i, rad);
+                if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
+            }
+            if (interval == 0) { glowDot (g, pcPoint (rootPc, rad), 6.0f, col, glow); return; }
+            if (full) glowStroke (g, p, col, w, glow);
+            else { g.setColour (col.withAlpha (0.22f * glow)); g.strokePath (p, juce::PathStrokeType (w)); }
+        };
+
+        // die zwölf Strahlen (immer da, ganz leise)
+        for (int pc = 0; pc < 12; ++pc)
+        {
+            juce::Path l;
+            l.startNewSubPath (c);
+            l.lineTo (pcPoint (rootPc + pc, R * 1.12f));
+            g.setColour (rayColour (pc % 8).withAlpha (0.08f));
+            g.strokePath (l, juce::PathStrokeType (1.0f));
+        }
+
+        switch (idle ? 0 : chapter)
+        {
+            case 0:   // chromatische Spirale windet sich vom Zentrum zum Stern
+            {
+                juce::Path sp;
+                const int pts = 120;
+                const int upto = idle ? pts : (int) (progress * (float) pts);
+                for (int k = 0; k <= upto; ++k)
+                {
+                    const float t = (float) k / (float) pts;
+                    const float a = -juce::MathConstants<float>::halfPi + flip * juce::MathConstants<float>::twoPi * t;
+                    const float rad = R * (0.12f + 0.88f * t);
+                    const juce::Point<float> q (c.x + rad * std::cos (a), c.y + rad * std::sin (a));
+                    if (k == 0) sp.startNewSubPath (q); else sp.lineTo (q);
+                }
+                glowStroke (g, sp, juce::Colour (0xfff5f5ff), 1.6f, 1.0f);
+                for (int ray2 = 1; ray2 < 8; ++ray2) star (ray2, R, rayColour (ray2), 0.8f, progress, false);
+                break;
+            }
+            case 1: case 2:   // Mutter-Skalen: Strahl für Strahl, + Pol oben (gold), − Pol gespiegelt (blau)
+            {
+                for (int k = 0; k < 8; ++k)
+                {
+                    const bool done = k < ray, now = k == ray;
+                    if (done || now) star (k, R, rayColour (k), now ? 2.4f : 1.0f, now ? 1.4f : 0.6f, now);
+                }
+                break;
+            }
+            case 3:   // Quarten steigen durch den + Pol, kreuzen die Mitte -> Quinten im − Pol
+            {
+                star (5, R, gold, pole > 0 ? 2.4f : 1.0f, pole > 0 ? 1.4f : 0.5f, pole > 0);
+                star (7, R * 0.82f, blue, pole < 0 ? 2.4f : 1.0f, pole < 0 ? 1.4f : 0.5f, pole < 0);
+                juce::Path cross;
+                cross.startNewSubPath (pcPoint (rootPc, R));
+                cross.lineTo (c);
+                cross.lineTo (pcPoint (rootPc, R * 0.82f));
+                glowStroke (g, cross, juce::Colours::white.withAlpha (0.6f), 1.0f, 0.6f);
+                break;
+            }
+            case 4:   // jeder Dur-Akkord entlang der Quinten, dann jeder Moll-Akkord
+            {
+                const int done = pole > 0 ? idx : idx - 12;
+                for (int k = 0; k <= std::max (0, done); ++k)
+                {
+                    const int root = pole > 0 ? psy::posMod (rootPc + 7 * k, 12) : psy::posMod (rootPc + 9 + 7 * k, 12);
+                    const int third = pole > 0 ? 4 : 3;
+                    juce::Path tri;
+                    tri.addTriangle (pcPoint (root, R), pcPoint (root + third, R), pcPoint (root + 7, R));
+                    const bool now = k == done;
+                    g.setColour (poleCol.withAlpha (now ? 0.30f : 0.05f));
+                    g.fillPath (tri);
+                    if (now) glowStroke (g, tri, poleCol, 2.0f, 1.3f);
+                    else { g.setColour (poleCol.withAlpha (0.25f)); g.strokePath (tri, juce::PathStrokeType (0.8f)); }
+                }
+                if (pole < 0) star (7, R, gold, 0.8f, 0.4f, false);
+                break;
+            }
+            case 5:   // Terz-DNA: zwei Stränge winden sich umeinander zur Mitte
+            {
+                const int n = 14;
+                const int pos = idx % 15;
+                const auto area = r.reduced (r.getWidth() * 0.16f, r.getHeight() * 0.18f);
+                juce::Path s1, s2;
+                for (int k = 0; k <= 80; ++k)
+                {
+                    const float t = (float) k / 80.0f;
+                    const float x = area.getX() + area.getWidth() * t;
+                    const float ph = t * juce::MathConstants<float>::twoPi * 2.0f + phase * 0.8f * flip;
+                    const float amp = area.getHeight() * 0.32f * (1.0f - 0.55f * t);   // windet sich zur Mitte
+                    const juce::Point<float> a (x, area.getCentreY() + amp * std::sin (ph));
+                    const juce::Point<float> b (x, area.getCentreY() - amp * std::sin (ph));
+                    if (k == 0) { s1.startNewSubPath (a); s2.startNewSubPath (b); } else { s1.lineTo (a); s2.lineTo (b); }
+                }
+                glowStroke (g, s1, juce::Colour (0xff4fe3c1), 1.2f, 0.7f);
+                glowStroke (g, s2, juce::Colour (0xff9b7bff), 1.2f, 0.7f);
+                for (int k = 0; k < n; ++k)
+                {
+                    const float t = (float) k / (float) (n - 1);
+                    const float x = area.getX() + area.getWidth() * t;
+                    const float ph = t * juce::MathConstants<float>::twoPi * 2.0f + phase * 0.8f * flip;
+                    const float amp = area.getHeight() * 0.32f * (1.0f - 0.55f * t);
+                    const float y = area.getCentreY() + (k % 2 == 0 ? amp : -amp) * std::sin (ph);
+                    int pc = rootPc;
+                    for (int j = 0; j < k; ++j) pc += pole * (j % 2 == 0 ? 4 : 3);
+                    const bool lit = k <= pos;
+                    const auto col = k % 2 == 0 ? juce::Colour (0xff4fe3c1) : juce::Colour (0xff9b7bff);
+                    auto hx = hexagon ({ x, y }, 13.0f, juce::MathConstants<float>::pi / 6.0f);
+                    g.setColour (col.withAlpha (lit ? (k == pos ? 0.85f : 0.4f) : 0.08f));
+                    g.fillPath (hx);
+                    g.setColour (col.withAlpha (lit ? 1.0f : 0.3f));
+                    g.strokePath (hx, juce::PathStrokeType (1.0f));
+                    g.setColour (textC.withAlpha (lit ? 1.0f : 0.4f));
+                    g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+                    g.drawText (noteName (pc), juce::Rectangle<float> (x - 13, y - 6, 26, 12), juce::Justification::centred);
+                }
+                // Vorzeichen: alle 2 Schritte ein neues
+                const int acc = std::min (12, pos / 2);
+                juce::String sig;
+                if (acc <= 7) sig = juce::String (acc) + (pole > 0 ? U8s ("♯") : U8s ("♭"));
+                else sig = U8s ("7") + (pole > 0 ? U8s ("♯ + ") : U8s ("♭ + ")) + juce::String (acc - 7) + (pole > 0 ? U8s (" Doppelkreuz") : U8s (" Doppel-b"));
+                g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+                g.setColour (poleCol);
+                g.drawText (sig, r.withTrimmedTop (40.0f).removeFromTop (30.0f), juce::Justification::centred);
+                return;
+            }
+            default:  // Torus: die Spitzen der Pole verbinden sich – der Ring atmet
+            {
+                psy::MusterSettings ms;
+                ms.muster = psy::Muster::Torus;
+                ms.positivePole = pole > 0;
+                ms.octaves = 2;
+                drawTorus (g, r.withSizeKeepingCentre (r.getWidth() * (0.92f + 0.06f * std::sin (phase * 1.3f)),
+                                                       r.getHeight() * (0.92f + 0.06f * std::sin (phase * 1.3f))), ms, key, proc.lastOutputNote.load());
+                break;
+            }
+        }
+
+        // Ring mit den gerade klingenden Tönen
+        if (chapter != 6)
+        {
+            std::vector<int> active;
+            for (int pc = 0; pc < 12; ++pc) if (mask & (1 << pc)) active.push_back (pc);
+            psy::Key k2 = key; k2.root = rootPc;
+            noteRing (g, c, R, k2, proc.lastOutputNote.load(), active, ray >= 0 ? rayColour (ray) : poleCol);
+            glowDot (g, c, 4.0f + 2.0f * std::sin (phase * 3.0f), poleCol, 1.3f);
+        }
+
+        // Titel
+        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+        g.setColour (textC);
+        juce::String title = U8s ("STERN-REISE");
+        if (! idle)
+        {
+            title << U8s ("  ·  ") << juce::String (chapter + 1) << " " << U8s (psy::journey::chapterNames()[(size_t) chapter]).toUpperCase();
+            if ((chapter == 1 || chapter == 2) && ray >= 0) title << U8s ("  ·  ") << U8s (psy::rayNames()[(size_t) ray]);
+        }
+        g.drawText (title, r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.setColour (poleCol);
+        g.drawText (idle ? U8s ("Taste halten = die Reise beginnt auf diesem Ton") : (pole > 0 ? U8s ("+ POL") : U8s ("− POL  (Spiegel)")),
+                    r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredRight);
+        // Fortschritt im Kapitel
+        if (! idle)
+        {
+            auto bar = r.reduced (14.0f, 10.0f).removeFromBottom (4.0f);
+            g.setColour (dimC.withAlpha (0.3f));
+            g.fillRoundedRectangle (bar, 2.0f);
+            g.setColour (poleCol);
+            g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * progress), 2.0f);
+        }
+    }
+
+    static juce::String U8s (const char* t) { return juce::String::fromUTF8 (t); }
 
     void drawStar (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)
     {

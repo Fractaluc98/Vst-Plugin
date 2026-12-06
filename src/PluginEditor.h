@@ -210,6 +210,10 @@ private:
     juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
     juce::TextButton splitButton { "Teilen" };
     juce::TextButton glitchButton { "GLITCH" };
+    juce::TextButton fillButton { "FILL" };
+    juce::TextButton chapterButtons[7];
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
+    int lastMusterShown = -1;
     juce::TextButton flatButton { "FLAT" };
     juce::Slider velMinSlider, velMaxSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velMinAtt, velMaxAtt;

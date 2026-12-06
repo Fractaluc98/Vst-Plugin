@@ -36,9 +36,10 @@ int main (int argc, char** argv)
         ed.reset();
     }
     // Seite ARP & AKKORDE: Muster (Stern, Torus), Akkorde, Sequenzer
-    struct Shot { const char* file; int sub; int muster; int ray; bool pole; };
-    const Shot shots[] = { { "ui_3.png", 0, 1, 5, true }, { "ui_4.png", 1, 1, 5, true }, { "ui_5.png", 0, 2, 5, true },
-                           { "ui_6.png", 2, 0, 5, true }, { "ui_7.png", 0, 1, 3, false } };
+    struct Shot { const char* file; int sub; int muster; int ray; bool pole; int jc; int ji; int jcount; int jray; int jpole; };
+    const Shot shots[] = { { "ui_3.png", 0, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_4.png", 1, 1, 5, true, -1, 0, 1, -1, 1 },
+                           { "ui_5.png", 0, 6, 5, true, 1, 40, 68, 5, 1 }, { "ui_6.png", 0, 6, 5, true, 5, 9, 30, 4, 1 },
+                           { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -58,6 +59,9 @@ int main (int argc, char** argv)
         proc.lastOutputNote = 66 + 5;
         proc.apvts.state.setProperty ("page", 1, nullptr);
         proc.apvts.state.setProperty ("arpSub", sh.sub, nullptr);
+        proc.jChapter = sh.jc; proc.jIndex = sh.ji; proc.jCount = sh.jcount; proc.jRay = sh.jray; proc.jPole = sh.jpole;
+        proc.jMask = (1 << 6) | (1 << 11) | (1 << 4);
+        proc.lastInputNote = 66;
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);

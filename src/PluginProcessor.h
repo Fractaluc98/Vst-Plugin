@@ -9,6 +9,7 @@
 #include "core/BassPresets.h"
 #include "core/Muster.h"
 #include "core/Journey.h"
+#include "core/ArpBanks.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -70,6 +71,7 @@ public:
     static juce::Array<juce::File> libraryFiles();
     juce::String loadLibraryFile (const juce::File& file);
     juce::String loadBassPreset (int index);
+    juce::String loadArpBank (int index);
     juce::String glitch (bool remove, const std::vector<int>& selection = {});
     // Akkordfolge & Muster (Seite ARP & AKKORDE)
     std::vector<psy::Chord> getProgression() const;
@@ -172,6 +174,8 @@ private:
     psy::StepArpEngine arpEngine;
     std::mt19937 arpRng { 12345u };
     double arpNextBeat = 0.0;
+    double arpBarAnchor = 0.0;
+    std::vector<int> journeyNotes;      // was die Stern-Reise gerade "hält" (Quelle für den Arp)
     bool arpRunning = false;
     static constexpr int maxProg = 16;
     std::array<std::atomic<int>, maxProg> progData {};

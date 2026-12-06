@@ -156,7 +156,7 @@ private:
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[3];
-    juce::TextButton pageButtons[2];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
+    juce::TextButton pageButtons[3];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     int page = 0;
     juce::Rectangle<int> tabBar;
     void setPage (int p);
@@ -262,6 +262,13 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     juce::Rectangle<int> panelChords, panelArp, panelPattern, panelGen, header;
+    juce::Rectangle<int> arpPanels[5];
+    juce::ComboBox arpBankBox;
+    juce::TextButton arpBankPrev { juce::String::fromUTF8 ("◀") }, arpBankNext { juce::String::fromUTF8 ("▶") };
+    juce::TextButton arpShapePrev { juce::String::fromUTF8 ("◀") }, arpShapeNext { juce::String::fromUTF8 ("▶") };
+    juce::TextButton arpPower { "ARP" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpPowerAtt;
+    void stepParam (const char* id, int dir);
     int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2;
 
     void addCombo (const juce::String& id, const juce::String& text);

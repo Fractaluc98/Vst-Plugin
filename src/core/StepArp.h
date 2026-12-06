@@ -43,6 +43,7 @@ struct ArpSettings
     int offset = 0;              // Start-Step
     int shift = 0;               // Transponieren pro Durchlauf durch die Töne (Skalen-Stufen)
     int range = 0;               // nach so vielen Durchläufen zurück auf 0 (0 = aus)
+    int transMode = 0;           // 0 Hoch, 1 Runter, 2 Hoch-Runter, 3 Zufall
     ArpStepDef steps[kMaxArpSteps];
 };
 
@@ -115,7 +116,7 @@ public:
             const bool play = uni (rng) < st.chance * s.chance;
             if (play)
             {
-                const int trans = s.range > 0 ? (transposePasses % (s.range + 1)) * s.shift : transposePasses * s.shift;
+                const int trans = transposeAmount (s, rng);
                 for (int v : notes)
                 {
                     int out = v;
@@ -140,8 +141,26 @@ public:
         return ev;
     }
 
+    // Transponieren pro Durchlauf durch die Töne: Shift = Schritt, Range = wie viele Durchläufe, Modus = Richtung
+    int transposeAmount (const ArpSettings& s, std::mt19937& rng)
+    {
+        const int p = transposePasses, R = s.range;
+        int k = 0;
+        switch (s.transMode)
+        {
+            case 1:  k = R > 0 ? -(p % (R + 1)) : -p; break;
+            case 2:  if (R > 0) { const int m = p % (2 * R); k = m <= R ? m : 2 * R - m; } else k = p; break;
+            case 3:
+                if (p != lastRandPass) { lastRandPass = p; randPass = std::uniform_int_distribution<int> (0, std::max (1, R)) (rng); }
+                k = p == 0 ? 0 : randPass;
+                break;
+            default: k = R > 0 ? p % (R + 1) : p; break;
+        }
+        return k * s.shift;
+    }
+
 private:
-    int stepIdx = 0, ptr = -1, transposePasses = 0, stepCount = 0;
+    int stepIdx = 0, ptr = -1, transposePasses = 0, stepCount = 0, lastRandPass = -1, randPass = 0;
     bool done = false;
     void wrap() { ++transposePasses; if (transposePasses > 64) transposePasses = 0; }
 };

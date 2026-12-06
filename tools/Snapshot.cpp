@@ -39,7 +39,7 @@ int main (int argc, char** argv)
     struct Shot { const char* file; int sub; int muster; int ray; bool pole; int jc; int ji; int jcount; int jray; int jpole; };
     const Shot shots[] = { { "ui_3.png", 0, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_4.png", 1, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_5.png", 0, 6, 5, true, 1, 40, 68, 5, 1 }, { "ui_6.png", 0, 6, 5, true, 5, 9, 30, 4, 1 },
-                           { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 } };
+                           { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 }, { "ui_8.png", 9, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -57,8 +57,9 @@ int main (int argc, char** argv)
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
-        proc.apvts.state.setProperty ("page", 1, nullptr);
-        proc.apvts.state.setProperty ("arpSub", sh.sub, nullptr);
+        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : 1, nullptr);
+        proc.apvts.state.setProperty ("arpSub", sh.sub == 9 ? 0 : sh.sub, nullptr);
+        if (sh.sub == 9) proc.loadArpBank (6);
         proc.jChapter = sh.jc; proc.jIndex = sh.ji; proc.jCount = sh.jcount; proc.jRay = sh.jray; proc.jPole = sh.jpole;
         proc.jMask = (1 << 6) | (1 << 11) | (1 << 4);
         proc.lastInputNote = 66;

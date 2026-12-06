@@ -195,3 +195,12 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 ## Auswahl: Würfeln & Fill
 - Noten markieren + **WÜRFELN** = nur dieser Bereich wird neu (Rhythmus und Töne), der Rest bleibt.
 - Bassline: Noten markieren + **FILL** = in genau diesen Bereich kommt ein Bass-Fill (Art über den Regler „Bass-Fill“, Zufall = jedes Mal anders, manchmal als durchgehender Lauf).
+
+## Seite ARP (eigene Seite, wie der Arp in Serum 2)
+Der Arp ist unabhängig: Oben **ARP** einschalten – er arpeggiert deine Tasten (NOTEN), Akkorde (AKKORDE), die Akkordfolge oder die **Stern-Reise** (jeder Ton/Zusammenklang der Reise wird arpeggiert). Aus = du hörst die Quelle unverändert.
+- **GLOBAL**: Bank ◀▶ (eigene Factory-Bänke: Basis, Psy/Hitech, Melodisch, Rhythmus), Launch Quant (wann der Arp startet), Latch.
+- **PATTERN**: Shape ◀▶ (Hoch, Runter, Hoch-Runter, Runter-Hoch, Zufall, Wie gespielt, Zusammenlaufend, Oktav-Pingpong), Tempo (BPM oder Hz), Oktaven, Triole, Punktiert.
+- **TRANSPOSE**: Richtung (Hoch, Runter, Hoch-Runter, Zufall), **Shift** = um wie viele Skalen-Stufen jeder neue Durchlauf verschoben wird, **Range** = nach wie vielen Durchläufen es wieder von vorn beginnt.
+- **PLAYBACK**: Thru (Originalnote klingt mit), Offset, Repeats (∞ oder Anzahl), Gate (Länge), Chance.
+- **RETRIGGER**: Launch (neue Phrase), Jede neue Note, Alle 1/2/4 Takte.
+- **STEPS** unten: bis 16 Steps, jeder mit eigener Aktion, Tempo, Chance, Oktave.

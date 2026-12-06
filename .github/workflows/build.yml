@@ -98,24 +98,39 @@ jobs:
           git commit -q -m "Screenshots ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screenshots
 
-  release:
-    name: Download-Seite aktualisieren
-    needs: [windows, mac]
-    if: always() && github.ref == 'refs/heads/main' && needs.windows.result == 'success' && needs.mac.result == 'success'
+  release-windows:
+    name: Download Windows erneuern
+    needs: [windows]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: FractalKeys-Windows
           path: dl
-          merge-multiple: true
-      - name: Release "Neueste Version" erneuern
+      - name: Windows sofort veroeffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          ls -la dl
-          gh release delete neueste-version --yes --cleanup-tag || true
-          gh release create neueste-version dl/*.zip \
-            --title "FractalKeys – neueste Version" \
-            --notes "Automatisch gebaut aus ${GITHUB_SHA::7}. Windows: FractalKeys-Windows.zip entpacken und FractalKeys.vst3 nach C:\\Program Files\\Common Files\\VST3 kopieren. Details in ANLEITUNG.md." \
-            --target ${GITHUB_SHA}
+          gh release view neueste-version >/dev/null 2>&1 || gh release create neueste-version --title "FractalKeys – neueste Version" --notes "Automatisch gebaut. Details in ANLEITUNG.md." || true
+          gh release upload neueste-version dl/FractalKeys-Windows.zip --clobber
+
+  release-mac:
+    name: Download Mac erneuern
+    needs: [mac]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FractalKeys-Mac
+          path: dl
+      - name: Mac veroeffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sleep 20
+          gh release view neueste-version >/dev/null 2>&1 || gh release create neueste-version --title "FractalKeys – neueste Version" --notes "Automatisch gebaut. Details in ANLEITUNG.md." || true
+          gh release upload neueste-version dl/FractalKeys-Mac.zip --clobber

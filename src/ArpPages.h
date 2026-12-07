@@ -133,6 +133,11 @@ public:
             drawJourney (g, r, key);
             return;
         }
+        if (ms.muster == psy::Muster::Geometrie)
+        {
+            drawGeometry (g, r);
+            return;
+        }
         switch (ms.muster)
         {
             case psy::Muster::Torus:    drawTorus (g, r, ms, key, playing); break;
@@ -204,6 +209,84 @@ private:
     }
 
     // ---------------- STERN-REISE ----------------
+    // GEOMETRIE: die Form als leuchtende Linie, die gespielten Punkte darauf, der aktuelle Punkt glüht
+    void drawGeometry (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        using namespace ArpLook;
+        const auto gs = proc.currentGeoSettings();
+        const int cycle = proc.kzCycleUi.load();
+        const uint32_t seed = proc.kosmosSeed();
+        const int cur = proc.kzStepUi.load();
+        const auto area = r.reduced (16.0f, 34.0f);
+        const auto c = area.getCentre();
+        const float R = 0.44f * std::min (area.getWidth(), area.getHeight());
+        static const juce::Colour cols[] = { juce::Colour (0xff2fd3c0), juce::Colour (0xffe8c37a), juce::Colour (0xff9b7bff), juce::Colour (0xff4fe3c1),
+                                             juce::Colour (0xffff7ab8), juce::Colour (0xffe8c37a), juce::Colour (0xffffd166), juce::Colour (0xff2fd3c0),
+                                             juce::Colour (0xffff8f5a), juce::Colour (0xffe8c37a), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff), juce::Colour (0xff7be38a) };
+        const auto col = cols[(size_t) juce::jlimit (0, psy::geo::NumForms - 1, gs.form)];
+        auto toScreen = [&] (const psy::geo::Pt& p) { return juce::Point<float> (c.x + p.x * R, c.y - p.y * R); };
+
+        // Oktav-Ringe als Orientierung
+        g.setColour (dimC.withAlpha (0.18f));
+        for (int o = 1; o <= std::max (1, gs.octaves); ++o)
+        {
+            const float rr = R * (float) o / (float) std::max (1, gs.octaves);
+            g.drawEllipse (c.x - rr, c.y - rr, 2.0f * rr, 2.0f * rr, 1.0f);
+        }
+        const bool dotForm = gs.form == psy::geo::Fibonacci || gs.form == psy::geo::Primzahlen || gs.form == psy::geo::Zellautomat;
+        // fein aufgelöste Form
+        const auto fine = psy::geo::shape (gs, gs.form == psy::geo::Zellautomat ? gs.length : 420, cycle, seed);
+        if (dotForm)
+        {
+            for (auto& p : fine.pts)
+            {
+                g.setColour (col.withAlpha (p.rest ? 0.12f : 0.5f));
+                const auto q = toScreen (p);
+                g.fillEllipse (q.x - 2.0f, q.y - 2.0f, 4.0f, 4.0f);
+            }
+        }
+        else
+        {
+            juce::Path path;
+            bool first = true;
+            for (auto& p : fine.pts)
+            {
+                const auto q = toScreen (p);
+                if (first || p.rest) { path.startNewSubPath (q); first = false; }
+                else path.lineTo (q);
+            }
+            g.setColour (col.withAlpha (0.16f));
+            g.strokePath (path, juce::PathStrokeType (6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (col.withAlpha (0.75f));
+            g.strokePath (path, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        // gespielte Punkte (genau die Bahn der Melodie)
+        const auto played = psy::geo::shape (gs, gs.length, cycle, seed);
+        for (int i = 0; i < (int) played.pts.size(); ++i)
+        {
+            const auto& p = played.pts[(size_t) i];
+            const auto q = toScreen (p);
+            if (i == cur) glowDot (g, q, 6.0f, juce::Colours::white, 1.6f);
+            else
+            {
+                g.setColour (p.rest ? dimC.withAlpha (0.35f) : col);
+                g.fillEllipse (q.x - 3.0f, q.y - 3.0f, 6.0f, 6.0f);
+            }
+        }
+        g.setColour (col.withAlpha (0.8f));
+        g.fillEllipse (c.x - 2.5f, c.y - 2.5f, 5.0f, 5.0f);
+
+        g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+        g.setColour (textC);
+        const int f = juce::jlimit (0, psy::geo::NumForms - 1, gs.form);
+        g.drawText (juce::String::fromUTF8 ("GEOMETRIE  ·  ") + juce::String::fromUTF8 (psy::geo::formNames()[(size_t) f]).toUpperCase()
+                        + (gs.symmetry > 1 ? juce::String::fromUTF8 ("  ·  ") + juce::String (gs.symmetry) + juce::String::fromUTF8 ("-fach") : juce::String()),
+                    r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (11.0f));
+        g.setColour (dimC);
+        g.drawText (juce::String::fromUTF8 ("Durchlauf ") + juce::String (cycle + 1), r.reduced (14.0f, 8.0f).removeFromBottom (16.0f), juce::Justification::centredLeft);
+    }
+
     void drawJourney (juce::Graphics& g, juce::Rectangle<float> r, const psy::Key& key)
     {
         using namespace ArpLook;

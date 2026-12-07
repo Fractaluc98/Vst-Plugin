@@ -388,6 +388,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("mrBars", "Kosmos-Reise: Kapitel-Länge", StringArray { "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 2);
     real ("mrArc", "Kosmos-Reise: Bogen", 0.0f, 1.0f, 0.6f);
     real ("mzVary", "Kosmos: Varianten über die Zeit", 0.0f, 1.0f, 0.0f);
+    // GEOMETRIE (Formen & Mathematik)
+    choice ("geoForm", "Geometrie: Form", toSA (psy::geo::formNames()), 1);
+    real ("geoRot", "Geometrie: Rotation", 0.0f, 1.0f, 0.0f);
+    real ("geoExp", "Geometrie: Ausdehnen/Zusammenziehen", -1.0f, 1.0f, 0.0f);
+    real ("geoDist", "Geometrie: Verzerren", 0.0f, 1.0f, 0.0f);
+    choice ("geoSym", "Geometrie: Symmetrie", juce::StringArray { "1x (aus)", "2x", "3x", "4x", "5x", "6x", "7x", "8x" }, 0);
+    real ("geoCplx", "Geometrie: Komplexität", 0.0f, 1.0f, 0.5f);
+    real ("geoEvo", "Geometrie: Evolution", 0.0f, 1.0f, 0.3f);
     choice ("chordLen", "Akkord-Länge", StringArray { String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte" }, 1);
     integer ("velMin", "Velocity Min", 1, 127, 20);
     integer ("velMax", "Velocity Max", 1, 127, 125);
@@ -1779,6 +1787,25 @@ bool FractalKeysProcessor::kosmosActive() const
     return flag ("kosmosOn") && ! journeyActive() && ! helixActive();
 }
 
+bool FractalKeysProcessor::geometryActive() const { return param ("arpMuster") == (int) Muster::Geometrie; }
+
+psy::geo::Settings FractalKeysProcessor::currentGeoSettings() const
+{
+    psy::geo::Settings g;
+    g.form = param ("geoForm");
+    g.rotation = value ("geoRot");
+    g.expand = value ("geoExp");
+    g.distort = value ("geoDist");
+    g.symmetry = param ("geoSym") + 1;
+    g.complexity = value ("geoCplx");
+    g.evolution = value ("geoEvo");
+    g.chaos = value ("mzChaos");
+    g.density = value ("mzDens");
+    g.octaves = juce::jlimit (1, 4, param ("mzOct"));
+    g.length = param ("mzLen");
+    return g;
+}
+
 std::vector<int> FractalKeysProcessor::kosmosPool (const std::vector<HeldKey>& keys) const
 {
     int root = inputRootNote (keys);
@@ -1820,6 +1847,11 @@ int FractalKeysProcessor::kosmosHash (const std::vector<int>& pool) const
     for (int n : pool) h = h * 31 + n;
     for (auto* id : { "mzDir", "mzFig", "mzRhy", "mzLen" }) h = h * 31 + param (id);
     for (auto* id : { "mzChaos", "mzEvo", "mzDens" }) h = h * 31 + juce::roundToInt (value (id) * 100.0f);
+    if (geometryActive())
+    {
+        for (auto* id : { "geoForm", "geoSym", "mzOct", "scale", "root" }) h = h * 31 + param (id);
+        for (auto* id : { "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" }) h = h * 31 + juce::roundToInt (value (id) * 200.0f);
+    }
     return h ^ (int) kzSeed.load();
 }
 
@@ -1891,7 +1923,10 @@ void FractalKeysProcessor::runKosmos (double beatFrom, double beatTo, int sample
         }
         st.length = len; st.chaos = chaos; st.evolution = value ("mzEvo");
         st.density = dens; st.gate = value ("mzGate");
-        kzSteps = psy::kosmos::build (pool, st, cycle, kzSeed.load() + (uint32_t) std::max (0, kzChapter) * 101u);
+        if (geometryActive())
+            kzSteps = psy::geo::build (pool.front(), currentKey(), currentGeoSettings(), cycle, kzSeed.load());
+        else
+            kzSteps = psy::kosmos::build (pool, st, cycle, kzSeed.load() + (uint32_t) std::max (0, kzChapter) * 101u);
         kzCycle = cycle;
         kzHash = kosmosHash (pool) ^ (dir * 7 + fig * 31 + rhy * 131 + rateIdx * 523);
     };
@@ -1919,12 +1954,17 @@ void FractalKeysProcessor::runKosmos (double beatFrom, double beatTo, int sample
         const double at = kzStart + (double) kzIdx * L + ((kzIdx & 1) ? swingBeats : 0.0);
         if (at >= beatTo) break;
         const auto& st = kzSteps[(size_t) (kzIdx % len) % kzSteps.size()];
+        kzStepUi = (int) (kzIdx % len);
+        kzCycleUi = cycle;
         ++kzIdx;
         if (at < beatFrom - 1e-7 || st.note < 0) continue;
         int smp = sampleFrom + (int) std::lround ((at - beatFrom) * spb);
         smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
         const float v = ((float) vMin + st.vel * (float) (vMax - vMin)) / 127.0f;
-        seqNoteOn (st.note, v, std::max (0.02, L * (double) value ("mzGate")) * spb, smp, channel);
+        const double gateSmp = std::max (0.02, L * (double) value ("mzGate")) * spb;
+        seqNoteOn (st.note, v, gateSmp, smp, channel);
+        if (st.note2 >= 0 && st.note2 != st.note)
+            seqNoteOn (st.note2, ((float) vMin + st.vel2 * (float) (vMax - vMin)) / 127.0f, gateSmp, smp, channel);
     }
 }
 

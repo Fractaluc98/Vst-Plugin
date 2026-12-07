@@ -46,7 +46,7 @@ struct Settings
     float gate = 0.7f;
 };
 
-struct Step { int note = -1; float vel = 0.8f; };
+struct Step { int note = -1; float vel = 0.8f; int note2 = -1; float vel2 = 0.0f; };   // note2: zweiter Ton (Geometrie: Treppe)
 
 namespace detail
 {

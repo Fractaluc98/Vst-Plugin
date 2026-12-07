@@ -2085,6 +2085,14 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("journeyRate", U ("Reise-Tempo"));
     // KOSMOS-Spieler
     addToggle ("kzThru", U ("Eigene Taste hören"));
+    // GEOMETRIE
+    addCombo ("geoForm", U ("Form"));
+    addCombo ("geoSym", U ("Symmetrie"));
+    addKnob ("geoRot", U ("Rotation"));
+    addKnob ("geoExp", U ("Ausdehnen"));
+    addKnob ("geoDist", U ("Verzerren"));
+    addKnob ("geoCplx", U ("Komplexität"));
+    addKnob ("geoEvo", U ("Evolution"));
     addKnob ("mzRate", U ("Tempo"));
     addCombo ("mzDir", U ("Richtung"));
     addCombo ("mzFig", U ("Figur"));
@@ -2780,9 +2788,16 @@ void FractalKeysEditor::paint (juce::Graphics& g)
             const char* t = mu == (int) psy::Muster::KosmosReise ? "KOSMOS-REISE\nAlle Muster wandern endlos durch Kapitel: Stern, Torus, Helix, Coltrane, Messiaen. Jedes Kapitel hat eigene Richtung, Figur und Rhythmus. Der Bogen baut Spannung auf und ab.\n\nUnten: Kapitel-Länge, Bogen, NEUE REISE."
                           : mu == (int) psy::Muster::Klassisch ? "KLASSISCH\nSpielt deine gehaltenen Töne. Eine Taste = Terzen deiner Skala.\n\nUnten: Richtung, Figur, Rhythmus und Varianten."
                           : "Unten im KOSMOS-SPIELER: Richtung, Figur, Rhythmus, Tempo, Chaos – und Varianten, damit sich das Muster über die Zeit verändert.";
+            juce::String txt = U (t);
+            if (mu == (int) psy::Muster::Geometrie)
+            {
+                const int f = juce::jlimit (0, psy::geo::NumForms - 1, proc.param ("geoForm"));
+                txt = U (psy::geo::formNames()[(size_t) f]).toUpperCase() + "\n" + U (psy::geo::formInfo()[(size_t) f])
+                    + U ("\n\nRotation, Ausdehnen, Verzerren, Symmetrie und Komplexität verändern die Form – Evolution lässt sie sich mit jedem Durchlauf weiterbewegen.");
+            }
             g.setColour (dim);
             g.setFont (juce::FontOptions (11.5f));
-            g.drawFittedText (U (t), kzInfo.reduced (2, 0), juce::Justification::topLeft, 14);
+            g.drawFittedText (txt, kzInfo.reduced (2, 0), juce::Justification::topLeft, 14);
         }
         if (! kzPanel.isEmpty())
         {
@@ -4308,7 +4323,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     chordWheel.setVisible (false);
     progStrip.setVisible (false);
     for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
-    static const char* kzIds[] = { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing", "kzThru" };
+    static const char* kzIds[] = { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing", "kzThru",
+                                   "geoForm", "geoSym", "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" };
     for (auto* id : kzIds) showCtrl (id, false);
     kzDiceButton.setVisible (false);
     kzPanel = {};
@@ -4341,7 +4357,31 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             const bool klassisch = mu == (int) psy::Muster::Klassisch;
             const int hm = proc.param ("helixMode");
             // KOSMOS-SPIELER: eigene Regler für alle Muster außer Stern-Reise / Helix-Modi mit eigenem Motor
-            if (! reise && ! (helix && hm != psy::helix::Spiral))
+            const bool geom = mu == (int) psy::Muster::Geometrie;
+            if (geom)
+            {
+                // GEOMETRIE: zwei Regler-Reihen – die Form (Rotation … Evolution) und das Spiel (Tempo … Swing)
+                kosmosPlayerShown = true;
+                kzPanel = a.removeFromBottom (214);
+                a.removeFromBottom (8);
+                auto k = kzPanel.reduced (10, 6).withTrimmedTop (20);
+                auto rowA = k.removeFromTop (84);
+                const char* formKnobs[] = { "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" };
+                const int kwA = std::min (96, rowA.getWidth() / 7);
+                for (auto* id : formKnobs) { place (id, rowA.removeFromLeft (kwA).reduced (3, 0)); showCtrl (id, true); }
+                rowA.removeFromLeft (10);
+                place ("geoSym", rowA.removeFromLeft (150).withSizeKeepingCentre (150, 46));
+                showCtrl ("geoSym", true);
+                rowA.removeFromLeft (10);
+                kzDiceButton.setButtonText (U ("NEUES MOTIV"));
+                kzDiceButton.setBounds (rowA.removeFromLeft (140).withSizeKeepingCentre (140, 30));
+                kzDiceButton.setVisible (true);
+                k.removeFromTop (6);
+                const char* playKnobs[] = { "mzRate", "mzChaos", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing" };
+                const int kwB = k.getWidth() / 7;
+                for (auto* id : playKnobs) { place (id, k.removeFromLeft (kwB).reduced (3, 0)); showCtrl (id, true); }
+            }
+            else if (! reise && ! (helix && hm != psy::helix::Spiral))
             {
                 kosmosPlayerShown = true;
                 kzPanel = a.removeFromBottom (166);
@@ -4372,8 +4412,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             // nur zeigen, was beim gewählten Muster hörbar etwas ändert
             showCtrl ("musterRay", false);   // ändert im Original-Klang nichts Hörbares
             showCtrl ("musterMessiaen", mu == (int) psy::Muster::Messiaen);
-            showCtrl ("musterPole", ! reise && ! klassisch && ! kreise);
-            showCtrl ("musterMode", ! klassisch && ! helix && ! kreise);
+            showCtrl ("musterPole", ! reise && ! klassisch && ! kreise && ! geom);
+            showCtrl ("musterMode", ! klassisch && ! helix && ! kreise && ! geom);
             for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, reise);
             for (auto* id : { "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold" }) showCtrl (id, false);   // Reise 2.0: vorerst aus (Original-Klang)
             for (auto& b : chapterButtons) b.setVisible (reise);
@@ -4438,6 +4478,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                     const int kw = std::min (92, kr.getWidth() / (int) knobs.size());
                     for (auto* id : knobs) { place (id, kr.removeFromLeft (kw)); showCtrl (id, true); }
                 }
+            }
+            else if (geom)
+            {
+                place ("geoForm", left.removeFromTop (46));
+                showCtrl ("geoForm", true);
+                left.removeFromTop (6);
+                place ("kzThru", left.removeFromTop (26));
+                showCtrl ("kzThru", true);
+                kzInfo = left.removeFromTop (220).withTrimmedTop (10);
             }
             else
             {

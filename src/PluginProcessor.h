@@ -9,6 +9,7 @@
 #include "core/FractalucBassPresets.h"
 #include "core/Muster.h"
 #include "core/MusterPlay.h"
+#include "core/Geometry.h"
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
@@ -111,6 +112,10 @@ public:
     static juce::String journeyName (uint32_t seed);
     // Kosmos-Reise: was gerade läuft (für die Ansicht)
     std::atomic<int> kzViewMuster { 1 }, kzViewRay { 5 }, kzViewMessiaen { 1 }, kzChapterUi { -1 };
+    std::atomic<int> kzStepUi { -1 }, kzCycleUi { 0 };          // Geometrie: aktueller Punkt / Durchlauf (Anzeige)
+    psy::geo::Settings currentGeoSettings() const;
+    bool geometryActive() const;
+    uint32_t kosmosSeed() const { return kzSeed.load(); }
     std::atomic<bool> kzViewPole { true };
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;

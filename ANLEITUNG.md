@@ -398,3 +398,17 @@ Oben: **DICE** (neue Variante; Shift-Klick würfelt auch Tempo, Länge, Dichte, 
 - **A/B**: **NEUE VARIATION** erzeugt B, **A/B** wechselt, **< >** blättert durch die Variationen, **ÜBERNEHMEN** macht B zu A, **VERWERFEN** geht zurück zu A, **ORIGINAL** = Ausgangsmotiv.
 - **GLOBAL ▾**: verschiebt Intelligenz, Kreativität, Chaos, Evolution, Dichte und Spannung für alle zusammen (Mitte = neutral).
 - **MIDI-Clip ziehen / speichern**: exportiert die Reise – so viele Durchläufe wie „Wiederh.“ (4x = 16 Takte), auf Wunsch eine Spur pro Generator.
+
+## GEOMETRIE – Formen und Mathematik als Melodie
+
+Im KOSMOS unter **Muster → „Geometrie (Formen & Mathematik)“**. Eine Taste halten genügt – die Taste selbst ist nicht zu hören, nur die Melodie (Schalter **Eigene Taste hören**, falls gewünscht).
+
+**Formen:** Spirale · Rose · Lissajous · Spirograph · Torus-Knoten · Fraktal (Drachenkurve) · Fibonacci (Sonnenblume) · Zellautomat · Lorenz-Chaos · Mandala · Unmögliche Treppe (endlos steigend) · Primzahlen · Verzweigung.
+
+**So wird aus der Form Musik:** Winkel = Tonstufe (eine Umdrehung = eine Oktave deiner Skala), Abstand zur Mitte = Oktave und Lautstärke, die Mitte = Pause, scharfe Kurven = Akzent, Stillstand = gehaltener Ton. Alle Töne bleiben in deiner Tonart.
+
+**Form-Regler:** Rotation · Ausdehnen (links zusammenziehen, rechts ausdehnen) · Verzerren · Symmetrie (1×–8×, die Form wird mehrfach um die Mitte gelegt) · Komplexität (Blätter, Verhältnisse, Tiefe, Regel – je nach Form) · Evolution (die Form dreht, atmet und wandert mit jedem Durchlauf weiter).
+
+**Spiel-Regler:** Tempo · Chaos · Dichte · Länge · Gate · Oktaven · Swing · NEUES MOTIV.
+
+Die Stern-Reise klingt wieder genau wie im Original (7 Kapitel).

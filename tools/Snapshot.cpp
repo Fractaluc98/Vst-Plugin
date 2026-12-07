@@ -46,7 +46,8 @@ int main (int argc, char** argv)
                            { "ui_9.png", 10, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_10.png", 11, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_15.png", 16, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_16.png", 17, 1, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_17.png", 18, 6, 5, true, 7, 6, 12, -1, 1 }, { "ui_18.png", 19, 7, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_17.png", 18, 6, 5, true, 7, 6, 12, -1, 1 }, { "ui_18.png", 19, 7, 5, true, -1, 0, 1, -1, 1 },
+                           { "ui_19.png", 20, 8, 5, true, -1, 0, 1, -1, 1 }, { "ui_20.png", 21, 8, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -73,7 +74,9 @@ int main (int argc, char** argv)
         if (sh.sub == 19) { proc.kzViewMuster = 2; proc.kzChapterUi = 3; }
         proc.apvts.state.setProperty ("vUi", sh.sub == 17 ? 3 : 0, nullptr);
         proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : sh.sub == 15 ? 4 : sh.sub == 16 ? 5 : 0, nullptr);
-        if (sh.sub == 0 || sh.sub == 14 || sh.sub == 18 || sh.sub == 19) setFloat (proc, "arpOn", 0.0f);
+        if (sh.sub == 0 || sh.sub == 14 || sh.sub == 18 || sh.sub == 19 || sh.sub >= 20) setFloat (proc, "arpOn", 0.0f);
+        if (sh.sub == 20) { proc.setParamIndex ("geoForm", 1); setFloat (proc, "geoCplx", 0.5f); proc.kzStepUi = 5; setFloat (proc, "progOn", 0.0f); }
+        if (sh.sub == 21) { proc.setParamIndex ("geoForm", 3); proc.setParamIndex ("geoSym", 2); setFloat (proc, "geoRot", 0.2f); setFloat (proc, "geoDist", 0.3f); proc.kzStepUi = 9; setFloat (proc, "progOn", 0.0f); }
         if (sh.sub == 18)
         {
             setFloat (proc, "journeyVar", 0.7f); setFloat (proc, "journeyArc", 0.8f); setFloat (proc, "journeyMotif", 0.5f);

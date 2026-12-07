@@ -35,11 +35,28 @@ Oben: **GENERATOR · KOSMOS · DIALOG · STIMMEN**.
 Unten auf **jeder** Seite (wie in Serum): **ARP ▴ · LFO ▴ · AKKORDE ▴** – anklicken klappt auf, nochmal klicken klappt zu.
 Rechts unten liegen die vier **LFO-Griffe** (LFO 1–4).
 
-### LFO auf jeden Regler ziehen
-LFO-Griff mit der Maus packen und auf einen beliebigen Regler ziehen (Knopf, Auswahl, Schalter) – loslassen.
-Der Regler bekommt einen blauen Ring: der Bogen zeigt die Stärke, der Punkt die aktuelle Bewegung.
-Stärke ändern oder Verbindung lösen: LFO-Leiste aufklappen → Matrix (Quelle „Aus“ = gelöst).
-Griff nur anklicken = diesen LFO bearbeiten (Form, Tempo, Smooth, Rise, Delay, Phase).
+### LFO & Modulation (wie in Serum)
+**Zuweisen:** LFO-Griff (unten rechts) auf einen beliebigen Regler ziehen – oder Rechtsklick auf den Regler → „Modulieren mit“.
+Ein LFO darf viele Regler steuern, ein Regler mehrere LFOs bekommen (16 Verbindungen).
+**Am Regler:** farbige Ringe zeigen Quelle (LFO 1 blau, 2 pink, 3 grün, 4 orange), Bereich und Bewegung; gestrichelt = Bypass.
+**Alt + ziehen** am Regler = Modulationsstärke (auch negativ).
+**Rechtsklick** auf einen modulierten Regler: pro LFO Bypass · Entfernen · Stärke bearbeiten · In Matrix zeigen · Quelle ändern · Zum LFO,
+dazu „Alle bypassen“ und „Alle Modulationen entfernen“.
+
+**LFO-Fenster** (Leiste unten → LFO): links die 4 LFOs (Doppelklick = umbenennen, Power = an/aus, Kopieren/Einfügen/Reset/Presets),
+Mitte die große Kurve, rechts alle Regler.
+- Form: Sinus, Dreieck, Säge auf/ab, Rechteck, Puls (Breite), Sample & Hold, Zufall weich, Sample & Glide, Zufall gestuft, Rauschen, Exponentiell, Logarithmisch, Fibonacci, **Eigene Kurve**
+- Eigene Kurve: Klick = Punkt setzen, Punkt ziehen (Shift = Raster), Doppelklick = löschen, Rechtsklick = Linear / Weich / Stufe; „Stift“ = frei malen;
+  Spiegeln, Invertieren, Umkehren, Wiederholen. Andere Form anklicken = wird zur eigenen Kurve.
+- Modus: Frei (zum Song) · Pro Taste · One Shot · Frei laufend.  **Hz** an = Hertz-Regler, aus = **Tempo** in Notenwerten (1/1 … 1/64, punktiert, Triolen, mit dem Host-Tempo).
+- **Unipolar** (0…+1) oder bipolar (−1…+1), Depth, Offset, Phase (0–360°), Skew/Pulsbreite, Smooth, Delay, Fade-in, Fall (Ausblenden nach dem Loslassen), Zufall, Stufen (Quantisierung).
+- LFO → LFO: einen LFO-Griff auf Tempo, Depth oder Phase eines anderen LFO ziehen. Rückkopplungen werden verhindert.
+- Presets: Dokumente/FractalKeys/LFO Presets.
+
+**MATRIX** (Leiste unten): alle Verbindungen – Quelle, Ziel (Suche), Stärke ±, Kurve, Bypass, „Regler“ (springt hin), „LFO“, X = entfernen; Suchfeld und „Nur aktive“.
+
+**EINSTELLUNGEN** (Leiste unten): Tempo vom Host oder eigenes BPM, LFO-Tempo global und Phasen-Versatz, alle LFOs synchronisieren,
+Modulation gesamt und Glätten, alle Modulationen entfernen, Fenstergröße, Standard speichern/laden, Werkseinstellungen.
 
 ### KOSMOS (früher „Stern & Akkorde“)
 Eine Taste halten – das Muster spielt sich selbst, ganz ohne ARP.

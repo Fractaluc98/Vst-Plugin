@@ -171,9 +171,16 @@ public:
     void voicesDemo();   // nur für Screenshots
     // ---- LFOs ----
     psy::lfo::Settings lfoSettings (int i) const;
-    std::array<std::array<std::atomic<float>, psy::lfo::numPoints>, psy::lfo::numLfos> lfoPts;
-    void setLfoPoint (int lfoIndex, int point, float value);
-    std::array<float, psy::lfo::numPoints> lfoPoints (int i) const { std::array<float, psy::lfo::numPoints> a {}; for (int k = 0; k < psy::lfo::numPoints; ++k) a[(size_t) k] = lfoPts[(size_t) i][(size_t) k].load(); return a; }
+    psy::lfo::Curve getLfoCurve (int i) const;
+    void setLfoCurve (int i, const psy::lfo::Curve& c);
+    juce::String lfoName (int i) const;
+    void setLfoName (int i, const juce::String& n);
+    static const juce::StringArray& lfoParamSuffixes();
+    juce::ValueTree lfoToTree (int i) const;
+    void lfoFromTree (int i, const juce::ValueTree& t, bool withName);
+    void resetLfo (int i);
+    void resetAllToDefaults();
+    std::atomic<bool> lfoSyncReq { false };          // alle LFOs gemeinsam neu starten (Einstellungen)
     std::array<std::atomic<float>, psy::lfo::numLfos> lfoValUi, lfoPhaseUi;
     std::array<std::atomic<float>, psy::lfo::numSlots> slotValUi;
     std::atomic<bool> dlgRegen { false };
@@ -228,10 +235,20 @@ public:
     int assignLfoToParam (int lfo, const juce::String& paramId);
     void refreshParamMods();
     juce::String modParamName (int slot) const;
-    bool paramModInfo (const juce::String& paramId, float& depth, float& now) const;
-    std::array<std::atomic<std::atomic<float>*>, 8> modRaw {};
-    std::array<std::atomic<juce::RangedAudioParameter*>, 8> modParam {};
-    std::array<std::atomic<float>, 8> modOffset {};
+    std::array<std::atomic<std::atomic<float>*>, psy::lfo::numSlots> modRaw {};
+    std::array<std::atomic<juce::RangedAudioParameter*>, psy::lfo::numSlots> modParam {};
+    std::array<std::atomic<float>, psy::lfo::numSlots> modOffset {}, modSmoothed {};
+    float modulatedRaw (std::atomic<float>* raw) const;
+    struct ModInfo { int slot = 0; int lfo = 0; float amt = 0; float now = 0; bool bypass = false; };
+    int paramMods (const juce::String& paramId, ModInfo* out, int maxOut) const;
+    juce::String slotParamId (int slot) const;
+    static int lfoOfParam (const juce::String& id);
+    bool wouldFeedback (int lfo, const juce::String& paramId, int ignoreSlot) const;
+    void removeSlot (int slot);
+    void setSlotBypass (int slot, bool b);
+    void setSlotAmount (int slot, float a);
+    bool setSlotSource (int slot, int lfo);
+    bool setSlotParam (int slot, const juce::String& paramId);
     std::atomic<bool> anyParamMod { false };
     void setParamIndex (const char* id, int index);
 
@@ -377,7 +394,18 @@ private:
     void runVoices (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
     void runLfos (double blockBeat, int numSamples, double spb, int channel);
     std::array<psy::lfo::Engine, psy::lfo::numLfos> lfoEng;
-    std::array<double, psy::lfo::numLfos> lfoHzPos {};
+    std::array<double, psy::lfo::numLfos> lfoHzPos {}, lfoFreePos {};
+    double lfoReleaseBeat = -1000.0;
+    struct LfoPtrs { std::atomic<float> *shape, *sync, *hzMode, *hz, *smooth, *rise, *delay, *phase, *mode, *on, *uni, *depth, *offset, *width, *fall, *rand, *quant; };
+    struct SlotPtrs { std::atomic<float> *src, *tgt, *cc, *amt, *byp, *crv; };
+    std::array<LfoPtrs, psy::lfo::numLfos> lfoPtr {};
+    std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};
+    std::atomic<float> *gRateAll = nullptr, *gSpread = nullptr, *gModDepth = nullptr, *gModSlew = nullptr;
+    std::array<psy::lfo::Curve, psy::lfo::numLfos> lfoCurves, curveCache;
+    mutable juce::SpinLock curveLock;
+    std::atomic<bool> curvesDirty { true };
+    struct InEvent { int sample; juce::MidiMessage msg; };
+    std::vector<InEvent> inEvents;
     double lfoTrigBeat = -1000.0;
     bool lfoRetrig = false;
     float modVel = 0.0f, modLen = 0.0f, modDens = 0.0f, modOct = 0.0f;

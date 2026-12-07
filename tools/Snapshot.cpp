@@ -45,7 +45,7 @@ int main (int argc, char** argv)
                            { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 }, { "ui_8.png", 9, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_9.png", 10, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_10.png", 11, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_15.png", 16, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -63,21 +63,26 @@ int main (int argc, char** argv)
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
-        // Seiten: 1 KOSMOS, 3 DIALOG, 4 STIMMEN; untere Leiste: 9 = ARP, 13 = LFO, 1 = AKKORDE, 15 = GENERATOR + LFO-Ringe
-        proc.apvts.state.setProperty ("page", sh.sub == 12 ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : sh.sub == 15 ? 0 : 1, nullptr);
-        proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : 0, nullptr);
+        // Seiten: 1 KOSMOS, 3 DIALOG, 4 STIMMEN; Leiste: 9 = ARP, 13 = LFO, 1 = AKKORDE, 15 = MATRIX, 16 = EINSTELLUNGEN; 14 = KOSMOS mit Ringen
+        proc.apvts.state.setProperty ("page", sh.sub == 12 ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : 1, nullptr);
+        proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : sh.sub == 15 ? 4 : sh.sub == 16 ? 5 : 0, nullptr);
         if (sh.sub == 0 || sh.sub == 14) setFloat (proc, "arpOn", 0.0f);
         if (sh.sub == 14) { proc.setParamIndex ("arpMuster", 2); proc.setParamIndex ("mzDir", 4); proc.setParamIndex ("mzRhy", 1); }
         if (sh.sub == 13 || sh.sub == 14 || sh.sub == 15)
         {
-            proc.assignLfoToParam (0, sh.sub == 15 ? "noteLen" : "mzChaos");
-            proc.assignLfoToParam (1, "journeyChaos");
-            proc.modOffset[0] = 0.25f;
+            proc.assignLfoToParam (0, "mzChaos");
+            proc.assignLfoToParam (1, "mzChaos");
+            proc.assignLfoToParam (2, "mzRate");
+            proc.assignLfoToParam (3, "noteLen");
+            proc.assignLfoToParam (0, "lfo2Hz");
+            proc.setSlotBypass (2, true);
+            proc.setSlotAmount (1, -0.5f);
+            proc.modSmoothed[0] = 0.25f; proc.modSmoothed[1] = -0.2f; proc.modSmoothed[3] = 0.3f;
         }
         if (sh.sub == 13)
         {
-            proc.setParamIndex ("m1Src", 1); proc.setParamIndex ("m2Src", 2); proc.setParamIndex ("m2Tgt", 2);
-            proc.setParamIndex ("lfo4Shape", 8); setFloat (proc, "lfo3HzMode", 1.0f);
+            proc.setParamIndex ("lfo1Shape", 8); setFloat (proc, "lfo3HzMode", 1.0f);
+            proc.setLfoName (1, "Filter-Wobble");
             for (int i = 0; i < 4; ++i) { proc.lfoValUi[(size_t) i] = 0.6f - 0.4f * (float) i; proc.lfoPhaseUi[(size_t) i] = 0.2f * (float) (i + 1); }
             proc.slotValUi[0] = 0.4f; proc.slotValUi[1] = -0.3f;
         }

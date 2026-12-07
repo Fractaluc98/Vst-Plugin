@@ -420,13 +420,15 @@ class LfoHandle : public juce::Component, public juce::SettableTooltipClient
 public:
     int index = 0;
     bool selected = false;
-    float level = 0.0f;                                   // aktueller LFO-Wert (-1..1) für die Mini-Anzeige
+    float level = 0.0f;
+    juce::String label;                                   // aktueller LFO-Wert (-1..1) für die Mini-Anzeige
     std::function<void()> onSelect;
     std::function<void (juce::Point<int>)> onDragMove, onDrop;
     LfoHandle() { setMouseCursor (juce::MouseCursor::DraggingHandCursor); setRepaintsOnMouseActivity (true); }
     void paint (juce::Graphics& g) override
     {
-        const juce::Colour c (0xff5b8cff);
+        static const juce::Colour cs[] = { juce::Colour (0xff5b8cff), juce::Colour (0xffff6bd6), juce::Colour (0xff4fe3a0), juce::Colour (0xffffa24f) };
+        const juce::Colour c = cs[index & 3];
         auto r = getLocalBounds().toFloat().reduced (1.0f);
         g.setColour (selected ? c.withAlpha (0.9f) : c.withAlpha (isMouseOver() ? 0.32f : 0.18f));
         g.fillRoundedRectangle (r, 6.0f);
@@ -446,7 +448,7 @@ public:
         g.fillRect (meter.getX(), level >= 0 ? meter.getCentreY() - h : meter.getCentreY(), meter.getWidth(), h);
         g.setColour (selected ? juce::Colour (0xff060a14) : juce::Colours::white);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText ("LFO " + juce::String (index + 1), r, juce::Justification::centred);
+        g.drawFittedText (label.isNotEmpty() ? label : "LFO " + juce::String (index + 1), r.toNearestInt(), juce::Justification::centred, 1, 0.7f);
     }
     void mouseDown (const juce::MouseEvent&) override { dragging = false; }
     void mouseDrag (const juce::MouseEvent& e) override
@@ -462,6 +464,36 @@ public:
     }
 private:
     bool dragging = false;
+};
+
+// Regler mit Modulations-Funktionen: Rechtsklick = Modulations-Menü, Alt + Ziehen = Modulationsstärke
+class ModSlider : public juce::Slider
+{
+public:
+    using juce::Slider::Slider;
+    std::function<bool (const juce::MouseEvent&)> onModMouseDown;     // true = Ereignis übernommen
+    std::function<void (const juce::MouseEvent&)> onModDrag, onModUp;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        modDragging = false;
+        if (onModMouseDown && onModMouseDown (e)) { modDragging = ! e.mods.isPopupMenu(); return; }
+        juce::Slider::mouseDown (e);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { if (modDragging) { if (onModDrag) onModDrag (e); return; } juce::Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override { if (modDragging) { modDragging = false; if (onModUp) onModUp (e); return; } juce::Slider::mouseUp (e); }
+private:
+    bool modDragging = false;
+};
+
+class ModCombo : public juce::ComboBox
+{
+public:
+    std::function<bool (const juce::MouseEvent&)> onModMouseDown;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (onModMouseDown && onModMouseDown (e)) return;
+        juce::ComboBox::mouseDown (e);
+    }
 };
 
 // Hintergrund der unteren Leiste (deckt die Seite darunter ab)
@@ -668,8 +700,44 @@ private:
     int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2, lastChordKey = -2;
 
     // ---- Untere Leiste wie in Serum: ARP | LFO | AKKORDE – auf jeder Seite aufklappbar ----
-    int dock = 0;                               // 0 zu, 1 ARP, 2 LFO, 3 AKKORDE
-    juce::TextButton dockTabs[3];
+    int dock = 0;                               // 0 zu, 1 ARP, 2 LFO, 3 AKKORDE, 4 MATRIX, 5 EINSTELLUNGEN
+    juce::TextButton dockTabs[5];
+    // LFO-Fenster
+    std::vector<std::unique_ptr<LfoListRow>> lfoRows;
+    juce::TextButton lfoPencil { "Stift" }, lfoMirror { "Spiegeln" }, lfoInvert { "Invertieren" }, lfoReverse { "Umkehren" }, lfoRepeat { "Wiederholen" },
+                     lfoCopy { "Kopieren" }, lfoPaste { juce::String::fromUTF8 ("Einfügen") }, lfoReset { "Reset" }, lfoPresets { juce::String::fromUTF8 ("Presets ▾") };
+    juce::Label lfoTargets;
+    juce::Rectangle<int> lfoListPanel, lfoKnobPanel;
+    void selectLfo (int i);
+    void curveTool (int tool);
+    void lfoPresetMenu();
+    juce::File lfoPresetFolder() const;
+    // MATRIX-Fenster
+    juce::TextEditor matrixFilter;
+    juce::ToggleButton matrixOnlyActive { "Nur aktive" };
+    juce::TextButton matrixAdd { "+ VERBINDUNG" };
+    juce::Viewport matrixView;
+    juce::Component matrixContent;
+    int matrixHighlight = -1;
+    void layoutMatrixRows();
+    void pickParamForSlot (int slot, juce::Component* anchor);
+    // EINSTELLUNGEN-Fenster
+    juce::Rectangle<int> setPanels[5];
+    juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
+                     setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
+    juce::ComboBox uiScaleBox;
+    juce::File standardFile() const;
+    // Modulation am Regler
+    bool modMouseDown (const juce::String& id, juce::Component* comp, const juce::MouseEvent& e);
+    void showModMenu (const juce::String& id, juce::Component* comp);
+    void editModDepth (const juce::String& id, juce::Component* comp);
+    void showParam (const juce::String& id);
+    void showInMatrix (int slot);
+    juce::String modDragId;
+    int modDragSlot = -1;
+    float modDragStart = 0.0f;
+    juce::Component* flashComp = nullptr;
+    juce::uint32 flashUntil = 0;
     juce::Rectangle<int> dockBar, dockRect;
     DockBackground dockBg;
     LfoHandle lfoHandles[4];

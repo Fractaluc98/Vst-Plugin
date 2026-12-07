@@ -1407,12 +1407,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
-    dock = juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("dock", 0));
+    dock = juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("dock", 0));
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
     // Untere Leiste
     {
-        const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green };
-        for (int i = 0; i < 3; ++i)
+        const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green, juce::Colour (0xff4fe3c1), juce::Colour (0xffc9d1ec) };
+        for (int i = 0; i < 5; ++i)
         {
             dockTabs[i].setClickingTogglesState (false);
             dockTabs[i].setColour (juce::TextButton::buttonOnColourId, dc[i]);
@@ -1809,22 +1809,160 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     {
         const juce::String p = "lfo" + juce::String (i);
         addCombo (p + "Shape", U ("Form"));
-        addCombo (p + "Rate", U ("Tempo (Sync)"));
+        addCombo (p + "Rate", U ("Tempo (alt)"));
+        addKnob (p + "Sync", U ("Tempo"));
         addKnob (p + "Hz", U ("Hz"));
         addToggle (p + "HzMode", U ("Hz"));
-        addCombo (p + "Retrig", U ("Retrigger"));
-        addKnob (p + "Smooth", U ("Smooth"));
-        addKnob (p + "Rise", U ("Rise"));
-        addKnob (p + "Delay", U ("Delay"));
+        addToggle (p + "Uni", U ("Unipolar"));
+        addCombo (p + "Retrig", U ("Modus"));
+        addKnob (p + "Depth", U ("Depth"));
+        addKnob (p + "Offset", U ("Offset"));
         addKnob (p + "Phase", U ("Phase"));
+        addKnob (p + "Width", U ("Skew/Breite"));
+        addKnob (p + "Smooth", U ("Smooth"));
+        addKnob (p + "Delay", U ("Delay"));
+        addKnob (p + "Rise", U ("Fade-in"));
+        addKnob (p + "Fall", U ("Fall"));
+        addKnob (p + "Rand", U ("Zufall"));
+        addKnob (p + "Quant", U ("Stufen"));
+        if (auto* sl = dynamic_cast<juce::Slider*> (ctrls[p + "Phase"].comp.get()))
+        {
+            sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 360.0)) + U ("°"); };
+            sl->valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("0123456789.").getDoubleValue() / 360.0; };
+            sl->updateText();
+        }
+        if (auto* sl = dynamic_cast<juce::Slider*> (ctrls[p + "Quant"].comp.get()))
+        {
+            sl->textFromValueFunction = [] (double v) { return v < 2 ? U ("aus") : juce::String (juce::roundToInt (v)); };
+            sl->updateText();
+        }
         lfoScopes.push_back (std::make_unique<LfoScope> (proc, i - 1));
+        lfoScopes.back()->onInfo = [this] (const juce::String& t) { showInfo (t); };
         addChildComponent (*lfoScopes.back());
+        lfoRows.push_back (std::make_unique<LfoListRow> (proc, i - 1));
+        lfoRows.back()->onSelect = [this, i] { selectLfo (i - 1); };
+        addChildComponent (*lfoRows.back());
     }
-    for (int j = 0; j < 8; ++j)
+    for (int j = 0; j < psy::lfo::numSlots; ++j)
     {
         matrixRows.push_back (std::make_unique<MatrixRow> (proc, j));
-        addChildComponent (*matrixRows.back());
+        auto& mr = *matrixRows.back();
+        mr.onInfo = [this] (const juce::String& t) { showInfo (t); layoutMatrixRows(); repaint(); };
+        mr.onPickParam = [this, j] (int) { pickParamForSlot (j, matrixRows[(size_t) j].get()); };
+        mr.onJumpParam = [this] (int slot) { const auto id = proc.slotParamId (slot); if (proc.param (("m" + juce::String (slot + 1) + "Tgt").toRawUTF8()) == 6 && id.isNotEmpty()) showParam (id); else showInfo (U ("Dieses Ziel ist kein Regler im Plugin (MIDI CC, Pitchbend …).")); };
+        mr.onJumpLfo = [this] (int lfo) { lfoSel = lfo; dock = 0; setDock (2); };
+        matrixContent.addAndMakeVisible (mr);
     }
+    matrixView.setViewedComponent (&matrixContent, false);
+    matrixView.setScrollBarsShown (true, false);
+    addChildComponent (matrixView);
+    matrixFilter.setTextToShowWhenEmpty (U ("Suchen: Quelle oder Ziel …"), dim);
+    matrixFilter.onTextChange = [this] { layoutMatrixRows(); };
+    matrixOnlyActive.setToggleState (true, juce::dontSendNotification);
+    matrixOnlyActive.onClick = [this] { layoutMatrixRows(); };
+    matrixAdd.onClick = [this]
+    {
+        for (int j = 0; j < psy::lfo::numSlots; ++j)
+            if (proc.param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == 0)
+            {
+                proc.setSlotSource (j, lfoSel);
+                if (auto* prm = proc.apvts.getParameter ("m" + juce::String (j + 1) + "Byp")) prm->setValueNotifyingHost (0.0f);
+                layoutMatrixRows();
+                pickParamForSlot (j, &matrixAdd);
+                return;
+            }
+        showInfo (U ("Alle 16 Plätze belegt."));
+    };
+    for (auto* c : std::initializer_list<juce::Component*> { &matrixFilter, &matrixOnlyActive, &matrixAdd }) addChildComponent (c);
+    // LFO-Werkzeuge
+    lfoPencil.setClickingTogglesState (true);
+    lfoPencil.onClick = [this] { for (auto& sc : lfoScopes) sc->pencil = lfoPencil.getToggleState(); showInfo (lfoPencil.getToggleState() ? U ("Stift: in die Kurve malen (Stufen auf 1/32).") : U ("Stift aus.")); };
+    lfoMirror.onClick = [this] { curveTool (0); };
+    lfoInvert.onClick = [this] { curveTool (1); };
+    lfoReverse.onClick = [this] { curveTool (2); };
+    lfoRepeat.onClick = [this] { curveTool (3); };
+    lfoCopy.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (proc.lfoToTree (lfoSel).toXmlString()); showInfo (proc.lfoName (lfoSel) + U (" kopiert.")); };
+    lfoPaste.onClick = [this]
+    {
+        if (auto xml = juce::parseXML (juce::SystemClipboard::getTextFromClipboard()))
+        {
+            const auto t = juce::ValueTree::fromXml (*xml);
+            if (t.hasType ("FractalKeysLFO")) { proc.lfoFromTree (lfoSel, t, false); showInfo (U ("In ") + proc.lfoName (lfoSel) + U (" eingefügt.")); resized(); return; }
+        }
+        showInfo (U ("Zwischenablage enthält keinen LFO – zuerst „Kopieren“."));
+    };
+    lfoReset.onClick = [this] { proc.resetLfo (lfoSel); showInfo (proc.lfoName (lfoSel) + U (" zurückgesetzt.")); resized(); };
+    lfoPresets.onClick = [this] { lfoPresetMenu(); };
+    lfoTargets.setFont (juce::FontOptions (11.0f));
+    lfoTargets.setColour (juce::Label::textColourId, dim);
+    for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets })
+        addChildComponent (c);
+    // Einstellungen
+    addToggle ("hostSync", U ("Tempo vom Host (DAW)"));
+    addKnob ("freeBpm", U ("Eigenes Tempo"));
+    addKnob ("lfoRateAll", U ("LFO-Tempo ×"));
+    addKnob ("lfoSpread", U ("Phasen-Versatz"));
+    addKnob ("modDepthAll", U ("Gesamt-Stärke"));
+    addKnob ("modSlew", U ("Glätten"));
+    setSyncAll.onClick = [this] { proc.lfoSyncReq = true; showInfo (U ("Alle LFOs starten gemeinsam neu.")); };
+    setClearMods.onClick = [this]
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, U ("Alle Modulationen entfernen?"),
+                                            U ("Alle 16 Verbindungen der Matrix werden gelöscht."), U ("Entfernen"), U ("Abbrechen"), this,
+                                            juce::ModalCallbackFunction::create ([this] (int r)
+                                            {
+                                                if (r == 0) return;
+                                                for (int j = 0; j < psy::lfo::numSlots; ++j) proc.removeSlot (j);
+                                                showInfo (U ("Alle Modulationen entfernt.")); resized(); repaint();
+                                            }));
+    };
+    setSaveStd.onClick = [this]
+    {
+        juce::MemoryBlock mb;
+        proc.getStateInformation (mb);
+        auto f = standardFile();
+        f.getParentDirectory().createDirectory();
+        showInfo (f.replaceWithData (mb.getData(), mb.getSize()) ? U ("Als Standard gespeichert: ") + f.getFullPathName() : U ("Konnte nicht speichern."));
+    };
+    setLoadStd.onClick = [this]
+    {
+        juce::MemoryBlock mb;
+        if (standardFile().loadFileAsData (mb) && mb.getSize() > 0)
+        {
+            proc.setStateInformation (mb.getData(), (int) mb.getSize());
+            showInfo (U ("Standard geladen."));
+            resized(); repaint();
+        }
+        else showInfo (U ("Noch kein Standard gespeichert."));
+    };
+    setFactory.onClick = [this]
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::WarningIcon, U ("Werkseinstellungen?"),
+                                            U ("Alle Regler, LFOs und Modulationen gehen auf den Anfangszustand zurück."), U ("Zurücksetzen"), U ("Abbrechen"), this,
+                                            juce::ModalCallbackFunction::create ([this] (int r)
+                                            {
+                                                if (r == 0) return;
+                                                proc.resetAllToDefaults();
+                                                showInfo (U ("Werkseinstellungen geladen.")); resized(); repaint();
+                                            }));
+    };
+    uiScaleBox.addItemList ({ "90 %", "100 %", "115 %", "130 %" }, 1);
+    {
+        static const float sc[] = { 0.9f, 1.0f, 1.15f, 1.3f };
+        const float cur = (float) (double) proc.apvts.state.getProperty ("uiScale", 1.0);
+        int sel = 1;
+        for (int k = 0; k < 4; ++k) if (std::abs (sc[k] - cur) < 0.01f) sel = k;
+        uiScaleBox.setSelectedItemIndex (sel, juce::dontSendNotification);
+        uiScaleBox.onChange = [this]
+        {
+            static const float s2[] = { 0.9f, 1.0f, 1.15f, 1.3f };
+            const float f = s2[juce::jlimit (0, 3, uiScaleBox.getSelectedItemIndex())];
+            proc.apvts.state.setProperty ("uiScale", f, nullptr);
+            setScaleFactor (f);
+        };
+    }
+    for (auto* c : std::initializer_list<juce::Component*> { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox })
+        addChildComponent (c);
     for (int v = 1; v <= 5; ++v)
     {
         const juce::String p = "v" + juce::String (v);
@@ -2128,6 +2266,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addAndMakeVisible (dragBox);
 
     setSize (1120, 836);
+    {
+        const float f = (float) (double) proc.apvts.state.getProperty ("uiScale", 1.0);
+        if (std::abs (f - 1.0f) > 0.01f) setScaleFactor (f);
+    }
     startTimerHz (30);
 }
 
@@ -2140,7 +2282,11 @@ FractalKeysEditor::~FractalKeysEditor()
 void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& textLabel)
 {
     Ctrl c;
-    auto box = std::make_unique<juce::ComboBox>();
+    auto box = std::make_unique<ModCombo>();
+    {
+        auto* bx = box.get();
+        box->onModMouseDown = [this, id, bx] (const juce::MouseEvent& e) { return modMouseDown (id, bx, e); };
+    }
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id)))
         box->addItemList (choice->choices, 1);
     c.ca = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, id, *box);
@@ -2159,7 +2305,21 @@ void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& te
 void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& textLabel)
 {
     Ctrl c;
-    auto s = std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow);
+    auto s = std::make_unique<ModSlider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow);
+    {
+        auto* ms = s.get();
+        s->onModMouseDown = [this, id, ms] (const juce::MouseEvent& e) { return modMouseDown (id, ms, e); };
+        s->onModDrag = [this] (const juce::MouseEvent& e)
+        {
+            if (modDragSlot < 0) return;
+            const float a = juce::jlimit (-1.0f, 1.0f, modDragStart - (float) e.getDistanceFromDragStartY() / 120.0f + (float) e.getDistanceFromDragStartX() / 240.0f);
+            proc.setSlotAmount (modDragSlot, a);
+            showInfo (U ("Modulationsstärke ") + proc.lfoName (proc.param (("m" + juce::String (modDragSlot + 1) + "Src").toRawUTF8()) - 1)
+                      + U (": ") + (a > 0 ? "+" : "") + juce::String (juce::roundToInt (a * 100)) + " %");
+            repaint();
+        };
+        s->onModUp = [this] (const juce::MouseEvent&) { modDragSlot = -1; };
+    }
     s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
     s->setColour (juce::Slider::rotarySliderFillColourId, id.startsWith ("gen") ? magenta : green);
     c.sa = std::make_unique<APVTS::SliderAttachment> (proc.apvts, id, *s);
@@ -2537,13 +2697,17 @@ void FractalKeysEditor::resized()
     area.removeFromBottom (6);
     {
         auto b = dockBar.reduced (4, 2);
-        const int tw[] = { 104, 92, 124 };
-        for (int i = 0; i < 3; ++i)
+        // Reihenfolge: ARP · LFO · MATRIX · AKKORDE · EINSTELLUNGEN   (Index = Leisten-Nummer - 1)
+        const int order[] = { 0, 1, 3, 2, 4 };
+        const int tw[] = { 96, 80, 100, 112, 140 };
+        const char* names[] = { "ARP", "LFO", "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
+        for (int k = 0; k < 5; ++k)
         {
-            auto r = b.removeFromLeft (tw[i]);
+            const int i = order[k];
+            auto r = b.removeFromLeft (tw[k]);
             dockTabs[i].setBounds (r);
             dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
-            dockTabs[i].setButtonText (juce::String (i == 0 ? "ARP" : i == 1 ? "LFO" : "AKKORDE") + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
+            dockTabs[i].setButtonText (juce::String (names[i]) + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
             if (i == 0)
             {
                 arpTabPower.setBounds (r.removeFromRight (26).reduced (2, 2).translated (-2, 0));
@@ -2552,17 +2716,18 @@ void FractalKeysEditor::resized()
             }
             b.removeFromLeft (6);
         }
-        auto hz = b.removeFromRight (4 * 92);
+        auto hz = b.removeFromRight (4 * 88);
         for (int i = 0; i < 4; ++i)
         {
-            lfoHandles[i].setBounds (hz.removeFromLeft (92).reduced (3, 0));
+            lfoHandles[i].label = proc.lfoName (i);
+            lfoHandles[i].setBounds (hz.removeFromLeft (88).reduced (3, 0));
             lfoHandles[i].selected = (dock == 2 && lfoSel == i);
         }
     }
     dockRect = {};
     if (dock > 0)
     {
-        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 300 : 300;
+        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 346 : dock == 4 ? 360 : dock == 5 ? 250 : 300;
         dockRect = area.withTop (std::max (area.getY() + 40, area.getBottom() - dh));
     }
     layoutMain (area);
@@ -2571,11 +2736,13 @@ void FractalKeysEditor::resized()
 
 void FractalKeysEditor::setDock (int d)
 {
-    dock = (dock == d) ? 0 : juce::jlimit (0, 3, d);
+    dock = (dock == d) ? 0 : juce::jlimit (0, 5, d);
     proc.apvts.state.setProperty ("dock", dock, nullptr);
     if (dock == 1) showInfo (U ("ARP: Power-Knopf am Reiter. Arpeggiert deine Tasten, Akkorde, die Akkordfolge oder das KOSMOS-Muster."));
     if (dock == 2) showInfo (U ("LFO: einen der 4 LFO-Griffe (unten rechts) mit der Maus auf einen beliebigen Regler ziehen = modulieren. Anklicken = LFO bearbeiten."));
     if (dock == 3) showInfo (U ("AKKORDE: Akkord-Art für deine Tasten, rechts eine Akkordfolge bauen (Kreis anklicken) und „Akkordfolge spielen“."));
+    if (dock == 4) showInfo (U ("MATRIX: alle Modulationen. Stärke ziehen (Doppelklick = 0), Bypass, Ziel wählen, zum Regler oder LFO springen."));
+    if (dock == 5) showInfo (U ("EINSTELLUNGEN: Tempo-Quelle, globale LFO- und Modulations-Werte, Fenstergröße, Standard & Werkseinstellungen."));
     resized();
     repaint();
 }
@@ -2587,7 +2754,13 @@ void FractalKeysEditor::layoutDock()
     arpPanels[0] = arpPanels[1] = arpPanels[2] = arpPanels[3] = arpPanels[4] = {};
     panelArpSeq = {};
     for (auto& r : lfoCards) r = {};
-    matrixPanel = {};
+    matrixPanel = lfoListPanel = lfoKnobPanel = {};
+    for (auto& r : setPanels) r = {};
+    for (auto& lr : lfoRows) lr->setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets,
+                                                             &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView,
+                                                             &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox })
+        c->setVisible (false);
     auto front = [this] (juce::Component* c) { if (c != nullptr && c->isVisible()) dockFront.push_back (c); };
     auto frontId = [this, &front] (const juce::String& id)
     {
@@ -2706,37 +2879,146 @@ void FractalKeysEditor::layoutDock()
     }
     else if (dock == 2)
     {
-        // Serum-Stil: ein LFO groß (Griffe unten wählen ihn aus), daneben die Matrix
+        // Serum-Stil: links die 4 LFOs, Mitte die große Kurve, rechts alle Regler des gewählten LFO
         const int i = lfoSel;
-        lfoCards[i] = area.removeFromLeft (area.getWidth() * 47 / 100);
-        area.removeFromLeft (8);
-        matrixPanel = area;
         const juce::String p = "lfo" + juce::String (i + 1);
-        auto r = lfoCards[i].reduced (10).withTrimmedTop (20);
-        auto ctl = r.removeFromRight (190);
-        r.removeFromRight (8);
-        auto knobs = r.removeFromBottom (84);
-        r.removeFromBottom (4);
-        lfoScopes[(size_t) i]->setBounds (r);
-        lfoScopes[(size_t) i]->setVisible (true);
-        front (lfoScopes[(size_t) i].get());
-        const int kw = knobs.getWidth() / 4;
-        for (auto* suf : { "Smooth", "Rise", "Delay", "Phase" }) place (p + suf, knobs.removeFromLeft (kw));
-        place (p + "Shape", ctl.removeFromTop (46));
-        ctl.removeFromTop (4);
-        const bool hz = proc.lfoSettings (i).hz;
-        auto rr = ctl.removeFromTop (hz ? 84 : 46);
-        place (p + "HzMode", rr.removeFromRight (56).withTrimmedTop (18));
-        place (hz ? p + "Hz" : p + "Rate", rr.withTrimmedRight (4));
-        ctl.removeFromTop (4);
-        place (p + "Retrig", ctl.removeFromTop (46));
-        for (auto* suf : { "Shape", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" }) { showCtrl (p + suf, true); frontId (p + suf); }
-        showCtrl (p + "Rate", ! hz);
-        showCtrl (p + "Hz", hz);
-        frontId (p + (hz ? "Hz" : "Rate"));
-        auto m = matrixPanel.reduced (10, 8).withTrimmedTop (20);
-        const int rh = std::min (30, m.getHeight() / 8);
-        for (auto& mr : matrixRows) { mr->setBounds (m.removeFromTop (rh)); mr->setVisible (true); front (mr.get()); }
+        lfoListPanel = area.removeFromLeft (190);
+        area.removeFromLeft (8);
+        lfoKnobPanel = area.removeFromRight (340);
+        area.removeFromRight (8);
+        lfoCards[i] = area;
+        {
+            auto r = lfoListPanel.reduced (8).withTrimmedTop (20);
+            for (int k = 0; k < 4; ++k)
+            {
+                lfoRows[(size_t) k]->setBounds (r.removeFromTop (38));
+                r.removeFromTop (4);
+                lfoRows[(size_t) k]->selected = (k == i);
+                lfoRows[(size_t) k]->refresh();
+                lfoRows[(size_t) k]->setVisible (true);
+                front (lfoRows[(size_t) k].get());
+            }
+            r.removeFromTop (4);
+            auto b1 = r.removeFromTop (26);
+            lfoCopy.setBounds (b1.removeFromLeft (b1.getWidth() / 2).reduced (1, 0));
+            lfoPaste.setBounds (b1.reduced (1, 0));
+            r.removeFromTop (4);
+            auto b2 = r.removeFromTop (26);
+            lfoReset.setBounds (b2.removeFromLeft (b2.getWidth() / 2).reduced (1, 0));
+            lfoPresets.setBounds (b2.reduced (1, 0));
+        }
+        {
+            auto r = lfoCards[i].reduced (10, 8).withTrimmedTop (18);
+            auto top = r.removeFromTop (44);
+            place (p + "Shape", top.removeFromLeft (190));
+            top.removeFromLeft (8);
+            place (p + "Retrig", top.removeFromLeft (170));
+            top.removeFromLeft (10);
+            place (p + "HzMode", top.removeFromLeft (56).withTrimmedTop (18));
+            place (p + "Uni", top.removeFromLeft (100).withTrimmedTop (18));
+            r.removeFromTop (4);
+            lfoTargets.setBounds (r.removeFromBottom (16));
+            auto tools = r.removeFromBottom (26);
+            r.removeFromBottom (4);
+            const int tw = tools.getWidth() / 5;
+            for (auto* b : { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat }) b->setBounds (tools.removeFromLeft (tw).reduced (2, 0));
+            lfoScopes[(size_t) i]->setBounds (r);
+            lfoScopes[(size_t) i]->setVisible (true);
+            front (lfoScopes[(size_t) i].get());
+            // Ziele dieses LFO
+            juce::StringArray t;
+            for (int j = 0; j < psy::lfo::numSlots; ++j)
+                if (proc.param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == i + 1)
+                {
+                    const int tg = proc.param (("m" + juce::String (j + 1) + "Tgt").toRawUTF8());
+                    t.add (tg == 6 ? proc.modParamName (j) : U (psy::lfo::targetNames()[(size_t) juce::jlimit (0, 5, tg)]));
+                }
+            lfoTargets.setText (t.isEmpty() ? U ("Ziele: noch keine – Griff „") + proc.lfoName (i) + U ("“ unten rechts auf einen Regler ziehen")
+                                             : U ("Ziele: ") + t.joinIntoString (" · "), juce::dontSendNotification);
+        }
+        {
+            auto r = lfoKnobPanel.reduced (8).withTrimmedTop (18);
+            const bool hz = proc.lfoSettings (i).hz;
+            const int kw = r.getWidth() / 4;
+            const juce::String rows[3][4] = { { hz ? p + "Hz" : p + "Sync", p + "Depth", p + "Offset", p + "Phase" },
+                                              { p + "Width", p + "Smooth", p + "Delay", p + "Rise" },
+                                              { p + "Fall", p + "Rand", p + "Quant", "" } };
+            for (auto& row : rows)
+            {
+                auto rr = r.removeFromTop (r.getHeight() / 3 > 92 ? 92 : r.getHeight() / 3);
+                for (auto& id : row)
+                {
+                    auto cell = rr.removeFromLeft (kw).reduced (3, 0);
+                    if (id.isEmpty()) continue;
+                    place (id, cell);
+                    showCtrl (id, true);
+                    frontId (id);
+                }
+            }
+            showCtrl (hz ? p + "Sync" : p + "Hz", false);
+        }
+        for (auto* suf : { "Shape", "Retrig", "HzMode", "Uni" }) { showCtrl (p + suf, true); frontId (p + suf); }
+        for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets })
+        { c->setVisible (true); front (c); }
+        lfoPencil.setToggleState (lfoScopes[(size_t) i]->pencil, juce::dontSendNotification);
+    }
+    else if (dock == 4)
+    {
+        matrixPanel = area;
+        auto r = matrixPanel.reduced (10, 8).withTrimmedTop (20);
+        auto top = r.removeFromTop (28);
+        matrixFilter.setBounds (top.removeFromLeft (280));
+        top.removeFromLeft (10);
+        matrixOnlyActive.setBounds (top.removeFromLeft (110));
+        matrixAdd.setBounds (top.removeFromRight (150).reduced (0, 1));
+        r.removeFromTop (4);
+        // Spaltenköpfe
+        r.removeFromTop (14);
+        matrixView.setBounds (r);
+        for (auto* c : std::initializer_list<juce::Component*> { &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView }) { c->setVisible (true); front (c); }
+        layoutMatrixRows();
+    }
+    else if (dock == 5)
+    {
+        const int pw = (area.getWidth() - 4 * 8) / 5;
+        for (int k = 0; k < 5; ++k) { setPanels[k] = area.removeFromLeft (pw); area.removeFromLeft (8); }
+        auto inner = [this] (int k) { return setPanels[k].reduced (10, 8).withTrimmedTop (20); };
+        {
+            auto r = inner (0);
+            place ("hostSync", r.removeFromTop (28));
+            r.removeFromTop (6);
+            place ("freeBpm", r.removeFromTop (92).withSizeKeepingCentre (96, 92));
+        }
+        {
+            auto r = inner (1);
+            auto k = r.removeFromTop (92);
+            place ("lfoRateAll", k.removeFromLeft (k.getWidth() / 2));
+            place ("lfoSpread", k);
+            r.removeFromTop (8);
+            setSyncAll.setBounds (r.removeFromTop (28));
+        }
+        {
+            auto r = inner (2);
+            auto k = r.removeFromTop (92);
+            place ("modDepthAll", k.removeFromLeft (k.getWidth() / 2));
+            place ("modSlew", k);
+            r.removeFromTop (8);
+            setClearMods.setBounds (r.removeFromTop (28));
+        }
+        {
+            auto r = inner (3);
+            r.removeFromTop (16);
+            uiScaleBox.setBounds (r.removeFromTop (28));
+        }
+        {
+            auto r = inner (4);
+            setSaveStd.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
+            setLoadStd.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
+            setFactory.setBounds (r.removeFromTop (28));
+        }
+        for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) { showCtrl (id, true); frontId (id); }
+        showCtrl ("freeBpm", true);
+        for (auto* c : std::initializer_list<juce::Component*> { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox }) { c->setVisible (true); front (c); }
     }
     else
     {
@@ -2779,7 +3061,7 @@ void FractalKeysEditor::layoutDock()
 void FractalKeysEditor::paintDock (juce::Graphics& g)
 {
     g.addTransform (juce::AffineTransform::translation ((float) -dockRect.getX(), (float) -dockRect.getY()));
-    const auto accent = dock == 1 ? magenta : dock == 2 ? juce::Colour (0xff5b8cff) : green;
+    const auto accent = dock == 1 ? magenta : dock == 2 ? lfoColour (lfoSel) : dock == 4 ? juce::Colour (0xff4fe3c1) : dock == 5 ? juce::Colour (0xffc9d1ec) : green;
     g.setColour (bg);
     g.fillRect (dockRect);
     g.setColour (accent.withAlpha (0.6f));
@@ -2796,8 +3078,32 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
     }
     else if (dock == 2)
     {
-        drawPanel (g, lfoCards[lfoSel], "LFO " + juce::String (lfoSel + 1) + U ("  ·  Griff unten auf einen Regler ziehen = modulieren"), juce::Colour (0xff5b8cff));
-        drawPanel (g, matrixPanel, U ("MATRIX  ·  Quelle → Ziel → Stärke"), juce::Colour (0xff5b8cff));
+        drawPanel (g, lfoListPanel, "LFOs", lfoColour (lfoSel));
+        drawPanel (g, lfoCards[lfoSel], proc.lfoName (lfoSel) + U ("  ·  Kurve"), lfoColour (lfoSel));
+        drawPanel (g, lfoKnobPanel, U ("EINSTELLUNGEN  ·  Rechtsklick auf Regler = Modulation"), lfoColour (lfoSel));
+    }
+    else if (dock == 4)
+    {
+        drawPanel (g, matrixPanel, U ("MODULATIONS-MATRIX  ·  Quelle → Ziel → Stärke (±)  ·  alle Verbindungen"), juce::Colour (0xff4fe3c1));
+        auto h = matrixView.getBounds().withHeight (14).translated (0, -15);
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        auto col = [&] (int x, int w, const char* t) { g.drawText (U (t), h.getX() + x, h.getY(), w, 14, juce::Justification::centredLeft); };
+        col (26, 92, "QUELLE"); col (122, 210, "ZIEL"); col (336, 84, "CC");
+        const int right = h.getWidth() - 14;
+        col (right - 300, 120, "STÄRKE"); col (right - 210, 54, "LIVE"); col (right - 156, 30, "KURVE"); col (right - 126, 30, "AN"); col (right - 96, 90, "SPRINGEN");
+    }
+    else if (dock == 5)
+    {
+        const char* t[] = { "TEMPO / HOST", "LFO GLOBAL", "MODULATION", "OBERFLÄCHE", "STANDARD" };
+        for (int k = 0; k < 5; ++k) drawPanel (g, setPanels[k], U (t[k]), juce::Colour (0xffc9d1ec));
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawFittedText (U ("Größe des Fensters"), setPanels[3].reduced (10, 8).withTrimmedTop (20).removeFromTop (16), juce::Justification::left, 1);
+        g.drawFittedText (U ("Standard = Zustand, den du jederzeit wieder laden kannst. Werkseinstellungen setzen alles zurück."),
+                          setPanels[4].reduced (10, 8).withTrimmedTop (20 + 3 * 28 + 14), juce::Justification::topLeft, 4);
+        g.drawFittedText (U ("Aus = eigenes Tempo statt Host-BPM (Transport bleibt vom Host)."),
+                          setPanels[0].reduced (10, 8).withTrimmedTop (20 + 28 + 6 + 92 + 4), juce::Justification::topLeft, 3);
     }
     else
     {
@@ -2833,56 +3139,86 @@ void FractalKeysEditor::dropLfo (int lfo, juce::Point<int> screenPos)
     else
     {
         const int slot = proc.assignLfoToParam (lfo, id);
-        if (slot < 0) showInfo (U ("Matrix ist voll (8 Plätze) – unten im LFO-Fenster einen Platz auf „Aus“ stellen."));
+        if (slot == -2) showInfo (U ("Nicht möglich: das wäre eine Rückkopplung (ein LFO würde sich selbst steuern)."));
+        else if (slot < 0) showInfo (U ("Matrix ist voll (16 Plätze) – in der MATRIX eine Verbindung entfernen."));
         else
         {
             auto* prm = proc.apvts.getParameter (id);
-            showInfo ("LFO " + juce::String (lfo + 1) + U (" → ") + (prm != nullptr ? prm->getName (40) : id)
-                      + U ("  (Matrix-Platz ") + juce::String (slot + 1) + U (", Stärke im LFO-Fenster)"));
+            showInfo (proc.lfoName (lfo) + U (" → ") + (prm != nullptr ? prm->getName (40) : id)
+                      + U ("   ·  Alt + ziehen am Regler = Stärke  ·  Rechtsklick = Bypass, Entfernen, Matrix"));
         }
     }
     for (auto& mr : matrixRows) { mr->resized(); mr->repaint(); }
+    layoutMatrixRows();
     repaint();
 }
 
 void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
 {
     const juce::Colour lc (0xff5b8cff);
-    // Modulations-Ringe auf allen Reglern, auf die ein LFO gezogen wurde
+    // Modulations-Ringe auf allen Reglern, auf die ein LFO gezogen wurde (eine Farbe je LFO, Bypass gestrichelt)
     if (proc.anyParamMod.load())
     {
+        FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
         for (auto& kv : ctrls)
         {
             auto* comp = kv.second.comp.get();
             if (comp == nullptr || ! comp->isVisible()) continue;
-            float depth = 0.0f, now = 0.0f;
-            if (! proc.paramModInfo (kv.first, depth, now)) continue;
+            const int n = proc.paramMods (kv.first, mi, psy::lfo::numSlots);
+            if (n == 0) continue;
             juce::Component* top = nullptr;
             if (ctrlIdAt (localPointToGlobal (comp->getBounds().getCentre()), &top) != kv.first) continue;   // verdeckt
             if (auto* sl = dynamic_cast<juce::Slider*> (comp))
             {
                 auto kb = sl->getBounds().toFloat();
                 kb.removeFromBottom (16.0f);
-                const float rad = std::min (kb.getWidth(), kb.getHeight()) * 0.5f - 1.0f;
+                const float rad0 = std::min (kb.getWidth(), kb.getHeight()) * 0.5f - 1.0f;
                 const auto ctr = kb.getCentre();
                 const auto rp = sl->getRotaryParameters();
                 const float v0 = (float) sl->valueToProportionOfLength (sl->getValue());
                 auto ang = [&] (float v) { v = juce::jlimit (0.0f, 1.0f, v); return rp.startAngleRadians + v * (rp.endAngleRadians - rp.startAngleRadians); };
-                juce::Path arc;
-                arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, ang (std::min (v0, v0 + depth)), ang (std::max (v0, v0 + depth)), true);
-                g.setColour (lc.withAlpha (0.85f));
-                g.strokePath (arc, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-                const float a = ang (v0 + now);
-                g.setColour (juce::Colour (0xff4fe3c1));
-                g.fillEllipse (ctr.x + rad * std::sin (a) - 3.5f, ctr.y - rad * std::cos (a) - 3.5f, 7.0f, 7.0f);
+                for (int k = 0; k < n; ++k)
+                {
+                    const float rad = rad0 + 1.5f + 3.5f * (float) k;
+                    const auto col = lfoColour (mi[k].lfo);
+                    juce::Path arc;
+                    arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, ang (std::min (v0, v0 + mi[k].amt)), ang (std::max (v0, v0 + mi[k].amt)), true);
+                    if (mi[k].bypass)
+                    {
+                        juce::Path dashed;
+                        const float dl[] = { 3.0f, 3.0f };
+                        juce::PathStrokeType (2.0f).createDashedStroke (dashed, arc, dl, 2);
+                        g.setColour (col.withAlpha (0.35f));
+                        g.fillPath (dashed);
+                        continue;
+                    }
+                    g.setColour (col.withAlpha (0.9f));
+                    g.strokePath (arc, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                    const float a = ang (v0 + mi[k].now);
+                    g.setColour (juce::Colours::white);
+                    g.fillEllipse (ctr.x + rad * std::sin (a) - 3.0f, ctr.y - rad * std::cos (a) - 3.0f, 6.0f, 6.0f);
+                    g.setColour (col);
+                    g.drawEllipse (ctr.x + rad * std::sin (a) - 3.0f, ctr.y - rad * std::cos (a) - 3.0f, 6.0f, 6.0f, 1.2f);
+                }
             }
             else
             {
-                auto b = comp->getBounds().toFloat().expanded (2.0f);
-                g.setColour (lc.withAlpha (0.4f + 0.4f * std::abs (now)));
-                g.drawRoundedRectangle (b, 5.0f, 2.0f);
+                auto b0 = comp->getBounds().toFloat().expanded (2.0f);
+                for (int k = 0; k < n; ++k)
+                {
+                    const auto col = lfoColour (mi[k].lfo);
+                    g.setColour (col.withAlpha (mi[k].bypass ? 0.25f : 0.45f + 0.45f * std::abs (mi[k].now)));
+                    g.drawRoundedRectangle (b0.expanded ((float) k * 2.5f), 5.0f, mi[k].bypass ? 1.0f : 1.8f);
+                }
             }
         }
+    }
+    // gesuchter Regler kurz aufleuchten lassen
+    if (flashComp != nullptr && juce::Time::getMillisecondCounter() < flashUntil && flashComp->isVisible())
+    {
+        const float t = (float) (flashUntil - juce::Time::getMillisecondCounter()) / 1500.0f;
+        g.setColour (juce::Colour (0xffffc857).withAlpha (0.4f + 0.6f * std::abs (std::sin (t * 12.0f))));
+        g.drawRoundedRectangle (flashComp->getBounds().toFloat().expanded (5.0f), 8.0f, 3.0f);
     }
     // gerade gezogener LFO: Linie zum Ziel
     if (lfoDrag >= 0)
@@ -2898,6 +3234,322 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
             g.drawRoundedRectangle (lfoDragTarget->getBounds().toFloat().expanded (3.0f), 6.0f, 2.0f);
         }
     }
+}
+
+// ======================= LFO / MATRIX / MODULATION (Serum-Stil) =======================
+void FractalKeysEditor::selectLfo (int i)
+{
+    lfoSel = juce::jlimit (0, 3, i);
+    if (dock != 2) { dock = 0; setDock (2); return; }
+    resized();
+    repaint();
+}
+
+void FractalKeysEditor::curveTool (int tool)
+{
+    auto c = proc.getLfoCurve (lfoSel);
+    const char* names[] = { "gespiegelt", "invertiert", "umgekehrt", "wiederholt (2× pro Zyklus)" };
+    if (tool == 0) c.mirror();
+    else if (tool == 1) c.invert();
+    else if (tool == 2) c.reverse();
+    else
+    {
+        if (c.n * 2 > psy::lfo::maxCurvePoints) { showInfo (U ("Zu viele Punkte zum Wiederholen (max. 32).")); return; }
+        c.repeat();
+    }
+    proc.setLfoCurve (lfoSel, c);
+    if (proc.lfoSettings (lfoSel).shape != psy::lfo::Custom)
+        if (auto* prm = proc.apvts.getParameter ("lfo" + juce::String (lfoSel + 1) + "Shape"))
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) psy::lfo::Custom));
+    showInfo (U ("Eigene Kurve ") + U (names[tool]) + ".");
+    lfoScopes[(size_t) lfoSel]->repaint();
+}
+
+juce::File FractalKeysEditor::lfoPresetFolder() const
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("LFO Presets");
+}
+
+juce::File FractalKeysEditor::standardFile() const
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("Standard.fkstate");
+}
+
+void FractalKeysEditor::lfoPresetMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, U ("Als Preset speichern …"));
+    m.addItem (2, U ("Preset-Datei laden …"));
+    auto files = lfoPresetFolder().findChildFiles (juce::File::findFiles, false, "*.fklfo");
+    files.sort();
+    if (! files.isEmpty())
+    {
+        m.addSeparator();
+        m.addSectionHeader (U ("Gespeicherte LFOs"));
+        for (int k = 0; k < files.size() && k < 60; ++k) m.addItem (100 + k, files[k].getFileNameWithoutExtension());
+    }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&lfoPresets), [this, files] (int r)
+    {
+        auto loadFile = [this] (const juce::File& f)
+        {
+            if (auto xml = juce::parseXML (f))
+            {
+                proc.lfoFromTree (lfoSel, juce::ValueTree::fromXml (*xml), false);
+                showInfo (U ("LFO-Preset „") + f.getFileNameWithoutExtension() + U ("“ geladen."));
+                resized(); repaint();
+            }
+        };
+        if (r >= 100 && r - 100 < files.size()) loadFile (files[r - 100]);
+        else if (r == 1)
+        {
+            lfoPresetFolder().createDirectory();
+            chooser = std::make_unique<juce::FileChooser> (U ("LFO-Preset speichern"), lfoPresetFolder().getChildFile (proc.lfoName (lfoSel) + ".fklfo"), "*.fklfo");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this] (const juce::FileChooser& fc)
+                                  {
+                                      auto f = fc.getResult();
+                                      if (f == juce::File()) return;
+                                      f = f.withFileExtension ("fklfo");
+                                      if (f.replaceWithText (proc.lfoToTree (lfoSel).toXmlString())) showInfo (U ("LFO gespeichert: ") + f.getFileName());
+                                  });
+        }
+        else if (r == 2)
+        {
+            chooser = std::make_unique<juce::FileChooser> (U ("LFO-Preset laden"), lfoPresetFolder(), "*.fklfo");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [loadFile] (const juce::FileChooser& fc) { if (fc.getResult().existsAsFile()) loadFile (fc.getResult()); });
+        }
+    });
+}
+
+void FractalKeysEditor::layoutMatrixRows()
+{
+    const auto f = matrixFilter.getText().trim().toLowerCase();
+    const bool onlyActive = matrixOnlyActive.getToggleState();
+    const int w = std::max (300, matrixView.getWidth() - matrixView.getScrollBarThickness() - 2);
+    int y = 0, shown = 0;
+    for (int j = 0; j < (int) matrixRows.size(); ++j)
+    {
+        auto& mr = *matrixRows[(size_t) j];
+        bool vis = ! onlyActive || mr.active() || j == matrixHighlight;
+        if (vis && f.isNotEmpty()) vis = mr.describe().toLowerCase().contains (f);
+        mr.setVisible (vis);
+        if (! vis) continue;
+        mr.setBounds (0, y, w, 30);
+        y += 32;
+        ++shown;
+    }
+    matrixContent.setSize (w, std::max (y, 10));
+    matrixContent.repaint();
+    if (shown == 0 && dock == 4)
+        showInfo (onlyActive ? U ("Noch keine Modulation: einen LFO-Griff (unten rechts) auf einen Regler ziehen – oder „+ VERBINDUNG“.")
+                             : U ("Nichts gefunden."));
+}
+
+void FractalKeysEditor::pickParamForSlot (int slot, juce::Component* anchor)
+{
+    auto picker = std::make_unique<ParamPicker> (proc);
+    auto* raw = picker.get();
+    juce::Component::SafePointer<FractalKeysEditor> safe (this);
+    raw->onPick = [safe, slot, raw] (const juce::String& id)
+    {
+        if (safe == nullptr) return;
+        if (! safe->proc.setSlotParam (slot, id))
+            safe->showInfo (U ("Nicht möglich: das wäre eine Rückkopplung (ein LFO würde sich selbst steuern)."));
+        else if (auto* prm = safe->proc.apvts.getParameter (id))
+            safe->showInfo (U ("Ziel: ") + prm->getName (50));
+        safe->layoutMatrixRows();
+        safe->repaint();
+        if (auto* box = raw->findParentComponentOfClass<juce::CallOutBox>()) box->dismiss();
+    };
+    const auto area = anchor != nullptr ? getLocalArea (anchor->getParentComponent(), anchor->getBounds()) : getLocalBounds().withSizeKeepingCentre (10, 10);
+    juce::CallOutBox::launchAsynchronously (std::move (picker), area, this);
+}
+
+void FractalKeysEditor::showInMatrix (int slot)
+{
+    matrixHighlight = slot;
+    if (dock != 4) { dock = 0; setDock (4); }
+    layoutMatrixRows();
+    if (slot >= 0 && slot < (int) matrixRows.size() && matrixRows[(size_t) slot]->isVisible())
+    {
+        matrixView.setViewPosition (0, std::max (0, matrixRows[(size_t) slot]->getY() - 10));
+        flashComp = nullptr;
+    }
+}
+
+// Regler finden (Seite / Leiste wechseln) und kurz aufleuchten lassen
+void FractalKeysEditor::showParam (const juce::String& id)
+{
+    auto it = ctrls.find (id);
+    juce::Component* comp = it != ctrls.end() ? it->second.comp.get() : nullptr;
+    auto visibleHere = [&] { juce::Component* top = nullptr; return comp != nullptr && comp->isVisible() && ctrlIdAt (localPointToGlobal (comp->getBounds().getCentre()), &top) == id; };
+    const int lfo = FractalKeysProcessor::lfoOfParam (id);
+    if (lfo >= 0) { lfoSel = lfo; dock = 0; setDock (2); }
+    else if (id.startsWith ("arp") || id == "latch") { dock = 0; setDock (1); }
+    else if (id.startsWith ("chord") || id == "progOn") { dock = 0; setDock (3); }
+    else if (id == "hostSync" || id == "freeBpm" || id == "lfoRateAll" || id == "lfoSpread" || id == "modDepthAll" || id == "modSlew") { dock = 0; setDock (5); }
+    else
+    {
+        if (dock != 0) setDock (dock);   // Leiste zu, damit die Seite sichtbar ist
+        if (! visibleHere())
+            for (int pg : { page, 1, 0, 3, 4 }) { setPage (pg); if (visibleHere()) break; }
+    }
+    if (comp != nullptr && comp->isVisible())
+    {
+        flashComp = comp;
+        flashUntil = juce::Time::getMillisecondCounter() + 1500;
+        repaint();
+    }
+    else showInfo (U ("Dieser Regler ist auf keiner Seite direkt sichtbar (nur in der Matrix einstellbar)."));
+}
+
+bool FractalKeysEditor::modMouseDown (const juce::String& id, juce::Component* comp, const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu()) { showModMenu (id, comp); return true; }
+    if (e.mods.isAltDown())
+    {
+        FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
+        const int n = proc.paramMods (id, mi, psy::lfo::numSlots);
+        if (n == 0) return false;
+        int k = 0;
+        for (int q = 0; q < n; ++q) if (! mi[q].bypass) { k = q; break; }
+        modDragSlot = mi[k].slot;
+        modDragStart = mi[k].amt;
+        return true;
+    }
+    return false;
+}
+
+void FractalKeysEditor::showModMenu (const juce::String& id, juce::Component* comp)
+{
+    FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
+    const int n = proc.paramMods (id, mi, psy::lfo::numSlots);
+    auto* prm = proc.apvts.getParameter (id);
+    juce::PopupMenu m;
+    m.addSectionHeader (prm != nullptr ? prm->getName (50) : id);
+    // jede Verbindung einzeln
+    for (int k = 0; k < n; ++k)
+    {
+        juce::PopupMenu sub;
+        const int base = 1000 + k * 20;
+        sub.addItem (base + 1, U ("Bypass (kurz aus, bleibt gespeichert)"), true, mi[k].bypass);
+        sub.addItem (base + 2, U ("Entfernen"));
+        sub.addItem (base + 3, U ("Stärke bearbeiten …"));
+        sub.addItem (base + 4, U ("In Matrix zeigen"));
+        juce::PopupMenu srcMenu;
+        for (int L = 0; L < 4; ++L)
+            srcMenu.addItem (base + 10 + L, proc.lfoName (L), L != mi[k].lfo && ! proc.wouldFeedback (L, id, mi[k].slot), L == mi[k].lfo);
+        sub.addSubMenu (U ("Quelle ändern"), srcMenu);
+        sub.addItem (base + 5, U ("Zum LFO springen"));
+        const int pct = juce::roundToInt (mi[k].amt * 100.0f);
+        m.addSubMenu (proc.lfoName (mi[k].lfo) + U ("   ") + (pct > 0 ? "+" : "") + juce::String (pct) + " %" + (mi[k].bypass ? U ("   (Bypass)") : juce::String()), sub, true);
+    }
+    if (n > 0)
+    {
+        m.addSeparator();
+        m.addItem (2, U ("Stärke bearbeiten …"));
+        m.addItem (3, U ("In Matrix zeigen"));
+        bool anyOn = false;
+        for (int k = 0; k < n; ++k) anyOn = anyOn || ! mi[k].bypass;
+        m.addItem (5, anyOn ? U ("Alle bypassen") : U ("Alle wieder aktivieren"));
+        m.addItem (4, U ("Alle Modulationen dieses Reglers entfernen"));
+        m.addSeparator();
+    }
+    juce::PopupMenu add;
+    for (int L = 0; L < 4; ++L)
+        add.addItem (100 + L, proc.lfoName (L), ! proc.wouldFeedback (L, id, -1));
+    m.addSubMenu (n > 0 ? U ("Weiteren LFO hinzufügen") : U ("Modulieren mit"), add);
+    std::vector<int> slots;
+    for (int k = 0; k < n; ++k) slots.push_back (mi[k].slot);
+    std::vector<int> lfos;
+    for (int k = 0; k < n; ++k) lfos.push_back (mi[k].lfo);
+    juce::Component::SafePointer<juce::Component> sc (comp);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (comp), [this, id, slots, lfos, sc, anyBypassAll = n] (int r)
+    {
+        if (r == 0) return;
+        if (r >= 1000)
+        {
+            const int k = (r - 1000) / 20, a = (r - 1000) % 20;
+            if (k >= (int) slots.size()) return;
+            const int slot = slots[(size_t) k];
+            if (a == 1) { const bool b = proc.flag (("m" + juce::String (slot + 1) + "Byp").toRawUTF8()); proc.setSlotBypass (slot, ! b); showInfo (b ? U ("Modulation wieder aktiv.") : U ("Modulation gebypasst – Verbindung bleibt gespeichert.")); }
+            else if (a == 2) { proc.removeSlot (slot); showInfo (U ("Modulation entfernt.")); }
+            else if (a == 3) { if (sc != nullptr) editModDepth (id, sc.getComponent()); }
+            else if (a == 4) showInMatrix (slot);
+            else if (a == 5) { lfoSel = lfos[(size_t) k]; dock = 0; setDock (2); }
+            else if (a >= 10 && a < 14) { if (! proc.setSlotSource (slot, a - 10)) showInfo (U ("Nicht möglich: Rückkopplung.")); }
+        }
+        else if (r == 2) { if (sc != nullptr) editModDepth (id, sc.getComponent()); }
+        else if (r == 3) { if (! slots.empty()) showInMatrix (slots.front()); }
+        else if (r == 4) { for (int sl : slots) proc.removeSlot (sl); showInfo (U ("Alle Modulationen dieses Reglers entfernt.")); }
+        else if (r == 5)
+        {
+            bool anyOn = false;
+            for (int sl : slots) anyOn = anyOn || ! proc.flag (("m" + juce::String (sl + 1) + "Byp").toRawUTF8());
+            for (int sl : slots) proc.setSlotBypass (sl, anyOn);
+            showInfo (anyOn ? U ("Alle gebypasst.") : U ("Alle wieder aktiv."));
+        }
+        else if (r >= 100 && r < 104)
+        {
+            const int slot = proc.assignLfoToParam (r - 100, id);
+            showInfo (slot == -2 ? U ("Nicht möglich: Rückkopplung.") : slot < 0 ? U ("Matrix ist voll (16 Plätze).")
+                                 : proc.lfoName (r - 100) + U (" moduliert jetzt diesen Regler – Alt + ziehen = Stärke."));
+        }
+        juce::ignoreUnused (anyBypassAll);
+        layoutMatrixRows();
+        repaint();
+    });
+}
+
+// Stärke aller Verbindungen eines Reglers (Callout direkt am Regler)
+void FractalKeysEditor::editModDepth (const juce::String& id, juce::Component* comp)
+{
+    struct DepthEditor : public juce::Component
+    {
+        DepthEditor (FractalKeysProcessor& p, const juce::String& pid)
+        {
+            FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
+            const int n = p.paramMods (pid, mi, psy::lfo::numSlots);
+            for (int k = 0; k < n; ++k)
+            {
+                const juce::String pre = "m" + juce::String (mi[k].slot + 1);
+                auto* lab = labels.add (new juce::Label ({}, p.lfoName (mi[k].lfo)));
+                lab->setColour (juce::Label::textColourId, lfoColour (mi[k].lfo));
+                lab->setFont (juce::FontOptions (12.0f, juce::Font::bold));
+                auto* sl = sliders.add (new juce::Slider (juce::Slider::LinearBar, juce::Slider::TextBoxRight));
+                sl->setColour (juce::Slider::trackColourId, lfoColour (mi[k].lfo).withAlpha (0.5f));
+                atts.add (new juce::AudioProcessorValueTreeState::SliderAttachment (p.apvts, pre + "Amt", *sl));
+                sl->textFromValueFunction = [] (double v) { return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100)) + " %"; };
+                sl->updateText();
+                sl->setDoubleClickReturnValue (true, 0.0);
+                auto* b = toggles.add (new PowerToggle());
+                b->colour = lfoColour (mi[k].lfo);
+                b->invert = true;
+                batts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (p.apvts, pre + "Byp", *b));
+                for (auto* c : std::initializer_list<juce::Component*> { lab, sl, b }) addAndMakeVisible (c);
+            }
+            setSize (300, std::max (40, n * 30 + 8));
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (4);
+            for (int k = 0; k < sliders.size(); ++k)
+            {
+                auto row = r.removeFromTop (30).reduced (0, 3);
+                labels[k]->setBounds (row.removeFromLeft (80));
+                toggles[k]->setBounds (row.removeFromRight (26));
+                sliders[k]->setBounds (row.withTrimmedRight (4));
+            }
+        }
+        juce::OwnedArray<juce::Label> labels;
+        juce::OwnedArray<juce::Slider> sliders;
+        juce::OwnedArray<PowerToggle> toggles;
+        juce::OwnedArray<juce::AudioProcessorValueTreeState::SliderAttachment> atts;
+        juce::OwnedArray<juce::AudioProcessorValueTreeState::ButtonAttachment> batts;
+    };
+    if (comp == nullptr) return;
+    juce::CallOutBox::launchAsynchronously (std::make_unique<DepthEditor> (proc, id), getLocalArea (comp->getParentComponent(), comp->getBounds()), this);
 }
 
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
@@ -2929,8 +3581,11 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     showCtrl ("voicesThru", false);
     showCtrl ("vTracks", false);
     for (int i = 1; i <= 4; ++i)
-        for (auto* suf : { "Shape", "Rate", "Hz", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" })
-            showCtrl ("lfo" + juce::String (i) + suf, false);
+    {
+        showCtrl ("lfo" + juce::String (i) + "Rate", false);
+        for (auto& suf : FractalKeysProcessor::lfoParamSuffixes()) showCtrl ("lfo" + juce::String (i) + suf, false);
+    }
+    for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) showCtrl (id, false);
     for (const auto& id : genCtrlIds()) showCtrl (id, false);
     for (int k = 0; k < 4; ++k) for (auto* b : { &gOnBtn[k], &gMuteBtn[k], &gSoloBtn[k], &gEditBtn[k] }) b->setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &genMasterBtn, &genDiceBtn, &genGlobalBtn, &abBtn, &abNewBtn, &abPrevBtn, &abNextBtn,
@@ -3714,19 +4369,25 @@ void FractalKeysEditor::timerCallback()
     if (musterView.isVisible()) musterView.tick();
     if (dialogView.isVisible()) dialogView.tick();
     if (voicesView.isVisible()) voicesView.tick();
-    if (dock == 2) { for (auto& sc : lfoScopes) sc->repaint(); for (auto& mr : matrixRows) mr->repaint(); }
+    if (dock == 2) { lfoScopes[(size_t) lfoSel]->repaint(); for (auto& lr : lfoRows) lr->repaint(); }
+    if (dock == 4) for (auto& mr : matrixRows) if (mr->isVisible()) mr->repaint();
+    if (flashComp != nullptr)
+    {
+        repaint (flashComp->getBounds().expanded (10));
+        if (juce::Time::getMillisecondCounter() > flashUntil) { repaint (flashComp->getBounds().expanded (10)); flashComp = nullptr; }
+    }
     for (int i = 0; i < 4; ++i)
     {
         const float lv = proc.lfoValUi[(size_t) i].load();
         if (std::abs (lv - lfoHandles[i].level) > 0.01f) { lfoHandles[i].level = lv; lfoHandles[i].repaint(); }
     }
     if (proc.anyParamMod.load())
+    {
+        FractalKeysProcessor::ModInfo mi[2];
         for (auto& kv : ctrls)
-        {
-            float d = 0.0f, n = 0.0f;
-            if (kv.second.comp != nullptr && kv.second.comp->isVisible() && proc.paramModInfo (kv.first, d, n))
-                repaint (kv.second.comp->getBounds().expanded (6));
-        }
+            if (kv.second.comp != nullptr && kv.second.comp->isVisible() && proc.paramMods (kv.first, mi, 1) > 0)
+                repaint (kv.second.comp->getBounds().expanded (4 + 4 * 4));
+    }
     if (chordWheel.isVisible()) { chordWheel.tick(); if (arpTick % 3 == 0) progStrip.repaint(); }
     for (int i = 0; i < 3; ++i)
         if (modeButtons[i].getToggleState() != (i == mode))

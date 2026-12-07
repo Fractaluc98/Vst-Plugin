@@ -137,8 +137,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Smooth", 1 }, n + "Smooth", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Rise", 1 }, n + "Rise (Beats)", NormalisableRange<float> (0.0f, 8.0f, 0.01f), 0.0f));
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Delay", 1 }, n + "Delay (Beats)", NormalisableRange<float> (0.0f, 8.0f, 0.01f), 0.0f));
-        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Phase", 1 }, n + "Phase", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
-        l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Retrig", 1 }, n + "Retrigger", StringArray { "Frei (zum Song)", "Pro Taste" }, 0));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Phase", 1 }, n + "Phase", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Retrig", 1 }, n + "Modus", toSA (psy::lfo::modeNames()), 0));
+        // Erweiterung (Serum-Stil)
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Sync", 1 }, n + "Tempo (Notenwert)", toSA (psy::lfo::syncNames()), i == 1 ? 4 : (i == 2 ? 13 : 10)));
+        l.add (std::make_unique<AudioParameterBool> (ParameterID { p + "On", 1 }, n + "an", true));
+        l.add (std::make_unique<AudioParameterBool> (ParameterID { p + "Uni", 1 }, n + "Unipolar", false));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Depth", 1 }, n + "Depth", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Offset", 1 }, n + "Offset", NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Width", 1 }, n + "Skew / Pulsbreite", NormalisableRange<float> (0.02f, 0.98f, 0.01f), 0.5f));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Fall", 1 }, n + "Fall (Beats)", NormalisableRange<float> (0.0f, 8.0f, 0.01f), 0.0f));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Rand", 1 }, n + "Zufall", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
+        l.add (std::make_unique<AudioParameterInt> (ParameterID { p + "Quant", 1 }, n + "Quantisierung (Stufen)", 0, 16, 0));
     }
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
     {
@@ -148,7 +158,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { p + "Tgt", 1 }, n + "Ziel", toSA (psy::lfo::targetNames()), 0));
         l.add (std::make_unique<AudioParameterInt> (ParameterID { p + "CC", 1 }, n + "CC-Nummer", 1, 127, 20 + j));
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Amt", 1 }, n + String::fromUTF8 ("Stärke"), NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.5f));
+        l.add (std::make_unique<AudioParameterBool> (ParameterID { p + "Byp", 1 }, n + "Bypass", false));
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { p + "Crv", 1 }, n + "Kurve", NormalisableRange<float> (-1.0f, 1.0f, 0.01f), 0.0f));
     }
+    // ---- Globale Einstellungen ----
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "hostSync", 1 }, "Tempo vom Host", true));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "freeBpm", 1 }, "Eigenes Tempo (BPM)", NormalisableRange<float> (60.0f, 220.0f, 0.1f), 140.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfoRateAll", 1 }, "LFO-Tempo global", NormalisableRange<float> (0.25f, 4.0f, 0.01f, 0.5f), 1.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfoSpread", 1 }, "LFO-Phasenversatz", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "modDepthAll", 1 }, "Modulation global", NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "modSlew", 1 }, "Modulation glätten", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
     boolean ("voicesThru", "Stimmen: eigene Noten hören", true);
     {
         //                     an    Art                         Tempo Länge Dichte Chaos Intervall
@@ -364,12 +383,31 @@ FractalKeysProcessor::FractalKeysProcessor()
     // LFO-Startwerte: eigene Form = kleine Treppe (wie ein Psy-Gate), Anzeigen auf 0
     for (int a = 0; a < psy::lfo::numLfos; ++a)
     {
-        for (int b = 0; b < psy::lfo::numPoints; ++b)
-            lfoPts[(size_t) a][(size_t) b] = (b % 4 == 0) ? 1.0f : (b % 4 == 2 ? 0.6f : 0.2f);
+        lfoCurves[(size_t) a] = psy::lfo::Curve::standard();
+        curveCache[(size_t) a] = lfoCurves[(size_t) a];
         lfoValUi[(size_t) a] = 0.0f;
         lfoPhaseUi[(size_t) a] = 0.0f;
+        auto ptr = [this, a] (const char* suf) { return apvts.getRawParameterValue ("lfo" + juce::String (a + 1) + suf); };
+        auto& L = lfoPtr[(size_t) a];
+        L.shape = ptr ("Shape"); L.sync = ptr ("Sync"); L.hzMode = ptr ("HzMode"); L.hz = ptr ("Hz"); L.smooth = ptr ("Smooth");
+        L.rise = ptr ("Rise"); L.delay = ptr ("Delay"); L.phase = ptr ("Phase"); L.mode = ptr ("Retrig"); L.on = ptr ("On");
+        L.uni = ptr ("Uni"); L.depth = ptr ("Depth"); L.offset = ptr ("Offset"); L.width = ptr ("Width"); L.fall = ptr ("Fall");
+        L.rand = ptr ("Rand"); L.quant = ptr ("Quant");
+    }
+    for (int j = 0; j < psy::lfo::numSlots; ++j)
+    {
+        auto ptr = [this, j] (const char* suf) { return apvts.getRawParameterValue ("m" + juce::String (j + 1) + suf); };
+        auto& M = slotPtr[(size_t) j];
+        M.src = ptr ("Src"); M.tgt = ptr ("Tgt"); M.cc = ptr ("CC"); M.amt = ptr ("Amt"); M.byp = ptr ("Byp"); M.crv = ptr ("Crv");
+        modOffset[(size_t) j] = 0.0f;
+        modSmoothed[(size_t) j] = 0.0f;
     }
     for (auto& v : slotValUi) v = 0.0f;
+    gRateAll = apvts.getRawParameterValue ("lfoRateAll");
+    gSpread = apvts.getRawParameterValue ("lfoSpread");
+    gModDepth = apvts.getRawParameterValue ("modDepthAll");
+    gModSlew = apvts.getRawParameterValue ("modSlew");
+    inEvents.reserve (512);
     for (auto& r : gRun) r = true;
     for (auto& b : gPassBase) b = 0;
     lastLfoCC.fill (-1);
@@ -393,15 +431,16 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
 }
 
 // Werte lesen – mit LFO-Modulation, wenn ein LFO auf diesen Regler gezogen wurde
-float FractalKeysProcessor::modulated (const char* id) const
+float FractalKeysProcessor::modulated (const char* id) const { return modulatedRaw (apvts.getRawParameterValue (id)); }
+
+float FractalKeysProcessor::modulatedRaw (std::atomic<float>* raw) const
 {
-    auto* raw = apvts.getRawParameterValue (id);
     float v = raw->load();
     if (! anyParamMod.load (std::memory_order_relaxed)) return v;
     for (size_t j = 0; j < modRaw.size(); ++j)
     {
         if (modRaw[j].load (std::memory_order_relaxed) != raw) continue;
-        const float off = modOffset[j].load (std::memory_order_relaxed);
+        const float off = modSmoothed[j].load (std::memory_order_relaxed);
         if (off == 0.0f) continue;
         if (auto* prm = modParam[j].load (std::memory_order_relaxed))
         {
@@ -416,28 +455,110 @@ bool  FractalKeysProcessor::flag (const char* id) const  { return modulated (id)
 float FractalKeysProcessor::value (const char* id) const { return modulated (id); }
 
 // LFO per Maus auf einen Regler gezogen: freien Matrix-Platz belegen
+static void setParamValue (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, float v)
+{
+    if (auto* prm = apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+}
+
+int FractalKeysProcessor::lfoOfParam (const juce::String& id)
+{
+    if (id.length() > 3 && id.startsWith ("lfo") && juce::CharacterFunctions::isDigit (id[3])) return id[3] - '1';
+    return -1;
+}
+
+bool FractalKeysProcessor::wouldFeedback (int lfo, const juce::String& paramId, int ignoreSlot) const
+{
+    const int b = lfoOfParam (paramId);
+    if (b < 0) return false;
+    std::array<std::array<bool, psy::lfo::numLfos>, psy::lfo::numLfos> edges {};
+    for (int j = 0; j < psy::lfo::numSlots; ++j)
+    {
+        if (j == ignoreSlot) continue;
+        const int src = (int) std::lround (slotPtr[(size_t) j].src->load()) - 1;
+        if (src < 0 || (int) std::lround (slotPtr[(size_t) j].tgt->load()) != 6) continue;
+        const int t = lfoOfParam (slotParamId (j));
+        if (t >= 0 && t < psy::lfo::numLfos) edges[(size_t) src][(size_t) t] = true;
+    }
+    return psy::lfo::wouldCycle (edges, lfo, b);
+}
+
+juce::String FractalKeysProcessor::slotParamId (int j) const
+{
+    return apvts.state.getProperty ("m" + juce::String (j + 1) + "Param").toString();
+}
+
 int FractalKeysProcessor::assignLfoToParam (int lfo, const juce::String& paramId)
 {
     auto* target = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (paramId));
     if (target == nullptr || (paramId.length() > 1 && paramId[0] == 'm' && juce::CharacterFunctions::isDigit (paramId[1]))) return -1;
+    for (int j = 0; j < psy::lfo::numSlots; ++j)   // gleiche Verbindung gibt es schon?
+        if ((int) std::lround (slotPtr[(size_t) j].src->load()) == lfo + 1 && (int) std::lround (slotPtr[(size_t) j].tgt->load()) == 6 && slotParamId (j) == paramId)
+            return j;
+    if (wouldFeedback (lfo, paramId, -1)) return -2;
     int slot = -1;
-    for (int j = 0; j < psy::lfo::numSlots && slot < 0; ++j)   // gleiche Verbindung gibt es schon?
-        if (param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == lfo + 1 && param (("m" + juce::String (j + 1) + "Tgt").toRawUTF8()) == 6
-            && apvts.state.getProperty ("m" + juce::String (j + 1) + "Param").toString() == paramId) slot = j;
     for (int j = 0; j < psy::lfo::numSlots && slot < 0; ++j)
-        if (param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == 0) slot = j;
+        if ((int) std::lround (slotPtr[(size_t) j].src->load()) == 0) slot = j;
     if (slot < 0) return -1;
     const juce::String pre = "m" + juce::String (slot + 1);
-    auto set = [this] (const juce::String& id, float v)
-    {
-        if (auto* prm = apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
-    };
     apvts.state.setProperty (pre + "Param", paramId, nullptr);
     refreshParamMods();
-    set (pre + "Tgt", 6.0f);
-    set (pre + "Amt", 0.35f);
-    set (pre + "Src", (float) (lfo + 1));
+    setParamValue (apvts, pre + "Tgt", 6.0f);
+    setParamValue (apvts, pre + "Amt", 0.35f);
+    setParamValue (apvts, pre + "Byp", 0.0f);
+    setParamValue (apvts, pre + "Crv", 0.0f);
+    setParamValue (apvts, pre + "Src", (float) (lfo + 1));
     return slot;
+}
+
+void FractalKeysProcessor::removeSlot (int j)
+{
+    if (j < 0 || j >= psy::lfo::numSlots) return;
+    const juce::String pre = "m" + juce::String (j + 1);
+    setParamValue (apvts, pre + "Src", 0.0f);
+    setParamValue (apvts, pre + "Byp", 0.0f);
+    apvts.state.removeProperty (pre + "Param", nullptr);
+    refreshParamMods();
+}
+
+void FractalKeysProcessor::setSlotBypass (int j, bool b) { setParamValue (apvts, "m" + juce::String (j + 1) + "Byp", b ? 1.0f : 0.0f); }
+void FractalKeysProcessor::setSlotAmount (int j, float a) { setParamValue (apvts, "m" + juce::String (j + 1) + "Amt", juce::jlimit (-1.0f, 1.0f, a)); }
+
+bool FractalKeysProcessor::setSlotSource (int j, int lfo)
+{
+    if (lfo >= 0 && (int) std::lround (slotPtr[(size_t) j].tgt->load()) == 6 && wouldFeedback (lfo, slotParamId (j), j)) return false;
+    setParamValue (apvts, "m" + juce::String (j + 1) + "Src", (float) (lfo + 1));
+    return true;
+}
+
+bool FractalKeysProcessor::setSlotParam (int j, const juce::String& paramId)
+{
+    const int src = (int) std::lround (slotPtr[(size_t) j].src->load()) - 1;
+    if (src >= 0 && wouldFeedback (src, paramId, j)) return false;
+    apvts.state.setProperty ("m" + juce::String (j + 1) + "Param", paramId, nullptr);
+    refreshParamMods();
+    setParamValue (apvts, "m" + juce::String (j + 1) + "Tgt", 6.0f);
+    return true;
+}
+
+int FractalKeysProcessor::paramMods (const juce::String& paramId, ModInfo* out, int maxOut) const
+{
+    auto* raw = apvts.getRawParameterValue (paramId);
+    if (raw == nullptr) return 0;
+    int n = 0;
+    for (int j = 0; j < psy::lfo::numSlots && n < maxOut; ++j)
+    {
+        if (modRaw[(size_t) j].load() != raw) continue;
+        const auto& M = slotPtr[(size_t) j];
+        const int src = (int) std::lround (M.src->load());
+        if (src < 1 || std::lround (M.tgt->load()) != 6) continue;
+        out[n].slot = j;
+        out[n].lfo = src - 1;
+        out[n].amt = M.amt->load();
+        out[n].now = modSmoothed[(size_t) j].load();
+        out[n].bypass = M.byp->load() > 0.5f;
+        ++n;
+    }
+    return n;
 }
 
 void FractalKeysProcessor::refreshParamMods()
@@ -454,30 +575,86 @@ void FractalKeysProcessor::refreshParamMods()
     anyParamMod = any;
 }
 
+// ---- LFO: Kurven, Namen, Kopieren, Presets ----
+psy::lfo::Curve FractalKeysProcessor::getLfoCurve (int i) const
+{
+    const juce::SpinLock::ScopedLockType sl (curveLock);
+    return lfoCurves[(size_t) juce::jlimit (0, psy::lfo::numLfos - 1, i)];
+}
+
+void FractalKeysProcessor::setLfoCurve (int i, const psy::lfo::Curve& c)
+{
+    if (i < 0 || i >= psy::lfo::numLfos) return;
+    {
+        const juce::SpinLock::ScopedLockType sl (curveLock);
+        lfoCurves[(size_t) i] = c;
+        curvesDirty = true;
+    }
+    apvts.state.setProperty ("lfoCurve" + juce::String (i + 1), juce::String (c.toString()), nullptr);
+}
+
+juce::String FractalKeysProcessor::lfoName (int i) const
+{
+    const auto n = apvts.state.getProperty ("lfoName" + juce::String (i + 1)).toString();
+    return n.isNotEmpty() ? n : "LFO " + juce::String (i + 1);
+}
+
+void FractalKeysProcessor::setLfoName (int i, const juce::String& n)
+{
+    apvts.state.setProperty ("lfoName" + juce::String (i + 1), n.trim().substring (0, 24), nullptr);
+}
+
+const juce::StringArray& FractalKeysProcessor::lfoParamSuffixes()
+{
+    static const juce::StringArray s { "Shape", "Sync", "HzMode", "Hz", "Smooth", "Rise", "Delay", "Phase", "Retrig", "On", "Uni",
+                                       "Depth", "Offset", "Width", "Fall", "Rand", "Quant" };
+    return s;
+}
+
+juce::ValueTree FractalKeysProcessor::lfoToTree (int i) const
+{
+    juce::ValueTree t ("FractalKeysLFO");
+    for (auto& suf : lfoParamSuffixes())
+        t.setProperty (suf, apvts.getRawParameterValue ("lfo" + juce::String (i + 1) + suf)->load(), nullptr);
+    t.setProperty ("curve", juce::String (getLfoCurve (i).toString()), nullptr);
+    t.setProperty ("name", lfoName (i), nullptr);
+    return t;
+}
+
+void FractalKeysProcessor::lfoFromTree (int i, const juce::ValueTree& t, bool withName)
+{
+    if (! t.hasType ("FractalKeysLFO")) return;
+    for (auto& suf : lfoParamSuffixes())
+        if (t.hasProperty (suf)) setParamValue (apvts, "lfo" + juce::String (i + 1) + suf, (float) t.getProperty (suf));
+    if (t.hasProperty ("curve")) setLfoCurve (i, psy::lfo::Curve::fromString (t.getProperty ("curve").toString().toStdString()));
+    if (withName && t.hasProperty ("name")) setLfoName (i, t.getProperty ("name").toString());
+}
+
+void FractalKeysProcessor::resetLfo (int i)
+{
+    for (auto& suf : lfoParamSuffixes())
+        if (auto* prm = apvts.getParameter ("lfo" + juce::String (i + 1) + suf))
+        { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getDefaultValue()); prm->endChangeGesture(); }
+    setLfoCurve (i, psy::lfo::Curve::standard());
+    apvts.state.removeProperty ("lfoName" + juce::String (i + 1), nullptr);
+}
+
+void FractalKeysProcessor::resetAllToDefaults()
+{
+    for (auto* p : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (p))
+        { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getDefaultValue()); prm->endChangeGesture(); }
+    for (int j = 0; j < psy::lfo::numSlots; ++j) apvts.state.removeProperty ("m" + juce::String (j + 1) + "Param", nullptr);
+    for (int i = 0; i < psy::lfo::numLfos; ++i) { setLfoCurve (i, psy::lfo::Curve::standard()); apvts.state.removeProperty ("lfoName" + juce::String (i + 1), nullptr); }
+    refreshParamMods();
+}
+
 juce::String FractalKeysProcessor::modParamName (int slot) const
 {
     if (auto* prm = modParam[(size_t) juce::jlimit (0, psy::lfo::numSlots - 1, slot)].load()) return prm->getName (40);
     return juce::String::fromUTF8 ("(LFO auf einen Regler ziehen)");
 }
 
-// Modulation eines Reglers fürs Zeichnen (Ring um den Knopf): Summe der Stärken, aktueller Versatz
-bool FractalKeysProcessor::paramModInfo (const juce::String& paramId, float& depth, float& now) const
-{
-    auto* raw = apvts.getRawParameterValue (paramId);
-    if (raw == nullptr) return false;
-    bool found = false;
-    depth = 0.0f; now = 0.0f;
-    for (int j = 0; j < psy::lfo::numSlots; ++j)
-    {
-        if (modRaw[(size_t) j].load() != raw) continue;
-        const juce::String pre = "m" + juce::String (j + 1);
-        if (apvts.getRawParameterValue (pre + "Src")->load() < 0.5f || std::lround (apvts.getRawParameterValue (pre + "Tgt")->load()) != 6) continue;
-        found = true;
-        depth += apvts.getRawParameterValue (pre + "Amt")->load();
-        now += modOffset[(size_t) j].load();
-    }
-    return found;
-}
 
 Key FractalKeysProcessor::currentKey() const
 {
@@ -2024,52 +2201,70 @@ std::vector<NoteEvent> FractalKeysProcessor::renderDialog() const
 // ================= LFOs =================
 psy::lfo::Settings FractalKeysProcessor::lfoSettings (int i) const
 {
-    const juce::String p = "lfo" + juce::String (i + 1);
-    auto raw = [&] (const char* suf) { return apvts.getRawParameterValue (p + suf)->load(); };
+    const auto& L = lfoPtr[(size_t) juce::jlimit (0, psy::lfo::numLfos - 1, i)];
+    auto m = [this] (std::atomic<float>* p) { return modulatedRaw (p); };   // LFO -> LFO: Regler eines LFO dürfen moduliert sein
     psy::lfo::Settings s;
-    s.shape = (int) std::lround (raw ("Shape"));
-    s.rate = (int) std::lround (raw ("Rate"));
-    s.hz = raw ("HzMode") > 0.5f;
-    s.hzValue = raw ("Hz");
-    s.smooth = raw ("Smooth");
-    s.rise = raw ("Rise");
-    s.delay = raw ("Delay");
-    s.phase = raw ("Phase");
-    s.perKey = raw ("Retrig") > 0.5f;
+    s.on = m (L.on) > 0.5f;
+    s.shape = (int) std::lround (m (L.shape));
+    s.rate = (int) std::lround (m (L.sync));
+    s.hz = L.hzMode->load() > 0.5f;
+    s.hzValue = m (L.hz);
+    s.smooth = m (L.smooth);
+    s.rise = m (L.rise);
+    s.delay = m (L.delay);
+    s.phase = m (L.phase);
+    s.mode = (int) std::lround (L.mode->load());
+    s.perKey = s.mode == 1 || s.mode == 2;
+    s.unipolar = m (L.uni) > 0.5f;
+    s.depth = m (L.depth);
+    s.offset = m (L.offset);
+    s.width = m (L.width);
+    s.fall = m (L.fall);
+    s.randomAmt = m (L.rand);
+    s.quant = (int) std::lround (m (L.quant));
     return s;
-}
-
-void FractalKeysProcessor::setLfoPoint (int i, int k, float v)
-{
-    if (i < 0 || i >= psy::lfo::numLfos || k < 0 || k >= psy::lfo::numPoints) return;
-    lfoPts[(size_t) i][(size_t) k] = juce::jlimit (0.0f, 1.0f, v);
-    juce::String t;
-    for (int a = 0; a < psy::lfo::numLfos; ++a)
-        for (int b = 0; b < psy::lfo::numPoints; ++b) t << juce::String (lfoPts[(size_t) a][(size_t) b].load(), 3) << ",";
-    apvts.state.setProperty ("lfoPts", t, nullptr);
 }
 
 void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb, int channel)
 {
     const double dt = (double) numSamples / std::max (1.0, getSampleRate());
+    const double beatsPerSec = std::max (1.0, getSampleRate()) / std::max (1.0, spb);   // = bpm / 60
     const double sinceTrig = blockBeat - lfoTrigBeat;
+    if (held.empty()) { if (lfoReleaseBeat < -999.0) lfoReleaseBeat = blockBeat; }
+    else lfoReleaseBeat = -1000.0;
+    const double sinceRelease = held.empty() && lfoTrigBeat > -999.0 ? blockBeat - lfoReleaseBeat : -1.0;
+    // Kurven vom Editor übernehmen (ohne zu warten)
+    if (curvesDirty.load())
+    {
+        const juce::SpinLock::ScopedTryLockType tl (curveLock);
+        if (tl.isLocked()) { curveCache = lfoCurves; curvesDirty = false; }
+    }
+    if (lfoSyncReq.exchange (false)) { lfoHzPos = {}; lfoFreePos = {}; }
+    const double rateAll = (double) gRateAll->load();
+    const float spread = gSpread->load();
     std::array<float, psy::lfo::numLfos> val {};
     for (int i = 0; i < psy::lfo::numLfos; ++i)
     {
-        const auto s = lfoSettings (i);
+        auto s = lfoSettings (i);
+        s.phase += spread * (float) i * 0.25f;
+        const bool keyMode = s.mode == 1 || s.mode == 2;
         double pos;
         if (s.hz)
         {
-            if (lfoRetrig && s.perKey) lfoHzPos[(size_t) i] = 0.0;
-            lfoHzPos[(size_t) i] += s.hzValue * dt;
+            if (lfoRetrig && keyMode) lfoHzPos[(size_t) i] = 0.0;
+            lfoHzPos[(size_t) i] += s.hzValue * rateAll * dt;
             pos = lfoHzPos[(size_t) i];
         }
         else
         {
-            const double cyc = psy::lfo::rateBeats (s.rate);
-            pos = (s.perKey ? std::max (0.0, sinceTrig) : blockBeat) / cyc;
+            const double cyc = psy::lfo::syncBeats (s.rate) / rateAll;
+            if (s.mode == 3) { lfoFreePos[(size_t) i] += dt * beatsPerSec / cyc; pos = lfoFreePos[(size_t) i]; }
+            else pos = (keyMode ? std::max (0.0, sinceTrig) : blockBeat) / cyc;
         }
-        val[(size_t) i] = lfoEng[(size_t) i].process (s, pos, s.perKey || s.delay > 0.0 || s.rise > 0.0 ? sinceTrig : 1e9, dt, lfoPoints (i));
+        if (s.mode == 2) pos = std::min (pos, 0.9999);          // One Shot: einmal durch, dann stehen bleiben
+        const float raw = lfoEng[(size_t) i].process (s, pos, keyMode || s.delay > 0.0 || s.rise > 0.0 ? sinceTrig : 1e9, dt,
+                                                      curveCache[(size_t) i], sinceRelease);
+        val[(size_t) i] = s.on ? psy::lfo::applyOutput (s, raw) : 0.0f;
         lfoValUi[(size_t) i] = val[(size_t) i];
         lfoPhaseUi[(size_t) i] = (float) (pos + s.phase - std::floor (pos + s.phase));
     }
@@ -2079,26 +2274,34 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
     std::array<bool, 128> ccUsed {};
     float pb = 0.0f, mv = 0.0f, ml = 0.0f, md = 0.0f, mo = 0.0f;
     bool pbUsed = false;
+    const float depthAll = gModDepth->load();
+    const float slew = gModSlew->load();
+    const float slewA = slew > 0.001f ? (float) std::exp (-dt / (0.25 * slew * slew + 0.002)) : 0.0f;
     for (int j = 0; j < psy::lfo::numSlots; ++j)
     {
-        const juce::String p = "m" + juce::String (j + 1);
-        const int src = (int) std::lround (apvts.getRawParameterValue (p + "Src")->load());
-        if (src <= 0) { slotValUi[(size_t) j] = 0.0f; modOffset[(size_t) j] = 0.0f; continue; }
-        const float amt = apvts.getRawParameterValue (p + "Amt")->load();
-        const float v = val[(size_t) (src - 1)] * amt;
-        slotValUi[(size_t) j] = v;
-        switch ((int) std::lround (apvts.getRawParameterValue (p + "Tgt")->load()))
+        const auto& M = slotPtr[(size_t) j];
+        const int src = (int) std::lround (M.src->load());
+        const int tgt = (int) std::lround (M.tgt->load());
+        float target = 0.0f;
+        if (src <= 0 || M.byp->load() > 0.5f) slotValUi[(size_t) j] = 0.0f;
+        else
         {
-            case 0: { const int cc = (int) std::lround (apvts.getRawParameterValue (p + "CC")->load()); ccSum[(size_t) cc] += v; ccUsed[(size_t) cc] = true; break; }
-            case 1: pb += v; pbUsed = true; break;
-            case 2: mv += v; break;
-            case 3: ml += v; break;
-            case 4: md += v; break;
-            case 5: mo += v; break;
-            default: break;
+            const float v = psy::lfo::bendCurve (val[(size_t) (src - 1)], M.crv->load()) * M.amt->load();
+            slotValUi[(size_t) j] = v;
+            switch (tgt)
+            {
+                case 0: { const int cc = (int) std::lround (M.cc->load()); ccSum[(size_t) cc] += v; ccUsed[(size_t) cc] = true; break; }
+                case 1: pb += v; pbUsed = true; break;
+                case 2: mv += v; break;
+                case 3: ml += v; break;
+                case 4: md += v; break;
+                case 5: mo += v; break;
+                default: target = v * depthAll; break;   // Plugin-Regler
+            }
         }
-        // Plugin-Regler: Versatz (normiert) für value()/param()
-        modOffset[(size_t) j] = ((int) std::lround (apvts.getRawParameterValue (p + "Tgt")->load()) == 6) ? v : 0.0f;
+        modOffset[(size_t) j] = target;
+        const float prev = modSmoothed[(size_t) j].load();
+        modSmoothed[(size_t) j] = prev * slewA + target * (1.0f - slewA);
     }
     modVel = mv;
     modLen = ml;
@@ -3417,6 +3620,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             hostPlaying = pos->getIsPlaying();
             if (auto p = pos->getPpqPosition()) ppq = *p;
         }
+    if (! flag ("hostSync")) bpm = value ("freeBpm");   // Einstellungen: eigenes Tempo statt Host
     bpm = juce::jlimit (20.0, 400.0, bpm);
     lastBpm = bpm;
     const double spb = sr * 60.0 / bpm;
@@ -3450,8 +3654,8 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // --- Eingehendes MIDI einsammeln ---
     runLfos (blockBeat, numSamples, spb, channel);
 
-    struct InEvent { int sample; juce::MidiMessage msg; };
-    std::vector<InEvent> in;
+    auto& in = inEvents;
+    in.clear();
     for (const auto meta : midi)
         in.push_back ({ meta.samplePosition, meta.getMessage() });
 
@@ -3633,10 +3837,11 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         auto state = juce::ValueTree::fromXml (*xml);
         if (! state.isValid()) return;
         // alte Projekte: "In meine Skala einrasten" an -> Constrain, sonst Strict
-        bool hasMode = false, oldSnap = false;
+        bool hasMode = false, oldSnap = false, hasSync = false;
         for (const auto& child : state)
         {
             if (child.getProperty ("id").toString() == "musterMode") hasMode = true;
+            if (child.getProperty ("id").toString() == "lfo1Sync") hasSync = true;
             if (child.getProperty ("id").toString() == "musterSnap") oldSnap = (float) child.getProperty ("value") > 0.5f;
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
@@ -3649,13 +3854,25 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         if (state.hasProperty ("kzSeed")) kzSeed = (uint32_t) (int) state.getProperty ("kzSeed");
         refreshParamMods();
         {
+            // eigene Kurven (alte Projekte: 16er-Raster übernehmen)
             const auto toks = juce::StringArray::fromTokens (state.getProperty ("lfoPts").toString(), ",", "");
             for (int a = 0; a < psy::lfo::numLfos; ++a)
-                for (int b = 0; b < psy::lfo::numPoints; ++b)
+            {
+                const auto key = "lfoCurve" + juce::String (a + 1);
+                if (state.hasProperty (key)) setLfoCurve (a, psy::lfo::Curve::fromString (state.getProperty (key).toString().toStdString()));
+                else if (toks.size() >= (a + 1) * psy::lfo::numPoints)
                 {
-                    const int idx = a * psy::lfo::numPoints + b;
-                    if (idx < toks.size() && toks[idx].isNotEmpty()) lfoPts[(size_t) a][(size_t) b] = toks[idx].getFloatValue();
+                    float v[psy::lfo::numPoints];
+                    for (int b = 0; b < psy::lfo::numPoints; ++b) v[b] = toks[a * psy::lfo::numPoints + b].getFloatValue();
+                    setLfoCurve (a, psy::lfo::Curve::fromGrid (v, psy::lfo::numPoints));
                 }
+                else setLfoCurve (a, psy::lfo::Curve::standard());
+            }
+            // alte Projekte: LFO-Tempo aus der alten Liste übernehmen
+            if (! hasSync)
+                for (int a = 0; a < psy::lfo::numLfos; ++a)
+                    setParamIndex (("lfo" + std::to_string (a + 1) + "Sync").c_str(),
+                                   psy::lfo::syncFromOldRate (param (("lfo" + std::to_string (a + 1) + "Rate").c_str())));
         }
         {
             std::vector<Chord> prog;

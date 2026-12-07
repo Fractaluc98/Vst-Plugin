@@ -73,6 +73,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("latch", "Halten (Latch)", false);
     boolean ("arpOn", "Arp an", false);
     integer ("arpSteps", "Arp-Steps", 1, kMaxArpSteps, 8);
+    boolean ("arpStepsOn", "Arp: Step-Sequenzer an", true);
     real ("arpChance", "Arp-Chance", 0.0f, 1.0f, 1.0f);
     {
         StringArray reps { String::fromUTF8 ("∞") };
@@ -2822,6 +2823,15 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
         s.steps[i].chance = apvts.getRawParameterValue (b + "C")->load();
         s.steps[i].oct    = (int) std::lround (apvts.getRawParameterValue (b + "O")->load());
         s.steps[i].enabled = apvts.getRawParameterValue (b + "E")->load() > 0.5f;
+    }
+    // Step-Sequenzer aus: der Arp läuft gleichmäßig im Pattern-Tempo durch die Töne (nur Shape, Oktaven, Transpose)
+    if (! flag ("arpStepsOn"))
+    {
+        s.numSteps = 1;
+        s.offset = 0;
+        s.steps[0] = ArpStepDef {};
+        s.steps[0].action = (int) ArpAction::Next;
+        s.steps[0].enabled = true;
     }
     return s;
 }

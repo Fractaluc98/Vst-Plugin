@@ -82,6 +82,61 @@ private:
 
 // ---------------------------------------------------------------------------
 // Arp-Sequenzer: Steps mit Aktion, Tempo, Chance und Oktave + Vorschau der Noten
+// Leuchtender Schalter: als Pille mit LED und Text oder als runder Power-Knopf
+class GlowSwitch : public juce::Button
+{
+public:
+    GlowSwitch (juce::String onText, juce::String offText, juce::Colour c, bool powerIcon = false)
+        : juce::Button (onText), tOn (onText), tOff (offText), col (c), icon (powerIcon) { setClickingTogglesState (true); }
+    void paintButton (juce::Graphics& g, bool over, bool down) override
+    {
+        const bool on = getToggleState();
+        auto r = getLocalBounds().toFloat().reduced (1.5f);
+        const auto c = on ? col : juce::Colour (0xff4a5270);
+        if (icon)
+        {
+            const float d = std::min (r.getWidth(), r.getHeight());
+            auto cr = r.withSizeKeepingCentre (d, d);
+            if (on) { g.setColour (col.withAlpha (0.25f)); g.fillEllipse (cr.expanded (3.0f)); }
+            g.setColour (juce::Colour (0xff0a0f1e).withMultipliedBrightness (down ? 0.8f : 1.0f));
+            g.fillEllipse (cr);
+            g.setColour (c.withMultipliedBrightness (over ? 1.2f : 1.0f));
+            g.drawEllipse (cr, 1.4f);
+            juce::Path p;
+            const auto ctr = cr.getCentre();
+            const float rr = d * 0.27f;
+            p.addCentredArc (ctr.x, ctr.y, rr, rr, 0.0f, 0.6f, juce::MathConstants<float>::twoPi - 0.6f, true);
+            p.startNewSubPath (ctr.x, ctr.y - rr * 1.25f);
+            p.lineTo (ctr.x, ctr.y - rr * 0.15f);
+            if (on) { g.setColour (col.withAlpha (0.35f)); g.strokePath (p, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+            g.setColour (on ? juce::Colours::white : c);
+            g.strokePath (p, juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            return;
+        }
+        const float rad = r.getHeight() * 0.5f;
+        if (on) { g.setColour (col.withAlpha (0.18f)); g.fillRoundedRectangle (r.expanded (2.5f), rad + 2.5f); }
+        juce::ColourGradient grad (on ? col.withAlpha (0.55f) : juce::Colour (0xff141a30), r.getX(), r.getY(),
+                                   on ? col.withAlpha (0.20f) : juce::Colour (0xff0c1022), r.getX(), r.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (r, rad);
+        g.setColour (c.withMultipliedBrightness (over ? 1.25f : 1.0f));
+        g.drawRoundedRectangle (r, rad, on ? 1.6f : 1.0f);
+        // LED
+        const float led = rad * 0.75f;
+        const juce::Point<float> lp (r.getX() + rad + 2.0f, r.getCentreY());
+        if (on) { g.setColour (col.withAlpha (0.35f)); g.fillEllipse (lp.x - led, lp.y - led, led * 2.0f, led * 2.0f); }
+        g.setColour (on ? juce::Colours::white : juce::Colour (0xff2a3150));
+        g.fillEllipse (lp.x - led * 0.45f, lp.y - led * 0.45f, led * 0.9f, led * 0.9f);
+        g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a93b0));
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText (on ? tOn : tOff, r.withTrimmedLeft (rad * 2.0f + 4.0f).withTrimmedRight (6.0f), juce::Justification::centred);
+    }
+private:
+    juce::String tOn, tOff;
+    juce::Colour col;
+    bool icon;
+};
+
 class ArpStepView : public juce::Component
 {
 public:
@@ -221,6 +276,9 @@ private:
     void setPage (int p);
     juce::TextButton arpButton { "ARP" };
     juce::TextButton panicButton { "PANIC" };
+    GlowSwitch stepsSwitch { juce::String::fromUTF8 ("STEPS AN"), juce::String::fromUTF8 ("STEPS AUS"), juce::Colour (0xffb9a8ff) };
+    GlowSwitch arpTabPower { "ARP", "ARP", juce::Colour (0xff6bea6b), true };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> stepsSwitchAtt, arpTabPowerAtt;
     std::unique_ptr<APVTS::ButtonAttachment> arpButtonAtt;
     juce::Rectangle<int> panelArpSeq;
     int lastModeShown = -1;

@@ -1113,7 +1113,16 @@ void ArpStepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (pr, 6.0f);
         g.setColour (text);
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("ARP ist aus  –  oben auf  ARP  klicken"), pr, juce::Justification::centred);
+        g.drawText (juce::String::fromUTF8 ("ARP ist aus  –  Power-Knopf am ARP-Reiter oder ON links oben"), pr, juce::Justification::centred);
+    }
+    else if (! proc.flag ("arpStepsOn"))
+    {
+        g.setColour (bg.withAlpha (0.45f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat().withBottom (pr.getY() - 2.0f), 6.0f);
+        g.setColour (text);
+        g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 ("Steps aus  –  der Arp läuft gleichmäßig durch die Töne"),
+                    getLocalBounds().toFloat().withBottom (pr.getY() - 2.0f), juce::Justification::centred);
     }
 }
 
@@ -1368,7 +1377,19 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         showInfo (arpButton.getToggleState() ? U ("ARP an: gehaltene Noten bzw. Akkorde werden arpeggiert (in NOTEN und AKKORDE).")
                                              : U ("ARP aus."));
     };
-    addAndMakeVisible (arpButton);
+    addChildComponent (arpButton);   // Arp wird jetzt auf der ARP-Seite / am ARP-Reiter geschaltet
+    stepsSwitchAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpStepsOn", stepsSwitch);
+    stepsSwitch.setTooltip (U ("Step-Sequenzer an/aus – aus: der Arp läuft gleichmäßig im Tempo durch die Töne"));
+    stepsSwitch.onClick = [this]
+    {
+        showInfo (stepsSwitch.getToggleState() ? U ("Step-Sequenzer an – der Arp folgt den Steps.")
+                                               : U ("Step-Sequenzer aus – der Arp läuft gleichmäßig (Shape, Tempo, Oktaven, Transpose gelten weiter)."));
+        arpView.repaint();
+    };
+    addChildComponent (stepsSwitch);
+    arpTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpTabPower);
+    arpTabPower.setTooltip (U ("Arp an/aus"));
+    arpTabPower.onClick = [this] { showInfo (arpTabPower.getToggleState() ? U ("ARP an.") : U ("ARP aus.")); arpView.repaint(); };
 
     const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };
     for (int i = 0; i < 7; ++i)
@@ -2329,9 +2350,8 @@ void FractalKeysEditor::resized()
         h.removeFromTop (4);
         auto row2 = h.removeFromTop (32);
         auto modes = row2.removeFromLeft (330);
-        const int mw = modes.getWidth() / 4;
+        const int mw = modes.getWidth() / 3;
         for (int i = 0; i < 3; ++i) modeButtons[i].setBounds (modes.removeFromLeft (mw).reduced (2, 0));
-        arpButton.setBounds (modes.removeFromLeft (mw).reduced (2, 0).withTrimmedLeft (6));
         row2.removeFromLeft (16);
         presetPrev.setBounds (row2.removeFromLeft (28).reduced (0, 3));
         row2.removeFromLeft (2);
@@ -2352,8 +2372,15 @@ void FractalKeysEditor::resized()
     tabBar = area.removeFromTop (34);
     {
         auto t = tabBar.reduced (0, 3);
-        const int pw[] = { 150, 180, 92, 108, 112, 70, 150 };
+        const int pw[] = { 150, 180, 112, 108, 112, 70, 150 };
         for (int i = 0; i < 7; ++i) { pageButtons[i].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
+        // Power-Knopf direkt im ARP-Reiter (rechts), Text etwas nach links
+        {
+            auto pb = pageButtons[2].getBounds();
+            arpTabPower.setBounds (pb.removeFromRight (26).reduced (2, 2).translated (-3, 0));
+            if (arpTabPower.getParentComponent() == nullptr) addAndMakeVisible (arpTabPower);
+            arpTabPower.toFront (false);
+        }
         panicButton.setBounds (t.removeFromRight (80));
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
         // Generatoren laufen: Tab zeigt es an (grün = aktiv)
@@ -2370,6 +2397,7 @@ void FractalKeysEditor::resized()
     for (auto* id : chordIds) showCtrl (id, page == 1);
     for (auto* id : arpTopIds) showCtrl (id, false);
     for (auto* id : patIds)   showCtrl (id, genView);
+    stepsSwitch.setVisible (page == 2);
     for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
         c->setVisible (page == 2);
     panelChords = panelArp = panelPattern = {};
@@ -2929,6 +2957,7 @@ void FractalKeysEditor::resized()
         }
         else
         {
+            stepsSwitch.setBounds (panelGen.getX() + 150, panelGen.getY() + 5, 118, 24);
             auto stepsCol = a.removeFromRight (84);
             a.removeFromRight (8);
             arpView.setBounds (a.withTrimmedBottom (20));

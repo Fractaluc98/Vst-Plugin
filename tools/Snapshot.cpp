@@ -28,6 +28,7 @@ int main (int argc, char** argv)
         proc.playingStep = 5;
 
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);   // wie im Host (Treffer-Test für Modulations-Ringe)
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_" + juce::String (cat) + ".png");

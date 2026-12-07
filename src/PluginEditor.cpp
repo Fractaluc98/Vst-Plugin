@@ -2314,11 +2314,11 @@ void FractalKeysEditor::resized()
         auto row1 = h.removeFromTop (58);
         row1.removeFromLeft (190);
         place ("root", row1.removeFromLeft (100).withTrimmedRight (8));
-        place ("scale", row1.removeFromLeft (230).withTrimmedRight (8));
-        place ("keymap", row1.removeFromLeft (150).withTrimmedRight (14));
+        place ("scale", row1.removeFromLeft (200).withTrimmedRight (8));
+        place ("keymap", row1.removeFromLeft (140).withTrimmedRight (14));
         place ("noteLen", row1.removeFromLeft (70));
         place ("octShift", row1.removeFromLeft (64));
-        place ("inRoot", row1.removeFromLeft (140).withTrimmedLeft (8));
+        place ("inRoot", row1.removeFromLeft (120).withTrimmedLeft (8));
 
         place ("previewVol", row1.removeFromRight (56));
         auto pv = row1.removeFromRight (90);
@@ -2708,12 +2708,12 @@ void FractalKeysEditor::resized()
         showCtrl ("vTracks", true);
         a.removeFromRight (8);
         const int laneH = a.getHeight() / 5;
-        auto viewArea = a.withTrimmedLeft (860);
+        auto viewArea = a.withTrimmedLeft (772);
         voicesView.setBounds (viewArea);
         for (int v = 1; v <= 5; ++v)
         {
             const juce::String p = "v" + juce::String (v);
-            auto lane = a.removeFromTop (laneH).withWidth (856).reduced (0, 2);
+            auto lane = a.removeFromTop (laneH).withWidth (768).reduced (0, 2);
             auto col = lane.removeFromLeft (84);
             auto c0 = col.withTrimmedTop (std::max (0, laneH / 2 - 38));
             place (p + "On", c0.removeFromTop (26));
@@ -2728,7 +2728,7 @@ void FractalKeysEditor::resized()
             if (par) place (p + "Iv", combos.removeFromTop (46).withWidth (140));
             for (auto* suf : { "On", "Type", "Rate", "Len", "Oct", "Dens", "Prob", "Chaos" }) showCtrl (p + suf, true);
             showCtrl (p + "Iv", par);
-            for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch" }) place (p + suf, lane.removeFromLeft (76).withHeight (std::min (84, laneH - 4)));
+            for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch" }) place (p + suf, lane.removeFromLeft (64).withHeight (std::min (84, laneH - 4)));
             showCtrl (p + "Vel", true); showCtrl (p + "Ch", true);
         }
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);

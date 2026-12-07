@@ -15,6 +15,7 @@
 #include "core/Dialog.h"
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
+#include "core/Harmony.h"
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
 #include "core/Helix.h"
@@ -90,6 +91,27 @@ public:
     // Akkordfolge & Muster (Seite ARP & AKKORDE)
     std::vector<psy::Chord> getProgression() const;
     void setProgression (const std::vector<psy::Chord>& prog);
+    void setProgressionRt (const std::vector<psy::Chord>& prog);
+    juce::String progressionString() const;
+    static std::vector<psy::Chord> progressionFromString (const juce::String& t);
+    psy::harmony::RandomSettings chordRandomSettings() const;
+    std::vector<psy::Chord> makeNewProgression (const std::vector<psy::Chord>& current, std::mt19937& rng, juce::String* label);
+    juce::String randomProgression();        // RANDOM-Knopf (Message-Thread)
+    void mutateProgression();
+    void moodProgression (int mood);
+    double chordBeats (const psy::Chord& c) const;
+    int chordFollowShift() const;
+    std::atomic<int> progVersion { 0 }, progCurrentRoot { -1 };
+    // Stern-Reise 2.0
+    std::atomic<bool> jWarpReq { false };
+    std::array<std::atomic<int>, 16> jOrder {};      // Reihenfolge der Kapitel dieser Runde (Sternenkarte)
+    std::atomic<int> jOrderCount { 0 };
+    void journeyNewTrip();
+    void journeyReload() { jRebuild = true; }
+    static juce::String journeyName (uint32_t seed);
+    // Kosmos-Reise: was gerade läuft (für die Ansicht)
+    std::atomic<int> kzViewMuster { 1 }, kzViewRay { 5 }, kzViewMessiaen { 1 }, kzChapterUi { -1 };
+    std::atomic<bool> kzViewPole { true };
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
     bool journeyActive() const;
@@ -326,8 +348,14 @@ private:
     std::array<std::atomic<int>, maxProg> progData {};
     std::atomic<int> progLen { 0 };
     int progIndex = 0;
-    double progStartBeat = 0.0, progNextBeat = 0.0;
+    double progStartBeat = 0.0, progNextBeat = 0.0, progAutoStart = 0.0;
     bool progRunning = false;
+    int progLastIdx = -1, progSongStep = 0;
+    std::vector<int> progVoicing;
+    std::vector<psy::Chord> progSongA, progSongB;
+    std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
+    std::array<uint32_t, 12> recentProg {};
+    int recentProgPos = 0;
     // Stern-Reise
     std::vector<psy::journey::Event> jEvents;
     double jStartBeat = 0.0, jTotal = 0.0;
@@ -365,6 +393,8 @@ private:
     std::vector<psy::kosmos::Step> kzSteps;
     double kzStart = 0.0;
     int64_t kzIdx = 0;
+    double kzReiseStart = 0.0;
+    int kzChapter = -1;
     int kzCycle = 0, kzHash = 0;
     bool kzRunning = false;
     std::atomic<uint32_t> kzSeed { 1u };
@@ -495,7 +525,7 @@ private:
     std::vector<int> notesForArp() const;
     std::vector<int> arpPool (const std::vector<int>& notes) const;
     void runArp (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
-    void runProgression (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
+    void runProgression (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel, bool hear);
     const std::vector<HeldKey>& activeKeys() const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)

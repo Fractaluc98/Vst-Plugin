@@ -45,7 +45,8 @@ int main (int argc, char** argv)
                            { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 }, { "ui_8.png", 9, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_9.png", 10, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_10.png", 11, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_15.png", 16, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_16.png", 17, 1, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_15.png", 16, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_16.png", 17, 1, 5, true, -1, 0, 1, -1, 1 },
+                           { "ui_17.png", 18, 6, 5, true, 7, 6, 12, -1, 1 }, { "ui_18.png", 19, 7, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -58,16 +59,32 @@ int main (int argc, char** argv)
         proc.setParamIndex ("arpMuster", sh.muster);
         proc.setParamIndex ("musterRay", sh.ray);
         setFloat (proc, "musterPole", sh.pole ? 1.0f : 0.0f);
-        proc.setProgression ({ { 6, true }, { 2, false }, { 9, false }, { 1, false } });   // f#m D A C#
+        {
+            std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };   // f#m G D C#
+            pr[1].ext = 3; pr[2].len = 3; pr[3].locked = true; pr[0].bass = 6;
+            proc.setProgression (pr);
+        }
         setFloat (proc, "progOn", 1.0f);
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
         // Seiten: 1 KOSMOS, 3 DIALOG, 4 STIMMEN; Leiste: 9 = ARP, 13 = LFO, 1 = AKKORDE, 15 = MATRIX, 16 = EINSTELLUNGEN; 14 = KOSMOS mit Ringen
         proc.apvts.state.setProperty ("page", (sh.sub == 12 || sh.sub == 17) ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : 1, nullptr);
+        if (sh.sub == 19) { proc.kzViewMuster = 2; proc.kzChapterUi = 3; }
         proc.apvts.state.setProperty ("vUi", sh.sub == 17 ? 3 : 0, nullptr);
         proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : sh.sub == 15 ? 4 : sh.sub == 16 ? 5 : 0, nullptr);
-        if (sh.sub == 0 || sh.sub == 14) setFloat (proc, "arpOn", 0.0f);
+        if (sh.sub == 0 || sh.sub == 14 || sh.sub == 18 || sh.sub == 19) setFloat (proc, "arpOn", 0.0f);
+        if (sh.sub == 18)
+        {
+            setFloat (proc, "journeyVar", 0.7f); setFloat (proc, "journeyArc", 0.8f); setFloat (proc, "journeyMotif", 0.5f);
+            setFloat (proc, "journeyEndless", 1.0f);
+            for (int c = 7; c < 13; ++c) setFloat (proc, ("jCh" + std::to_string (c)).c_str(), 1.0f);
+            proc.jSeed = 4812u;
+            proc.jOrderCount = 6;
+            const int ord[] = { 3, 7, 0, 11, 5, 9 };
+            for (int k = 0; k < 6; ++k) proc.jOrder[(size_t) k] = ord[k];
+        }
+        if (sh.sub == 1) proc.playingChord = 1;
         if (sh.sub == 14) { proc.setParamIndex ("arpMuster", 2); proc.setParamIndex ("mzDir", 4); proc.setParamIndex ("mzRhy", 1); }
         if (sh.sub == 13 || sh.sub == 14 || sh.sub == 15)
         {

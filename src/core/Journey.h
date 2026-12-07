@@ -16,11 +16,13 @@
 
 namespace psy::journey
 {
-constexpr int numChapters = 7;
+constexpr int numChapters = 13;
+constexpr int classicChapters = 7;   // 1–7 wie bisher, 8–13 neu (standardmäßig aus)
 
 inline const std::vector<const char*>& chapterNames()
 {
-    static const std::vector<const char*> n = { "Spirale", "Mutter-Skalen", "Spiegel", "Quarten → Quinten", "Dur & Moll", "Terz-DNA", "Torus" };
+    static const std::vector<const char*> n = { "Spirale", "Mutter-Skalen", "Spiegel", "Quarten → Quinten", "Dur & Moll", "Terz-DNA", "Torus",
+                                                "Supernova", "Schwarzes Loch", "Pulsar", "Komet", "Spiralnebel", "Mondphasen" };
     return n;
 }
 
@@ -49,6 +51,11 @@ struct Settings
     float chaos = 0.0f;
     uint32_t seed = 1;           // NEU WÜRFELN
     int pass = 0;                // "Entwickeln": Nummer des Durchlaufs
+    // Reise 2.0 (alles 0 = genau wie bisher)
+    float variety = 0.0f;        // Vielfalt: Kapitel-Reihenfolge, Strahlen, Rhythmus, Tempo, Oktaven je Reise anders
+    float arc = 0.0f;            // Bogen: Spannungsbogen über die Kapitel (ruhig -> Höhepunkt -> Breakdown -> Rückkehr)
+    float motif = 0.0f;          // Leitmotiv: ein Motiv vom Anfang kommt verwandelt wieder
+    bool endless = false;        // endlos: jede Runde entwickelt sich weiter (Reihenfolge, Material)
 };
 
 namespace detail
@@ -82,6 +89,7 @@ namespace detail
     inline std::vector<Raw> chapter (int c, int r, const Settings& s)
     {
         std::vector<Raw> out;
+        std::mt19937 vr (s.seed * 7919u + (uint32_t) c * 104729u + (uint32_t) (s.endless ? s.pass : 0) * 31337u);
         auto note = [&] (int n, double st, float v, int ray = -1, int pole = 1) { out.push_back ({ st, { n }, v, ray, pole, false }); };
         auto chord = [&] (std::vector<int> ns, double st, float v, int ray = -1, int pole = 1) { out.push_back ({ st, soft (ns, s.softCluster), v, ray, pole, true }); };
         switch (c)
@@ -94,7 +102,13 @@ namespace detail
             case 2:   // Spiegel −
             {
                 const int pole = c == 1 ? 1 : -1;
-                for (int ray = 0; ray < 8; ++ray)
+                std::vector<int> rays { 0, 1, 2, 3, 4, 5, 6, 7 };
+                if (s.variety > 0.25f)
+                {
+                    std::shuffle (rays.begin() + 1, rays.end(), vr);
+                    rays.resize ((size_t) std::max (4, 8 - (int) std::lround (s.variety * 4.0f)));
+                }
+                for (int ray : rays)
                 {
                     const auto sc = motherScale (r, ray, pole);
                     for (size_t i = 0; i < sc.size(); ++i) note (sc[i], 1.0, i == 0 ? 1.0f : 0.78f, ray, pole);
@@ -137,6 +151,72 @@ namespace detail
                         if (pole < 0 && n < r - 24) n += 12;
                     }
                     chord ({ r, r + pole * 7 }, 2.0, 0.85f, -1, pole);
+                }
+                break;
+            }
+            case 7:   // Supernova: die Intervalle wachsen immer weiter, am Ende explodiert alles
+            {
+                int n = r;
+                for (int i = 1; i <= 11; ++i)
+                {
+                    n = r + (i % 2 == 0 ? i : -i) + (i > 6 ? 12 : 0);
+                    note (std::clamp (n, 0, 127), i > 8 ? 0.5 : 1.0, 0.6f + 0.035f * (float) i, -1, i % 2 == 0 ? 1 : -1);
+                }
+                chord ({ r - 12, r, r + 7, r + 16, r + 24 }, 3.0, 1.0f, -1, 1);
+                break;
+            }
+            case 8:   // Schwarzes Loch: von weit außen zieht alles in die Mitte
+            {
+                for (int i = 0; i < 12; ++i)
+                {
+                    const int d = 24 - 2 * i;
+                    note (r + (i % 2 == 0 ? d : -d), 1.0, 0.95f - 0.03f * (float) i, -1, i % 2 == 0 ? 1 : -1);
+                }
+                chord ({ r - 1, r, r + 1 }, 2.0, 0.7f, -1, 1);
+                note (r, 2.0, 0.9f, -1, 1);
+                break;
+            }
+            case 9:   // Pulsar: ein Ton als Signal – rhythmisch, mit Oktav-Blitzen
+            {
+                static const int pat[16] = { 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0 };
+                for (int rep = 0; rep < 2; ++rep)
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        if (! pat[i]) { out.push_back ({ 0.5, {}, 0.0f, -1, 1, false }); continue; }
+                        const bool blitz = (i == 11 && rep == 1) || i == 6;
+                        note (r + (blitz ? 12 : 0), 0.5, i == 0 ? 1.0f : 0.72f, -1, 1);
+                    }
+                break;
+            }
+            case 10:  // Komet: schneller Lauf über drei Oktaven, langsamer Schweif zurück
+            {
+                static const int sc[] = { 0, 2, 3, 5, 7, 8, 10 };
+                for (int i = 0; i < 21; ++i) note (r - 12 + 12 * (i / 7) + sc[i % 7], 0.5, 0.7f + 0.012f * (float) i, -1, 1);
+                note (r + 24, 1.0, 1.0f, -1, 1);
+                for (int i = 0; i < 4; ++i) note (r + 19 - 7 * i, 1.5, 0.8f - 0.08f * (float) i, -1, -1);
+                break;
+            }
+            case 11:  // Spiralnebel: Fibonacci-Schritte, die Spirale dreht sich durch die Oktaven
+            {
+                int a = 1, b = 1, n = r;
+                for (int i = 0; i < 14; ++i)
+                {
+                    note (n, 1.0, 0.75f + 0.015f * (float) i, -1, i % 2 == 0 ? 1 : -1);
+                    const int step = a % 12;
+                    n = r + posMod (n - r + step, 24) - (i % 3 == 2 ? 12 : 0);
+                    const int t = a + b; a = b; b = t;
+                }
+                chord ({ r, r + posMod (13, 12), r + posMod (21, 12) + 12 }, 2.0, 0.85f, -1, 1);
+                break;
+            }
+            case 12:  // Mondphasen: Neumond, Sichel, Halbmond, Vollmond – und zurück (Klänge atmen)
+            {
+                const std::vector<std::vector<int>> phases { { r }, { r, r + 7 }, { r, r + 3, r + 7 }, { r - 12, r, r + 3, r + 7, r + 12 },
+                                                             { r, r + 3, r + 7 }, { r, r + 7 }, { r } };
+                for (size_t i = 0; i < phases.size(); ++i)
+                {
+                    note (phases[i].back(), 1.0, 0.7f, -1, i < 3 ? 1 : -1);
+                    chord (phases[i], 2.0, 0.6f + 0.1f * (float) std::min (i, phases.size() - 1 - i), -1, i < 3 ? 1 : -1);
                 }
                 break;
             }
@@ -523,19 +603,53 @@ inline double naturalChapterSteps (int c, int root = 60)
     return t;
 }
 
+// Spannungsbogen über die Kapitel (wiederholt sich alle 8 Kapitel)
+inline float arcIntensity (int globalChapter)
+{
+    static const float curve[8] = { 0.25f, 0.45f, 0.65f, 0.85f, 1.0f, 0.3f, 0.55f, 0.75f };
+    return curve[posMod (globalChapter, 8)];
+}
+
 // Die ganze Reise (bzw. die aktiven Kapitel) als Ereignisse in Beats
 inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key)
 {
     std::vector<Event> out;
     double t = 0.0;
-    for (int c = 0; c < numChapters; ++c)
+    // Reihenfolge der Kapitel: wie gebaut, mit Vielfalt gemischt (endlos: jede Runde neu)
+    std::vector<int> order;
+    for (int c = 0; c < numChapters; ++c) if ((s.chapterMask & (1u << c)) != 0) order.push_back (c);
+    std::mt19937 vr (s.seed * 2246822519u + (uint32_t) (s.endless ? s.pass : 0) * 3266489917u + 11u);
+    auto uni = [&] { return std::uniform_real_distribution<float> (0.0f, 1.0f) (vr); };
+    if (s.variety > 0.001f && order.size() > 2)
     {
-        if ((s.chapterMask & (1u << c)) == 0) continue;
+        if (uni() < 0.35f + 0.65f * s.variety) std::shuffle (order.begin(), order.end(), vr);
+    }
+    std::vector<int> motifIv;                  // Leitmotiv: Intervalle der ersten Töne
+    int slot = 0;
+    for (int c : order)
+    {
         const auto raw = detail::chapter (c, rootNote, s);
         double steps = 0.0;
         for (auto& e : raw) steps += e.steps;
         double unit = s.stepBeats;
         if (s.barsPerChapter > 0 && steps > 0.0) unit = 4.0 * s.barsPerChapter / steps;
+        // Vielfalt: Tempo (halbe/doppelte Zeit), Oktave, Rhythmus pro Kapitel
+        int octave = 0, rhythm = 0;
+        if (s.variety > 0.001f)
+        {
+            const float x = uni();
+            if (s.barsPerChapter <= 0 && x < s.variety * 0.25f) unit *= 0.5;
+            else if (s.barsPerChapter <= 0 && x > 1.0f - s.variety * 0.15f) unit *= 2.0;
+            const float o = uni();
+            octave = o < s.variety * 0.18f ? -12 : (o > 1.0f - s.variety * 0.22f ? 12 : 0);
+            rhythm = uni() < s.variety * 0.8f ? 1 + (int) (uni() * 3.0f) : 0;
+        }
+        // Bogen
+        const int globalChapter = (s.endless ? s.pass * (int) order.size() : 0) + slot;
+        const float inten = s.arc > 0.001f ? arcIntensity (globalChapter) : 0.6f;
+        const float arcVel = 1.0f + s.arc * (inten - 0.6f) * 0.7f;
+        if (s.arc > 0.5f && inten >= 0.99f) octave += 12;                        // Höhepunkt: eine Oktave höher
+        const bool thin = s.arc > 0.001f && inten < 0.31f;                       // Breakdown: weniger Töne
         // natürliche Länge: Kapitel auf ganze Takte auffüllen (letzter Klang hält länger) -> passt ins Arrangement
         double padSteps = 0.0;
         if (s.barsPerChapter <= 0)
@@ -543,7 +657,8 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
             const double barSteps = 4.0 / unit;
             padSteps = std::ceil (steps / barSteps - 1e-6) * barSteps - steps;
         }
-        int idx = 0, groupRay = -2, groupPole = 0, groupPos = 0;
+        int idx = 0, groupRay = -2, groupPole = 0, groupPos = 0, singles = 0;
+        const size_t chapterStart = out.size();
         for (auto& e : raw)
         {
             Event ev;
@@ -564,21 +679,58 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
                     if (e.cluster || strong) m = snapToKey (n, key, true);              // Hybrid: schwere Zeit = Skalenton
                     else ev.velocity = -1.0f;                                           // Hybrid: Akzent (unten markiert)
                 }
+                m += octave;
                 if (m >= 0 && m <= 127 && std::find (ev.notes.begin(), ev.notes.end(), m) == ev.notes.end()) ev.notes.push_back (m);
             }
-            const double slot = ev.length;
+            const double slotLen = ev.length;
             const bool accent = ev.velocity < 0.0f;
-            ev.velocity = accent ? e.vel * 0.8f : e.vel;   // Akzent: etwas leiser ...
-            if (accent) ev.length *= 0.6;                   // ... und kurz (Rest der Zeit ist Pause)
+            ev.velocity = std::clamp ((accent ? e.vel * 0.8f : e.vel) * arcVel, 0.05f, 1.0f);
+            if (accent) ev.length *= 0.6;
             ev.chapter = c;
             ev.ray = e.ray;
             ev.pole = e.pole;
             ev.index = idx++;
             ev.count = (int) raw.size();
             ev.cluster = e.cluster;
-            t += slot;
+            t += slotLen;
+            if (thin && ! e.cluster && ev.notes.size() == 1 && (singles++ % 2) == 1) ev.notes.clear();   // Breakdown: jeder zweite Ton Pause
             out.push_back (ev);
         }
+        // Rhythmus-Variante für Einzeltöne: 1 punktiert, 2 Swing, 3 kurz & spitz
+        if (rhythm > 0)
+            for (size_t k = chapterStart; k + 1 < out.size(); k += 2)
+            {
+                auto& a = out[k]; auto& b = out[k + 1];
+                if (a.cluster || b.cluster || a.notes.size() != 1 || b.notes.size() != 1) continue;
+                const double u = b.start - a.start;
+                if (std::abs (a.length - u) > 1e-6 || u <= 0.0) continue;
+                if (rhythm == 1) { a.length = u * 1.5; b.start += u * 0.5; b.length = std::max (u * 0.5, b.length - u * 0.5); }
+                else if (rhythm == 2) { b.start += u / 3.0; b.length = std::max (u / 3.0, b.length - u / 3.0); }
+                else { a.length = u * 0.45; b.length = std::min (b.length, u * 0.45); }
+            }
+        // Leitmotiv: die ersten Töne des ersten Kapitels merken, in späteren Kapiteln verwandelt wiederholen
+        if (s.motif > 0.001f)
+        {
+            std::vector<size_t> singleIdx;
+            for (size_t k = chapterStart; k < out.size() && singleIdx.size() < 4; ++k)
+                if (! out[k].cluster && out[k].notes.size() == 1) singleIdx.push_back (k);
+            if (motifIv.empty() && singleIdx.size() >= 3)
+                for (size_t q = 1; q < singleIdx.size(); ++q) motifIv.push_back (out[singleIdx[q]].notes[0] - out[singleIdx[0]].notes[0]);
+            else if (! motifIv.empty() && slot % 2 == 1 && singleIdx.size() >= 2 && uni() < s.motif)
+            {
+                const int form = (int) (uni() * 3.0f);   // 0 gleich, 1 gespiegelt, 2 eine Oktave höher
+                const int base = out[singleIdx[0]].notes[0];
+                for (size_t q = 1; q < singleIdx.size() && q - 1 < motifIv.size(); ++q)
+                {
+                    int iv = motifIv[q - 1];
+                    if (form == 1) iv = -iv;
+                    int n = base + iv + (form == 2 ? 12 : 0);
+                    if (s.scaleMode != (int) ScaleMode::Strict) n = snapToKey (n, key, true);
+                    out[singleIdx[q]].notes[0] = std::clamp (n, 0, 127);
+                }
+            }
+        }
+        ++slot;
     }
     detail::reimagine (out, rootNote, s, key);
     return out;

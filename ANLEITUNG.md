@@ -69,8 +69,32 @@ KOSMOS-SPIELER (unten auf der Seite):
 - **NEUES MOTIV**: gleiche Regler, neue Melodie
 Ist der ARP an, spielt stattdessen der Arp das Muster. Stern-Reise und Helix haben ihre eigenen Regler (Reise-Tempo ist jetzt ein Knopf).
 
-### AKKORDE (untere Leiste)
-Akkord-Art, Spread, Bass, Umkehrung – rechts Akkordfolge bauen (Kreis anklicken) und „Akkordfolge spielen“.
+### AKKORDE (untere Leiste) – ohne Theorie
+- **Pads**: die 7 Akkorde deiner Skala (Farbe = Gefühl: Zuhause, Dunkel, Bewegung, Licht, Spannung, Weite). Alles passt. Klick = anhängen.
+- **RANDOM**: neue Folge aus 6 Bauweisen (Stimmung, Psy-Pendel, Quinten-Wanderung, Filmisch, Orgelpunkt, Ausflug) – Anzahl, Längen, Farben gewürfelt.
+  **Überraschung** = wie anders als die letzte, **Farbig** = sus/7/add9, **Mut** = kurze Ausflüge außerhalb der Skala. Die letzten Folgen kommen nicht wieder.
+- **MUTATE** tauscht einen Akkord. **< >** blättert durch den Verlauf, **FAV +** merkt die Folge (Dokumente/FractalKeys/Akkordfolgen.txt), **FAVORITEN ▾** lädt.
+- **STIMMUNG ▾**: Dunkel & treibend, Hypnotisch, Psy-Pendel, Spannung → Drop, Episch, Mystisch, Melancholisch, Schwebend, Orgelpunkt, Aufstieg, Ritual, Weltraum.
+- Akkord in der Folge anklicken = **LOCK** (bleibt bei RANDOM/MUTATE). Rechtsklick: Länge, Farbe, ersetzen, entfernen.
+- **Auto-Wechsel**: Aus / Frei / Song-Form (A A B A' C …), alle 4/8/16 Takte.
+- **Akkord-Rhythmus**: Fläche, Psy-Stabs, Trance-Gate, Pumpen, Gebrochen – mit weicher Stimmführung.
+- **Akkorde hören** und **Melodien folgen den Akkorden** (KOSMOS-Spieler, Stern-Reise, Helix wandern mit dem Akkord) – getrennt schaltbar.
+- Der Quintenkreis bleibt; passende Akkorde leuchten, fremde sind gedimmt.
+
+### STERN-REISE 2.0 (alles zuschaltbar, Standard = wie bisher)
+**NEUE REISE** würfelt eine komplett andere Reise (Name wie „Andromeda 4812“): Kapitel-Reihenfolge, Strahlen, Rhythmen, Tempo, Oktaven.
+< > Verlauf, FAV + / REISEN ▾ (Dokumente/FractalKeys/Reisen.txt). **Vielfalt** = wie anders, **Bogen** = Spannungsbogen (ruhig → Höhepunkt → Breakdown),
+**Leitmotiv** = ein Motiv vom Anfang kommt verwandelt wieder, **Endlos** = jede Runde entwickelt sich weiter, **Kapitel halten** = aktuelles Kapitel loopen,
+**WARP** = sofort ins nächste Kapitel. Neue Kapitel 8–13: Supernova, Schwarzes Loch, Pulsar, Komet, Spiralnebel, Mondphasen (unten zuschalten).
+Unten im Bild: die Sternenkarte (Weg der Reise).
+
+### KOSMOS-REISE (neues Muster)
+Alle Muster (Stern, Torus, Helix, Coltrane, Messiaen) wandern endlos durch Kapitel – jedes mit eigener Richtung, Figur und eigenem Rhythmus, mit Spannungsbogen.
+Kapitel-Länge und Bogen im KOSMOS-SPIELER, NEUE REISE würfelt neu. Bei den anderen Mustern: **Varianten** = Richtung/Figur wechseln über die Zeit.
+
+### Nur was hörbar ist
+Stern-Strahl nur bei Stern, Messiaen-Modus nur bei Messiaen, Pol und Skalen-Modus nur wo sie etwas ändern.
+Der KOSMOS-Spieler spielt die Töne in der Reihenfolge der Struktur – jeder Strahl klingt anders.
 
 Die Seite GENERATOREN ist vorerst entfernt.
 

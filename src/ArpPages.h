@@ -4,6 +4,7 @@
 // tiefer Raum, leuchtende Linien, fraktale Waben-Ringe, Spiralarme.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
+#include "FractalArt.h"
 #include <cmath>
 
 namespace ArpLook
@@ -115,6 +116,11 @@ public:
         using namespace ArpLook;
         const auto r = getLocalBounds().toFloat();
         spaceBackground (g, r, phase);
+        // dezentes fraktales Mandala hinter der Struktur
+        if (art.getWidth() != getWidth() || art.getHeight() != getHeight()) art = fractal::mandala (getWidth(), getHeight(), 8, 1.0f);
+        g.setOpacity (0.28f);
+        g.drawImageAt (art, 0, 0);
+        g.setOpacity (1.0f);
         const auto ms = proc.currentMuster();
         const auto key = proc.currentKey();
         const int playing = proc.lastOutputNote.load();
@@ -147,6 +153,11 @@ public:
         juce::String title = juce::String::fromUTF8 (psy::musterNames()[(size_t) juce::jlimit (0, 5, (int) ms.muster)]).toUpperCase();
         if (ms.muster == psy::Muster::Stern || ms.muster == psy::Muster::Klassisch)
             title = ms.muster == psy::Muster::Stern ? juce::String::fromUTF8 ("STERN  ·  ") + juce::String::fromUTF8 (psy::rayNames()[(size_t) ms.ray]).toUpperCase() : title;
+        if (proc.param ("arpMuster") == (int) psy::Muster::KosmosReise)
+        {
+            const int ch = proc.kzChapterUi.load();
+            title = juce::String::fromUTF8 ("KOSMOS-REISE") + (ch >= 0 ? juce::String::fromUTF8 ("  ·  KAPITEL ") + juce::String (ch + 1) : juce::String()) + juce::String::fromUTF8 ("  ·  ") + title;
+        }
         g.drawText (title, r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.setColour (ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff));
@@ -162,6 +173,7 @@ public:
 private:
     FractalKeysProcessor& proc;
     float phase = 0.0f, flip = 1.0f;
+    juce::Image art;
 
     juce::Point<float> onCircle (juce::Point<float> c, float rad, int pc, int rootPc) const
     {
@@ -338,6 +350,105 @@ private:
                 g.drawText (sig, r.withTrimmedTop (40.0f).removeFromTop (30.0f), juce::Justification::centred);
                 break;
             }
+            case 7:   // Supernova: Ringe dehnen sich aus, Strahlen schießen nach außen
+            {
+                for (int k = 0; k < 5; ++k)
+                {
+                    const float rr = R * (0.15f + 0.2f * (float) k) * (0.6f + 0.6f * progress);
+                    g.setColour (gold.withAlpha (0.5f - 0.08f * (float) k));
+                    g.drawEllipse (c.x - rr, c.y - rr, rr * 2.0f, rr * 2.0f, 1.4f);
+                }
+                for (int k = 0; k < 24; ++k)
+                {
+                    const float a = juce::MathConstants<float>::twoPi * (float) k / 24.0f + phase * 0.1f;
+                    const float len = R * (0.3f + 0.9f * progress) * (k % 2 == 0 ? 1.0f : 0.6f);
+                    juce::Path l; l.startNewSubPath (c); l.lineTo (c.x + std::cos (a) * len, c.y + std::sin (a) * len);
+                    glowStroke (g, l, k % 3 == 0 ? gold : juce::Colour (0xffff8a5c), 0.9f, 0.5f);
+                }
+                break;
+            }
+            case 8:   // Schwarzes Loch: alles windet sich in die dunkle Mitte
+            {
+                for (int arm = 0; arm < 3; ++arm)
+                {
+                    juce::Path sp;
+                    for (int k = 0; k <= 140; ++k)
+                    {
+                        const float t = (float) k / 140.0f;
+                        const float a = (float) arm * juce::MathConstants<float>::twoPi / 3.0f + t * 9.0f + phase * 0.6f;
+                        const float rad = R * (1.05f - t) * (1.0f - 0.5f * progress) + 6.0f;
+                        const juce::Point<float> q (c.x + rad * std::cos (a), c.y + rad * std::sin (a));
+                        if (k == 0) sp.startNewSubPath (q); else sp.lineTo (q);
+                    }
+                    glowStroke (g, sp, arm == 0 ? juce::Colour (0xff9b7bff) : blue, 1.2f, 0.7f);
+                }
+                g.setColour (juce::Colours::black);
+                g.fillEllipse (c.x - 16.0f, c.y - 16.0f, 32.0f, 32.0f);
+                g.setColour (gold.withAlpha (0.7f));
+                g.drawEllipse (c.x - 17.0f, c.y - 17.0f, 34.0f, 34.0f, 1.5f);
+                break;
+            }
+            case 9:   // Pulsar: zwei Strahlen drehen sich, die Mitte blitzt im Takt
+            {
+                const float a = phase * 2.2f;
+                for (float s2 : { 0.0f, juce::MathConstants<float>::pi })
+                {
+                    juce::Path beam;
+                    beam.startNewSubPath (c);
+                    beam.lineTo (c.x + std::cos (a + s2 - 0.08f) * R * 1.1f, c.y + std::sin (a + s2 - 0.08f) * R * 1.1f);
+                    beam.lineTo (c.x + std::cos (a + s2 + 0.08f) * R * 1.1f, c.y + std::sin (a + s2 + 0.08f) * R * 1.1f);
+                    beam.closeSubPath();
+                    g.setColour (juce::Colour (0xff8fe3ff).withAlpha (0.25f));
+                    g.fillPath (beam);
+                }
+                glowDot (g, c, 6.0f + 6.0f * (float) std::abs (std::sin (phase * 6.0f)), juce::Colour (0xff8fe3ff), 1.5f);
+                break;
+            }
+            case 10:  // Komet: Schweif zieht über den Kreis
+            {
+                juce::Path tail;
+                const float head = progress * juce::MathConstants<float>::twoPi * 1.5f;
+                for (int k = 0; k <= 40; ++k)
+                {
+                    const float a = head - (float) k * 0.05f - juce::MathConstants<float>::halfPi;
+                    const float rad = R * (0.55f + 0.45f * progress);
+                    const juce::Point<float> q (c.x + rad * std::cos (a), c.y + rad * std::sin (a));
+                    if (k == 0) tail.startNewSubPath (q); else tail.lineTo (q);
+                }
+                glowStroke (g, tail, juce::Colour (0xff8fe3ff), 2.0f, 0.9f);
+                const float ha = head - juce::MathConstants<float>::halfPi;
+                const float hr = R * (0.55f + 0.45f * progress);
+                glowDot (g, { c.x + hr * std::cos (ha), c.y + hr * std::sin (ha) }, 5.0f, juce::Colours::white, 1.4f);
+                break;
+            }
+            case 11:  // Spiralnebel: goldene (logarithmische) Spirale
+            {
+                juce::Path sp;
+                const int upto = (int) (progress * 200.0f) + 10;
+                for (int k = 0; k <= upto; ++k)
+                {
+                    const float a = (float) k * 0.06f;
+                    const float rad = 4.0f * std::exp (0.0306f * a * 10.0f);
+                    if (rad > R * 1.1f) break;
+                    const juce::Point<float> q (c.x + rad * std::cos (a + phase * 0.2f), c.y + rad * std::sin (a + phase * 0.2f));
+                    if (k == 0) sp.startNewSubPath (q); else sp.lineTo (q);
+                }
+                glowStroke (g, sp, gold, 1.6f, 1.0f);
+                break;
+            }
+            case 12:  // Mondphasen: die Scheibe wird voll und wieder schmal
+            {
+                const float mr = R * 0.45f;
+                g.setColour (juce::Colour (0xff1a2040));
+                g.fillEllipse (c.x - mr, c.y - mr, mr * 2.0f, mr * 2.0f);
+                const float ph = (float) std::sin (progress * juce::MathConstants<float>::pi);   // 0 -> 1 -> 0
+                juce::Path lit;
+                lit.addEllipse (c.x - mr * ph, c.y - mr, mr * 2.0f * ph, mr * 2.0f);
+                g.setColour (juce::Colour (0xfff3ead2).withAlpha (0.85f));
+                g.fillPath (lit);
+                glowStroke (g, [&] { juce::Path p2; p2.addEllipse (c.x - mr, c.y - mr, mr * 2.0f, mr * 2.0f); return p2; }(), gold, 1.2f, 0.8f);
+                break;
+            }
             default:  // Torus: die Spitzen der Pole verbinden sich – der Ring atmet
             {
                 psy::MusterSettings ms;
@@ -360,10 +471,45 @@ private:
             glowDot (g, c, 4.0f + 2.0f * std::sin (phase * 3.0f), poleCol, 1.3f);
         }
 
+        // Sternenkarte: der Weg der Reise (Reihenfolge der Kapitel in dieser Runde)
+        {
+            const int n = proc.jOrderCount.load();
+            if (n > 1)
+            {
+                auto band = r.reduced (24.0f, 0.0f).removeFromBottom (46.0f).withTrimmedBottom (14.0f);
+                std::vector<juce::Point<float>> pts;
+                for (int k = 0; k < n; ++k)
+                {
+                    const float x = band.getX() + band.getWidth() * ((float) k + 0.5f) / (float) n;
+                    const float y = band.getCentreY() + std::sin ((float) k * 1.7f) * band.getHeight() * 0.3f;
+                    pts.push_back ({ x, y });
+                }
+                int curSlot = -1;
+                for (int k = 0; k < n; ++k) if (proc.jOrder[(size_t) k].load() == chapter) curSlot = k;
+                for (int k = 0; k + 1 < n; ++k)
+                {
+                    g.setColour ((k < curSlot ? gold : juce::Colours::white).withAlpha (k < curSlot ? 0.45f : 0.12f));
+                    g.drawLine ({ pts[(size_t) k], pts[(size_t) k + 1] }, 1.0f);
+                }
+                for (int k = 0; k < n; ++k)
+                {
+                    const bool now = k == curSlot, done = k < curSlot;
+                    if (now) glowDot (g, pts[(size_t) k], 4.5f, gold, 1.4f);
+                    else { g.setColour ((done ? gold : juce::Colours::white).withAlpha (done ? 0.7f : 0.3f)); g.fillEllipse (pts[(size_t) k].x - 2.5f, pts[(size_t) k].y - 2.5f, 5.0f, 5.0f); }
+                    if (now)
+                    {
+                        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+                        g.setColour (textC);
+                        g.drawText (juce::String (proc.jOrder[(size_t) k].load() + 1), juce::Rectangle<float> (pts[(size_t) k].x - 10.0f, pts[(size_t) k].y - 18.0f, 20.0f, 10.0f), juce::Justification::centred);
+                    }
+                }
+            }
+        }
         // Titel
         g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
         g.setColour (textC);
         juce::String title = U8s ("STERN-REISE");
+        if (proc.value ("journeyVar") > 0.001f) title << U8s ("  ·  ") << FractalKeysProcessor::journeyName (proc.jSeed.load()).toUpperCase();
         if (! idle)
         {
             title << U8s ("  ·  ") << juce::String (chapter + 1) << " " << U8s (psy::journey::chapterNames()[(size_t) chapter]).toUpperCase();
@@ -730,14 +876,14 @@ private:
                 const bool isPlaying = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
                 const bool diatonic = key.isInScale (ch.root) && key.isInScale (ch.root + (ch.minor ? 3 : 4)) && key.isInScale (ch.root + 7);
                 const auto col = rayColour (ring == 0 ? 7 : 3);
-                g.setColour ((isPlaying ? col.withAlpha (0.75f) : inProg >= 0 ? col.withAlpha (0.38f) : juce::Colour (0xff10152e).withAlpha (diatonic ? 0.95f : 0.6f)));
+                g.setColour ((isPlaying ? col.withAlpha (0.75f) : inProg >= 0 ? col.withAlpha (0.38f) : (diatonic ? col.withAlpha (0.16f) : juce::Colour (0xff10152e).withAlpha (0.35f))));
                 g.fillPath (seg);
                 g.setColour (diatonic ? col.withAlpha (0.8f) : dimC.withAlpha (0.35f));
                 g.strokePath (seg, juce::PathStrokeType (isPlaying ? 2.0f : 1.0f));
                 const float am = (a0 + a1) * 0.5f, rm = (r0 + r1) * 0.5f;
                 const juce::Point<float> q (c.x + rm * std::cos (am), c.y + rm * std::sin (am));
                 g.setFont (juce::FontOptions (ring == 0 ? 14.0f : 11.5f, juce::Font::bold));
-                g.setColour (diatonic || inProg >= 0 ? textC : dimC);
+                g.setColour (diatonic || inProg >= 0 ? textC : dimC.withAlpha (0.5f));
                 g.drawText (juce::String (psy::chordName (ch)), juce::Rectangle<float> (q.x - 20.0f, q.y - 9.0f, 40.0f, 18.0f), juce::Justification::centred);
                 if (inProg >= 0)
                 {
@@ -848,32 +994,41 @@ public:
         g.fillRoundedRectangle (r, 8.0f);
         const auto prog = proc.getProgression();
         const int playing = proc.playingChord.load();
-        auto row = r.reduced (8.0f).removeFromTop (44.0f);
+        const auto key = proc.currentKey();
+        const bool tall = r.getHeight() > 120.0f;
+        auto row = r.reduced (8.0f).removeFromTop (tall ? 56.0f : r.getHeight() - 16.0f);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.setColour (dimC);
         if (prog.empty())
-            g.drawText (juce::String::fromUTF8 ("Noch keine Akkorde – links im Kreis klicken oder P / L / R benutzen"), row, juce::Justification::centredLeft);
-        const float w = prog.empty() ? 0.0f : std::min (70.0f, (row.getWidth() - 4.0f) / (float) prog.size());
+            g.drawText (juce::String::fromUTF8 ("Noch keine Akkorde – RANDOM, eine Stimmung, ein Pad oder den Kreis anklicken"), row, juce::Justification::centredLeft);
+        double total = 0.0;
+        for (auto& c : prog) total += proc.chordBeats (c);
         boxes.clear();
+        float x = row.getX();
+        static const juce::Colour feelCol[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff),
+                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), juce::Colour (0xff8fe3ff) };
         for (size_t k = 0; k < prog.size(); ++k)
         {
-            auto b = juce::Rectangle<float> (row.getX() + w * (float) k, row.getY(), w - 4.0f, row.getHeight());
+            const float w = total > 0.0 ? (float) (proc.chordBeats (prog[k]) / total) * row.getWidth() : 0.0f;
+            auto b = juce::Rectangle<float> (x, row.getY(), std::max (8.0f, w - 4.0f), row.getHeight());
+            x += w;
             const bool isPlaying = (int) k == playing;
-            const auto col = rayColour (prog[k].minor ? 3 : 7);
-            g.setGradientFill (juce::ColourGradient (col.withAlpha (isPlaying ? 0.85f : 0.35f), b.getX(), b.getY(), col.withAlpha (0.08f), b.getX(), b.getBottom(), false));
+            const auto col = feelCol[(int) psy::harmony::feel (key, prog[k])];
+            g.setGradientFill (juce::ColourGradient (col.withAlpha (isPlaying ? 0.85f : 0.32f), b.getX(), b.getY(), col.withAlpha (0.06f), b.getX(), b.getBottom(), false));
             g.fillRoundedRectangle (b, 6.0f);
             g.setColour (isPlaying ? juce::Colours::white : col);
             g.drawRoundedRectangle (b, 6.0f, isPlaying ? 2.0f : 1.0f);
-            g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+            g.setFont (juce::FontOptions (b.getWidth() > 60.0f ? 15.0f : 12.0f, juce::Font::bold));
             g.setColour (textC);
-            g.drawText (juce::String (psy::chordName (prog[k])), b.withTrimmedBottom (12.0f), juce::Justification::centred);
+            g.drawFittedText (juce::String::fromUTF8 (psy::chordName (prog[k]).c_str()), b.withTrimmedBottom (14.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
             g.setFont (juce::FontOptions (9.0f));
             g.setColour (dimC);
-            g.drawText (juce::String ((int) k + 1), b.removeFromBottom (13.0f), juce::Justification::centred);
-            boxes.push_back (b);
+            g.drawText (juce::String::fromUTF8 (psy::harmony::roman (key, prog[k]).c_str()) + (prog[k].locked ? juce::String::fromUTF8 ("  · LOCK") : juce::String()),
+                        b.removeFromBottom (14.0f), juce::Justification::centred);
+            boxes.push_back (juce::Rectangle<float> (x - w, row.getY(), w, row.getHeight()));
         }
+        if (! tall) return;
         // Terz-DNA: Kette aus Terzen der Tonart mit Vorzeichen
-        const auto key = proc.currentKey();
         auto dna = r.reduced (8.0f).removeFromBottom (54.0f);
         const auto chain = psy::thirdChain (key.root, 9);
         const int sig = psy::keySignature (key.root, false);
@@ -899,16 +1054,18 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        // Klick auf einen Akkord = entfernen
         for (size_t k = 0; k < boxes.size(); ++k)
             if (boxes[k].contains (e.position))
             {
+                if (e.mods.isPopupMenu()) { chordMenu ((int) k); return; }
+                // Klick = Lock an/aus (schützt vor RANDOM und MUTATE)
                 auto prog = proc.getProgression();
                 if (k < prog.size())
                 {
-                    if (onInfo) onInfo (juce::String::fromUTF8 ("Akkord entfernt: ") + juce::String (psy::chordName (prog[k])));
-                    prog.erase (prog.begin() + (long) k);
+                    prog[k].locked = ! prog[k].locked;
                     proc.setProgression (prog);
+                    if (onInfo) onInfo (juce::String::fromUTF8 (prog[k].locked ? "Akkord gesperrt – RANDOM und MUTATE lassen ihn stehen. Rechtsklick = mehr."
+                                                                              : "Akkord wieder frei."));
                     repaint();
                 }
                 return;
@@ -916,8 +1073,117 @@ public:
     }
 
 private:
+    void chordMenu (int k)
+    {
+        auto prog = proc.getProgression();
+        if (k >= (int) prog.size()) return;
+        juce::PopupMenu m, len, col;
+        m.addSectionHeader (juce::String::fromUTF8 (psy::chordName (prog[(size_t) k]).c_str()));
+        m.addItem (1, prog[(size_t) k].locked ? juce::String::fromUTF8 ("Entsperren") : juce::String::fromUTF8 ("Sperren (LOCK)"));
+        m.addItem (2, juce::String::fromUTF8 ("Durch verwandten Akkord ersetzen"));
+        for (int l = 0; l < (int) psy::harmony::lenNames().size(); ++l) len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);
+        m.addSubMenu (juce::String::fromUTF8 ("Länge"), len);
+        const char* cols[] = { "Dreiklang", "mit Septime", "add9", "sus4", "sus2" };
+        for (int c = 0; c < 5; ++c) col.addItem (20 + c, juce::String::fromUTF8 (cols[c]));
+        m.addSubMenu (juce::String::fromUTF8 ("Farbe"), col);
+        m.addItem (3, juce::String::fromUTF8 ("Entfernen"));
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, k] (int r)
+        {
+            auto p = proc.getProgression();
+            if (k >= (int) p.size() || r == 0) return;
+            auto& c = p[(size_t) k];
+            if (r == 1) c.locked = ! c.locked;
+            else if (r == 2)
+            {
+                std::mt19937 rng ((uint32_t) juce::Time::getMillisecondCounter());
+                std::vector<psy::Chord> one { c };
+                one[0].locked = false;
+                psy::harmony::mutate (one, proc.currentKey(), 0.3f, 0.2f, rng);
+                one[0].locked = c.locked;
+                c = one[0];
+            }
+            else if (r == 3) p.erase (p.begin() + k);
+            else if (r >= 10 && r < 20) c.len = r - 10;
+            else if (r >= 20)
+            {
+                c.ext = 0; if (c.kind == 3 || c.kind == 4) c.kind = 0;
+                if (r == 21) c.ext = 1; else if (r == 22) c.ext = 2; else if (r == 23) c.kind = 4; else if (r == 24) c.kind = 3;
+            }
+            proc.setProgression (p);
+            repaint();
+        });
+    }
+public:
+
+private:
     FractalKeysProcessor& proc;
     std::vector<juce::Rectangle<float>> boxes;
+};
+
+// Die Akkorde deiner Skala als große Pads: alles passt. Klick = anhängen, Farbe = Gefühl.
+class ScalePads : public juce::Component
+{
+public:
+    explicit ScalePads (FractalKeysProcessor& p) : proc (p) {}
+    std::function<void (const juce::String&)> onInfo;
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        const auto key = proc.currentKey();
+        const int n = std::min (8, std::max (1, key.size()));
+        const auto prog = proc.getProgression();
+        const int playing = proc.playingChord.load();
+        static const juce::Colour feelCol[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff),
+                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), juce::Colour (0xff8fe3ff) };
+        auto r = getLocalBounds().toFloat();
+        const float w = r.getWidth() / (float) n;
+        pads.clear();
+        for (int d = 0; d < n; ++d)
+        {
+            const auto ch = psy::harmony::diatonic (key, d);
+            const auto f = psy::harmony::feel (key, ch);
+            auto b = juce::Rectangle<float> (r.getX() + w * (float) d, r.getY(), w, r.getHeight()).reduced (3.0f, 1.0f);
+            const bool now = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
+            const bool over = d == hover;
+            g.setGradientFill (juce::ColourGradient (feelCol[f].withAlpha (now ? 0.75f : over ? 0.42f : 0.26f), b.getX(), b.getY(),
+                                                     feelCol[f].withAlpha (0.05f), b.getX(), b.getBottom(), false));
+            g.fillRoundedRectangle (b, 7.0f);
+            g.setColour (now ? juce::Colours::white : feelCol[f].withAlpha (0.9f));
+            g.drawRoundedRectangle (b, 7.0f, now ? 2.0f : 1.0f);
+            g.setColour (textC);
+            g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+            g.drawFittedText (juce::String::fromUTF8 (psy::chordName (ch).c_str()), b.withTrimmedBottom (b.getHeight() * 0.42f).toNearestInt(), juce::Justification::centredBottom, 1, 0.6f);
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.setColour (feelCol[f]);
+            g.drawText (juce::String::fromUTF8 (psy::harmony::roman (key, ch).c_str()) + juce::String::fromUTF8 ("  ·  ") + juce::String::fromUTF8 (psy::harmony::feelNames()[(size_t) f]),
+                        b.withTrimmedTop (b.getHeight() * 0.6f), juce::Justification::centredTop);
+            pads.push_back (b);
+        }
+    }
+    void mouseMove (const juce::MouseEvent& e) override { int h = -1; for (int k = 0; k < (int) pads.size(); ++k) if (pads[(size_t) k].contains (e.position)) h = k; if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        for (int d = 0; d < (int) pads.size(); ++d)
+            if (pads[(size_t) d].contains (e.position))
+            {
+                auto prog = proc.getProgression();
+                if ((int) prog.size() >= 16) { if (onInfo) onInfo (juce::String::fromUTF8 ("Maximal 16 Akkorde.")); return; }
+                const auto key = proc.currentKey();
+                auto ch = psy::harmony::diatonic (key, d);
+                if (proc.value ("progColor") > 0.5f) psy::harmony::colourize (ch, key, d, 1);
+                prog.push_back (ch);
+                proc.setProgression (prog);
+                if (onInfo) onInfo (juce::String::fromUTF8 ("Angehängt: ") + juce::String::fromUTF8 (psy::chordName (ch).c_str())
+                                    + juce::String::fromUTF8 (" (") + juce::String::fromUTF8 (psy::harmony::feelNames()[(size_t) psy::harmony::feel (key, ch)]) + ")");
+                repaint();
+                return;
+            }
+    }
+private:
+    FractalKeysProcessor& proc;
+    std::vector<juce::Rectangle<float>> pads;
+    int hover = -1;
 };
 
 // ============================================================================

@@ -5,6 +5,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "ArpPages.h"
+#include "FractalArt.h"
 #include <map>
 
 // Farbwelt "Eiskristall im Gegenlicht": Nachtblau, Eisblau, Frostweiß, Prisma-Lavendel, Sonnengold
@@ -603,7 +604,7 @@ private:
     juce::TextButton fillButton { "FILL" };
     juce::TextButton transformButton { juce::String::fromUTF8 ("VERWANDELN ▾") };
     juce::TextButton intervalButton { juce::String::fromUTF8 ("INTERVALLE ▾") };
-    juce::TextButton chapterButtons[7];
+    juce::TextButton chapterButtons[psy::journey::numChapters];
     juce::TextButton jDiceButton { juce::String::fromUTF8 ("NEU WÜRFELN") };
     juce::TextButton hDiceButton { juce::String::fromUTF8 ("HELIX WÜRFELN") };
     // ---- Seite GENERATOREN ----
@@ -709,6 +710,32 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpPowerAtt;
     void stepParam (const char* id, int dir);
     int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2, lastChordKey = -2;
+
+    // ---- AKKORDE 2.0 ----
+    ScalePads scalePads { proc };
+    DiceButton chordRandom;
+    juce::TextButton chordMutate { "MUTATE" }, chordPrev { "<" }, chordNext { ">" }, chordFav { "FAV +" },
+                     chordFavMenu { juce::String::fromUTF8 ("FAVORITEN ▾") }, chordMoods { juce::String::fromUTF8 ("STIMMUNG ▾") };
+    juce::Label chordLabel;
+    juce::StringArray chordHist;
+    int chordHistPos = -1, lastProgVersion = -1, lastPlayingChordUi = -2;
+    bool chordNav = false;
+    juce::Rectangle<int> chordPanels[3];
+    void chordFavMenuShow();
+    void moodMenuShow();
+    void chordHistoryStep (int dir);
+    juce::File userFile (const juce::String& name) const;
+    // ---- STERN-REISE 2.0 ----
+    juce::TextButton jNewTrip { "NEUE REISE" }, jWarp { juce::String::fromUTF8 ("WARP ▸") }, jPrev { "<" }, jNext { ">" },
+                     jFav { "FAV +" }, jFavMenu { juce::String::fromUTF8 ("REISEN ▾") };
+    juce::Label jTripName;
+    std::vector<uint32_t> jHist;
+    int jHistPos = -1;
+    void tripHistoryStep (int dir);
+    void tripFavMenuShow();
+    void rememberTrip();
+    // ---- Fraktales Design ----
+    juce::Image bgArt, headerArt;
 
     // ---- Untere Leiste wie in Serum: ARP | LFO | AKKORDE – auf jeder Seite aufklappbar ----
     int dock = 0;                               // 0 zu, 1 ARP, 2 LFO, 3 AKKORDE, 4 MATRIX, 5 EINSTELLUNGEN

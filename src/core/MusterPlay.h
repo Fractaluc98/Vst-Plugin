@@ -139,14 +139,18 @@ namespace detail
     }
 }
 
-// Einen Durchlauf erzeugen. pool = Töne der Struktur (aufsteigend), cycle = Durchlauf-Nummer (Entwicklung), seed = Motiv
+// Einen Durchlauf erzeugen. pool = Töne der Struktur (in der Reihenfolge der Struktur), cycle = Durchlauf-Nummer (Entwicklung), seed = Motiv
 inline std::vector<Step> build (std::vector<int> pool, const Settings& s, int cycle, uint32_t seed)
 {
     std::vector<Step> out;
     const int len = std::clamp (s.length, 2, 64);
     if (pool.empty()) { out.assign ((size_t) len, Step {}); return out; }
-    std::sort (pool.begin(), pool.end());
-    pool.erase (std::unique (pool.begin(), pool.end()), pool.end());
+    // Reihenfolge der Struktur bleibt (der Weg durch den Stern ist die Melodie) – nur doppelte Töne fallen weg
+    {
+        std::vector<int> u;
+        for (int n : pool) if (std::find (u.begin(), u.end(), n) == u.end()) u.push_back (n);
+        pool.swap (u);
+    }
     const int n = (int) pool.size();
     std::mt19937 motif (seed);                                   // fest pro Motiv
     std::mt19937 chaosRng (seed * 2654435761u + (uint32_t) cycle * 40503u + 7u);   // jeder Durchlauf anders

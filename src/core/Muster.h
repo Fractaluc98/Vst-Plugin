@@ -19,11 +19,12 @@
 
 namespace psy
 {
-enum class Muster { Klassisch = 0, Stern, Torus, Helix, Coltrane, Messiaen, Reise };
+enum class Muster { Klassisch = 0, Stern, Torus, Helix, Coltrane, Messiaen, Reise, KosmosReise };
 
 inline const std::vector<const char*>& musterNames()
 {
-    static const std::vector<const char*> n = { "Klassisch (gehaltene Töne)", "Stern", "Torus", "Helix (endlos)", "Coltrane-Dreieck", "Messiaen-Modus", "Stern-Reise (eine Taste = ganze Geschichte)" };
+    static const std::vector<const char*> n = { "Klassisch (gehaltene Töne)", "Stern", "Torus", "Helix (endlos)", "Coltrane-Dreieck", "Messiaen-Modus", "Stern-Reise (eine Taste = ganze Geschichte)",
+                                                "Kosmos-Reise (alle Muster wandern endlos)" };
     return n;
 }
 
@@ -188,20 +189,79 @@ inline std::vector<int> musterSequence (int rootNote, const MusterSettings& s, c
 }
 
 // ---------------- Akkorde ----------------
-struct Chord { int root = 0; bool minor = false; };   // root = Tonklasse 0..11
+// Akkord der Folge. kind: 0 Dur/Moll (minor), 1 vermindert, 2 übermäßig, 3 sus2, 4 sus4, 5 Quinte, 6 Quarten, 7 Oktave
+// ext: 0 keine, 1 kleine Septime, 2 add9, 3 große Septime · len: 0 = Standard, 1 = ½ Takt, 2 = 1, 3 = 2, 4 = 4 Takte
+// bass: -1 = Grundton, sonst Tonklasse (Orgelpunkt) · locked: von RANDOM/MUTATE geschützt
+struct Chord
+{
+    int root = 0; bool minor = false;
+    int kind = 0, ext = 0, len = 0; bool locked = false; int bass = -1;
+    // kompakt speichern (alte Projekte: nur root*2+minor -> gleiches Ergebnis)
+    int pack() const
+    {
+        return posMod (root, 12) * 2 + (minor ? 1 : 0) + (std::clamp (kind, 0, 7) << 5) + (std::clamp (ext, 0, 3) << 8)
+               + (std::clamp (len, 0, 7) << 10) + ((locked ? 1 : 0) << 13) + ((bass < 0 ? 0 : posMod (bass, 12) + 1) << 14);
+    }
+    static Chord unpack (int v)
+    {
+        Chord c;
+        c.root = (v & 31) / 2; c.minor = (v & 1) == 1;
+        c.kind = (v >> 5) & 7; c.ext = (v >> 8) & 3; c.len = (v >> 10) & 7; c.locked = ((v >> 13) & 1) == 1;
+        const int b = (v >> 14) & 31; c.bass = b == 0 ? -1 : b - 1;
+        return c;
+    }
+    bool sameHarmony (const Chord& o) const { return root == o.root && minor == o.minor && kind == o.kind && ext == o.ext; }
+};
+
+// Intervalle über dem Grundton
+inline std::vector<int> chordIntervals (const Chord& c)
+{
+    std::vector<int> iv;
+    switch (c.kind)
+    {
+        case 1:  iv = { 0, 3, 6 }; break;
+        case 2:  iv = { 0, 4, 8 }; break;
+        case 3:  iv = { 0, 2, 7 }; break;
+        case 4:  iv = { 0, 5, 7 }; break;
+        case 5:  iv = { 0, 7, 12 }; break;       // Quinte (Power)
+        case 6:  iv = { 0, 5, 10 }; break;       // Quarten-Akkord
+        case 7:  iv = { 0, 12 }; break;          // Oktave
+        default: iv = { 0, c.minor ? 3 : 4, 7 }; break;
+    }
+    if (c.ext == 1) iv.push_back (10);
+    if (c.ext == 2) iv.push_back (14);
+    if (c.ext == 3) iv.push_back (11);
+    return iv;
+}
 
 inline std::vector<int> chordNotes (const Chord& c, int baseNote)
 {
     // Grundton in die Oktave von baseNote (z. B. C3 = 60) legen
     const int r = baseNote + posMod (c.root - baseNote, 12);
-    return { r, r + (c.minor ? 3 : 4), r + 7 };
+    std::vector<int> out;
+    for (int i : chordIntervals (c)) out.push_back (r + i);
+    return out;
 }
 
 inline std::string chordName (const Chord& c)
 {
     static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     std::string n = names[posMod (c.root, 12)];
-    if (c.minor) { n[0] = (char) std::tolower ((unsigned char) n[0]); n += "m"; }
+    switch (c.kind)
+    {
+        case 1: n += "\xc2\xb0"; break;          // °
+        case 2: n += "+"; break;
+        case 3: n += "sus2"; break;
+        case 4: n += "sus4"; break;
+        case 5: n += "5"; break;
+        case 6: n += "q"; break;
+        case 7: n += "(8)"; break;
+        default: if (c.minor) n += "m"; break;
+    }
+    if (c.ext == 1) n += "7";
+    if (c.ext == 2) n += "add9";
+    if (c.ext == 3) n += "maj7";
+    if (c.bass >= 0 && posMod (c.bass - c.root, 12) != 0) n += std::string ("/") + names[posMod (c.bass, 12)];
     return n;
 }
 

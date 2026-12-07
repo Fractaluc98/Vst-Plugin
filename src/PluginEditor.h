@@ -562,6 +562,7 @@ private:
     struct DiceButton : public juce::Button
     {
         DiceButton() : juce::Button ("Würfeln") {}
+        juce::String label { juce::String::fromUTF8 ("WÜRFELN") };
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (1.0f);
@@ -588,7 +589,7 @@ private:
             drawDie ({ r.getX() + 8.0f + h * 0.72f, r.getCentreY() - h * 0.5f + 3.0f, h * 0.8f, h * 0.8f }, 0.3f, 3);
             g.setColour (juce::Colour (0xff060a14));
             g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-            g.drawText (juce::String::fromUTF8 ("WÜRFELN"), r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
+            g.drawText (label, r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
         }
     };
     DiceButton diceButton;
@@ -677,6 +678,16 @@ private:
     std::vector<std::unique_ptr<MatrixRow>> matrixRows;
     juce::Rectangle<int> lfoCards[4], matrixPanel;
     juce::TextButton voicesPower { "STIMMEN" }, voicesNew { juce::String::fromUTF8 ("NEU WÜRFELN") };
+    // STIMMEN 2.0
+    DiceButton voiceDice;
+    juce::TextButton voiceMutate { "MUTATE" }, voiceEvolve { "EVOLVE" }, voiceReset { "RESET" }, voiceLfo { juce::String::fromUTF8 ("LFO-ZIELE ▾") };
+    juce::TextButton voiceModeBtn[2], voiceSubTabs[4];
+    VoiceNetwork voiceNet { proc };
+    int voiceUi = 0;                                   // 0 Creative, 1..4 Advanced-Unterseiten
+    juce::Rectangle<int> voicePanels[3];
+    void setVoiceUi (int u);
+    void voiceLfoMenu();
+    void diceVoiceParams();
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> voicesPowerAtt;
     juce::TextButton dlgPower { "DIALOG" }, dlgNew { juce::String::fromUTF8 ("NEU ANTWORTEN") };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dlgPowerAtt;

@@ -1103,8 +1103,21 @@ public:
         {
             auto lane = juce::Rectangle<float> (r.getX(), r.getY() + h * (float) k, r.getWidth(), h).reduced (6.0f, 6.0f);
             const auto s = proc.voiceSettings (k);
-            g.setColour (cols[k].withAlpha (s.on ? 0.07f : 0.02f));
+            const bool act = ! v.running || ((v.activeMask >> k) & 1);
+            g.setColour (cols[k].withAlpha (s.on ? (act ? 0.10f : 0.03f) : 0.02f));
             g.fillRoundedRectangle (lane, 6.0f);
+            if (s.on && v.running && ! act)
+            {
+                g.setColour (dimC.withAlpha (0.6f));
+                g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+                g.drawText (juce::String::fromUTF8 ("PAUSIERT"), lane.reduced (8.0f, 2.0f), juce::Justification::topRight);
+            }
+            if (proc.flag (("v" + juce::String (k + 1) + "Lock").toRawUTF8()))
+            {
+                g.setColour (juce::Colour (0xffffc857));
+                g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+                g.drawText ("LOCK", lane.reduced (8.0f, 2.0f), juce::Justification::bottomRight);
+            }
             const auto& m = v.motifs[(size_t) k];
             const int len = std::max (1, (int) (m.empty() ? s.loopLen : (int) m.size()));
             int lo = 127, hi = 0;
@@ -1120,7 +1133,7 @@ public:
                 if (i >= (int) m.size() || m[(size_t) i] < 0) continue;
                 const float y = lane.getBottom() - 5.0f - (lane.getHeight() - 10.0f) * (float) (m[(size_t) i] - lo) / (float) std::max (1, hi - lo);
                 const bool now = s.on && i == v.pos[(size_t) k];
-                g.setColour ((now ? juce::Colours::white : cols[k]).withAlpha (s.on ? 0.9f : 0.25f));
+                g.setColour ((now ? juce::Colours::white : cols[k]).withAlpha (s.on ? (act ? 0.9f : 0.3f) : 0.25f));
                 g.fillRoundedRectangle (x + 1.0f, y - 3.0f, std::max (3.0f, dx - 2.0f), 6.0f, 2.5f);
                 if (now) glowDot (g, { x + dx * 0.5f, y }, 3.0f, juce::Colours::white, 1.2f);
             }
@@ -1135,6 +1148,135 @@ public:
 private:
     FractalKeysProcessor& proc;
     float phase = 0.0f;
+};
+
+
+// ============================================================================
+//  STIMMEN-NETZ: 5 Stimmen als Knoten (Fünfeck), Linien zwischen gleichzeitig aktiven Stimmen,
+//  dezente fraktale Verzweigung im Hintergrund, Knoten leuchten beim Spielen
+// ============================================================================
+class VoiceNetwork : public juce::Component
+{
+public:
+    explicit VoiceNetwork (FractalKeysProcessor& p) : proc (p) {}
+    void tick() { phase += 0.02f; if (isShowing()) repaint(); }
+    void resized() override { bgDirty = true; }
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        auto r = getLocalBounds().toFloat();
+        if (bgDirty || bg.getWidth() != getWidth() || bg.getHeight() != getHeight()) renderBackground();
+        g.drawImageAt (bg, 0, 0);
+        static const juce::Colour cols[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff4fe3c1), juce::Colour (0xff6bea6b), juce::Colour (0xffff5a6e) };
+        const auto v = proc.getVoicesView();
+        const auto c = r.getCentre();
+        const float rad = std::min (r.getWidth(), r.getHeight()) * 0.36f;
+        juce::Point<float> pt[5];
+        for (int k = 0; k < 5; ++k)
+        {
+            const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * (float) k / 5.0f;
+            pt[k] = { c.x + rad * std::cos (a), c.y + rad * std::sin (a) };
+        }
+        int on = 0;
+        for (int k = 0; k < 5; ++k) if (proc.voiceSettings (k).on) on |= 1 << k;
+        const int act = v.running ? (v.activeMask & on) : on;
+        // Verbindungen: aktive Stimmen sind verbunden, Punkte wandern entlang
+        for (int a = 0; a < 5; ++a)
+            for (int b = a + 1; b < 5; ++b)
+            {
+                const bool both = ((act >> a) & 1) && ((act >> b) & 1);
+                g.setColour (juce::Colours::white.withAlpha (both ? 0.22f : 0.04f));
+                g.drawLine ({ pt[a], pt[b] }, both ? 1.4f : 0.8f);
+                if (both)
+                {
+                    const float f = std::fmod (phase * 0.6f + (float) (a * 5 + b) * 0.17f, 1.0f);
+                    glowDot (g, pt[a] + (pt[b] - pt[a]) * f, 1.8f, cols[a].interpolatedWith (cols[b], f), 0.8f);
+                }
+            }
+        // Knoten
+        for (int k = 0; k < 5; ++k)
+        {
+            const auto s = proc.voiceSettings (k);
+            const bool active = (act >> k) & 1;
+            const double since = v.nowBeat - v.lastBeat[(size_t) k];
+            const float pulse = (v.running && active && since >= 0.0) ? (float) std::exp (-since * 5.0) : 0.0f;
+            const float nr = 15.0f + 6.0f * pulse;
+            if (pulse > 0.02f) { g.setColour (cols[k].withAlpha (0.25f * pulse)); g.fillEllipse (pt[k].x - nr * 1.8f, pt[k].y - nr * 1.8f, nr * 3.6f, nr * 3.6f); }
+            g.setColour (space0);
+            g.fillEllipse (pt[k].x - nr, pt[k].y - nr, nr * 2, nr * 2);
+            g.setColour (cols[k].withAlpha (s.on ? (active ? 1.0f : 0.35f) : 0.12f));
+            g.drawEllipse (pt[k].x - nr, pt[k].y - nr, nr * 2, nr * 2, active ? 2.2f : 1.2f);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (juce::String (k + 1), juce::Rectangle<float> (pt[k].x - nr, pt[k].y - nr, nr * 2, nr * 2), juce::Justification::centred);
+            const juce::String t = juce::String::fromUTF8 (psy::voices::typeNames()[(size_t) juce::jlimit (0, (int) psy::voices::typeNames().size() - 1, s.type)]);
+            g.setFont (juce::FontOptions (10.0f));
+            g.setColour (dimC.withAlpha (s.on ? 1.0f : 0.4f));
+            const bool below = pt[k].y > c.y;
+            g.drawText (t + (proc.flag (("v" + juce::String (k + 1) + "Lock").toRawUTF8()) ? juce::String::fromUTF8 ("  · LOCK") : juce::String()),
+                        juce::Rectangle<float> (pt[k].x - 70.0f, below ? pt[k].y + nr + 2.0f : pt[k].y - nr - 15.0f, 140.0f, 13.0f), juce::Justification::centred);
+            if (v.memory[(size_t) k] > 0)
+                for (int q = 0; q < v.memory[(size_t) k]; ++q)        // Gedächtnis: kleine Punkte am Knoten
+                {
+                    const float qa = (float) q * 0.5f - 1.2f;
+                    g.setColour (cols[k].withAlpha (0.5f));
+                    g.fillEllipse (pt[k].x + (nr + 5.0f) * std::cos (qa) - 1.5f, pt[k].y + (nr + 5.0f) * std::sin (qa) - 1.5f, 3.0f, 3.0f);
+                }
+        }
+        // Mitte: Modus
+        g.setColour (textC);
+        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 (psy::voices::activityNames()[(size_t) juce::jlimit (0, 7, proc.param ("vgMode"))]),
+                    juce::Rectangle<float> (c.x - 80.0f, c.y - 16.0f, 160.0f, 16.0f), juce::Justification::centred);
+        g.setFont (juce::FontOptions (10.5f));
+        g.setColour (dimC);
+        int n = 0; for (int k = 0; k < 5; ++k) n += (act >> k) & 1;
+        g.drawText (juce::String (n) + " von max. " + juce::String (proc.param ("vgMax")) + juce::String::fromUTF8 (" aktiv"),
+                    juce::Rectangle<float> (c.x - 80.0f, c.y + 1.0f, 160.0f, 14.0f), juce::Justification::centred);
+    }
+private:
+    FractalKeysProcessor& proc;
+    float phase = 0.0f;
+    juce::Image bg;
+    bool bgDirty = true;
+    void renderBackground()
+    {
+        bgDirty = false;
+        bg = juce::Image (juce::Image::ARGB, std::max (1, getWidth()), std::max (1, getHeight()), true);
+        juce::Graphics g (bg);
+        auto r = getLocalBounds().toFloat();
+        g.setColour (ArpLook::space0.withAlpha (0.85f));
+        g.fillRoundedRectangle (r, 8.0f);
+        // dezente fraktale Verzweigung (fest, ändert sich nicht)
+        juce::Path p;
+        std::function<void (juce::Point<float>, float, float, int)> branch = [&] (juce::Point<float> a, float ang, float len, int depth)
+        {
+            if (depth == 0 || len < 4.0f) return;
+            const juce::Point<float> b (a.x + len * std::cos (ang), a.y + len * std::sin (ang));
+            p.startNewSubPath (a); p.lineTo (b);
+            branch (b, ang - 0.45f, len * 0.68f, depth - 1);
+            branch (b, ang + 0.45f, len * 0.68f, depth - 1);
+        };
+        const auto c = r.getCentre();
+        const float base = std::min (r.getWidth(), r.getHeight()) * 0.2f;
+        for (int k = 0; k < 5; ++k)
+            branch (c, -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * ((float) k + 0.5f) / 5.0f, base, 6);
+        g.setColour (juce::Colour (0xff8fe3ff).withAlpha (0.045f));
+        g.strokePath (p, juce::PathStrokeType (1.0f));
+        // feines Fünfeck-Raster
+        for (int ring = 1; ring <= 3; ++ring)
+        {
+            juce::Path pg;
+            const float rr = std::min (r.getWidth(), r.getHeight()) * 0.12f * (float) ring;
+            for (int k = 0; k <= 5; ++k)
+            {
+                const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * (float) k / 5.0f;
+                const juce::Point<float> q (c.x + rr * std::cos (a), c.y + rr * std::sin (a));
+                if (k == 0) pg.startNewSubPath (q); else pg.lineTo (q);
+            }
+            g.setColour (juce::Colours::white.withAlpha (0.035f));
+            g.strokePath (pg, juce::PathStrokeType (1.0f));
+        }
+    }
 };
 
 // ============================================================================

@@ -1979,6 +1979,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addKnob (p + "Ch", U ("Kanal (0=Haupt)"));
         addToggle (p + "Mute", U ("Mute"));
         addToggle (p + "Solo", U ("Solo"));
+        addToggle (p + "Lock", U ("Lock"));
     }
     addToggle ("voicesThru", U ("Eigene Noten hören"));
     addToggle ("vTracks", U ("Export: 1 Spur/Stimme"));
@@ -1989,6 +1990,69 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     voicesNew.onClick = [this] { proc.voicesReseed = true; showInfo (U ("Alle Stimmen neu gewürfelt (wirkt sofort, solange du eine Taste hältst).")); };
     addChildComponent (voicesPower);
     addChildComponent (voicesNew);
+    // ---- STIMMEN 2.0 ----
+    addCombo ("vgMode", U ("Stimmen-Aktivität"));
+    addCombo ("vgSeg", U ("Wechsel alle"));
+    addKnob ("vgMax", U ("Max. Stimmen"));
+    addKnob ("vgRotate", U ("Auswahl"));
+    addKnob ("vgChaos", U ("Chaos"));
+    addKnob ("vgDens", U ("Dichte"));
+    addKnob ("vgRest", U ("Pausen"));
+    addKnob ("vgNoteProb", U ("Noten-Chance"));
+    addKnob ("vgOverlap", U ("Überlappung"));
+    addKnob ("vgSilence", U ("Stille"));
+    addKnob ("vgDensEvo", U ("Dichte-Welle"));
+    addKnob ("vgHarm", U ("Harmonie"));
+    addKnob ("vgTension", U ("Spannung"));
+    addKnob ("vgEvoSpeed", U ("Evolution"));
+    addKnob ("vgMutProb", U ("Mutation"));
+    addKnob ("vgComplex", U ("Komplexität"));
+    addKnob ("vgRepeat", U ("Wiederholung"));
+    addKnob ("vgVariation", U ("Variation"));
+    addKnob ("vgMemory", U ("Gedächtnis"));
+    addKnob ("vgRecursion", U ("Rekursion"));
+    addCombo ("vgMethod", U ("Mathematisches Verfahren"));
+    addKnob ("vgRhythm", U ("Rhythmus"));
+    addKnob ("vgGate", U ("Notenlänge"));
+    addKnob ("vgVel", U ("Velocity"));
+    addKnob ("vgOct", U ("Oktave"));
+    voiceDice.label = "DICE";
+    voiceDice.setTooltip (U ("DICE: neue Motive (gesperrte Stimmen bleiben) · Shift-Klick: auch Tempo, Länge, Dichte und Oktave würfeln"));
+    voiceDice.onClick = [this]
+    {
+        if (juce::ModifierKeys::getCurrentModifiers().isShiftDown()) { diceVoiceParams(); return; }
+        proc.voicesReseed = true;
+        showInfo (U ("DICE: neue Variante – gesperrte Stimmen (LOCK) bleiben. Shift-Klick würfelt auch Tempo, Länge, Dichte und Oktave."));
+    };
+    voiceMutate.setTooltip (U ("Bestehende Melodien kontrolliert verändern (Stärke = Chaos, Verfahren unter ADVANCED → EVOLUTION)"));
+    voiceMutate.onClick = [this] { proc.vReqMutate = true; showInfo (U ("MUTATE: einige Stimmen verändern sich – in der Skala, mit Struktur. RESET holt das Original zurück.")); };
+    voiceEvolve.setTooltip (U ("Einen Entwicklungsschritt für alle freien Stimmen – frühere Motive können wiederkommen"));
+    voiceEvolve.onClick = [this] { proc.vReqEvolve = true; showInfo (U ("EVOLVE: ein Schritt weiter. Automatisch: Regler „Evolution“.")); };
+    voiceReset.onClick = [this] { proc.vReqReset = true; showInfo (U ("RESET: zurück zur ursprünglichen Variante.")); };
+    voiceLfo.onClick = [this] { voiceLfoMenu(); };
+    for (auto* b : { &voiceMutate, &voiceEvolve, &voiceReset })
+        b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2a2346));
+    const char* vmn[] = { "CREATIVE", "ADVANCED" };
+    for (int i = 0; i < 2; ++i)
+    {
+        voiceModeBtn[i].setButtonText (vmn[i]);
+        voiceModeBtn[i].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff8a5c));
+        voiceModeBtn[i].setColour (juce::TextButton::textColourOnId, bg);
+        voiceModeBtn[i].onClick = [this, i] { setVoiceUi (i == 0 ? 0 : std::max (1, voiceUi)); };
+        addChildComponent (voiceModeBtn[i]);
+    }
+    const char* vsn[] = { "STIMMEN", "DICHTE & HARMONIE", "EVOLUTION", "RHYTHMUS & AUSDRUCK" };
+    for (int i = 0; i < 4; ++i)
+    {
+        voiceSubTabs[i].setButtonText (U (vsn[i]));
+        voiceSubTabs[i].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff8a5c).withAlpha (0.8f));
+        voiceSubTabs[i].setColour (juce::TextButton::textColourOnId, bg);
+        voiceSubTabs[i].onClick = [this, i] { setVoiceUi (i + 1); };
+        addChildComponent (voiceSubTabs[i]);
+    }
+    voiceUi = juce::jlimit (0, 4, (int) proc.apvts.state.getProperty ("vUi", 0));
+    for (auto* c : std::initializer_list<juce::Component*> { &voiceDice, &voiceMutate, &voiceEvolve, &voiceReset, &voiceLfo, &voiceNet })
+        addChildComponent (c);
     addCombo ("dlgMode", U ("Modus"));
     addCombo ("dlgType", U ("Antwort-Art"));
     addCombo ("dlgLen", U ("Phrasen-Länge"));
@@ -2594,7 +2658,11 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         drawPanel (g, matrixPanel, U ("MATRIX  ·  Quelle → Ziel → Stärke   (Serum: Ziel MIDI CC + MIDI Learn)"), juce::Colour (0xff5b8cff));
     }
     else if (page == 4)
-        drawPanel (g, panelGen, U ("STIMMEN  ·  bis zu 5 Melodien gleichzeitig"), juce::Colour (0xffff8a5c));
+    {
+        drawPanel (g, panelGen, U ("STIMMEN  ·  5 Stimmen, die aufeinander hören und sich selbst entwickeln"), juce::Colour (0xffff8a5c));
+        const char* vt[] = { "STEUERUNG", "", "DICHTE & RAUM  ·  HARMONIE", "EVOLUTION  ·  GEDÄCHTNIS  ·  VERFAHREN", "AKTIVITÄT  ·  RHYTHMUS & AUSDRUCK" };
+        if (! voicePanels[0].isEmpty()) drawPanel (g, voicePanels[0], U (vt[juce::jlimit (0, 4, voiceUi)]), juce::Colour (0xffff8a5c));
+    }
     else if (page == 3)
     {
         drawPanel (g, dlgPanels[0], "DIALOG", green);
@@ -3564,6 +3632,82 @@ void FractalKeysEditor::editModDepth (const juce::String& id, juce::Component* c
     juce::CallOutBox::launchAsynchronously (std::make_unique<DepthEditor> (proc, id), getLocalArea (comp->getParentComponent(), comp->getBounds()), this);
 }
 
+// ======================= STIMMEN 2.0 =======================
+void FractalKeysEditor::setVoiceUi (int u)
+{
+    voiceUi = juce::jlimit (0, 4, u);
+    proc.apvts.state.setProperty ("vUi", voiceUi, nullptr);
+    const char* hints[] = { "CREATIVE: Chaos, Dichte, max. Stimmen, Aktivität – DICE / MUTATE / EVOLVE. Für alle Einzelregler: ADVANCED.",
+                            "ADVANCED · STIMMEN: jede Stimme einzeln (Art, Tempo, Länge, Oktave, Dichte, Chance, Chaos, Velocity, Kanal, Lock).",
+                            "ADVANCED · DICHTE & HARMONIE: Pausen, Überlappung, Stille-Abschnitte – und wie stark die Stimmen aufeinander hören.",
+                            "ADVANCED · EVOLUTION: wie oft und wie stark sich die Stimmen verändern, Gedächtnis für frühere Motive, mathematisches Verfahren.",
+                            "ADVANCED · AKTIVITÄT & AUSDRUCK: welche Stimmen wann spielen, Rhythmus-Variation, Notenlänge, Velocity, Oktave." };
+    showInfo (U (hints[voiceUi]));
+    resized();
+    repaint();
+}
+
+void FractalKeysEditor::voiceLfoMenu()
+{
+    struct T { const char* name; const char* id; };
+    static const T targets[] = { { "Aktive Stimmen (max.)", "vgMax" }, { "Stimmen-Auswahl (Wechsel)", "vgRotate" }, { "Dichte", "vgDens" },
+                                 { "Noten-Wahrscheinlichkeit", "vgNoteProb" }, { "Notenlänge", "vgGate" }, { "Velocity", "vgVel" },
+                                 { "Oktave", "vgOct" }, { "Rhythmus", "vgRhythm" }, { "Mutation (Chaos)", "vgChaos" }, { "Harmonie", "vgHarm" } };
+    juce::PopupMenu m;
+    m.addSectionHeader (U ("LFO auf ein STIMMEN-Ziel legen"));
+    int id = 1;
+    std::vector<std::pair<int, juce::String>> map;
+    for (auto& t : targets)
+    {
+        juce::PopupMenu sub;
+        for (int L = 0; L < 4; ++L) { sub.addItem (id, proc.lfoName (L)); map.push_back ({ L, t.id }); ++id; }
+        m.addSubMenu (U (t.name), sub);
+    }
+    juce::PopupMenu vp;
+    for (int v = 1; v <= 5; ++v)
+    {
+        juce::PopupMenu sub;
+        for (int L = 0; L < 4; ++L) { sub.addItem (id, proc.lfoName (L)); map.push_back ({ L, "v" + juce::String (v) + "Prob" }); ++id; }
+        vp.addSubMenu (U ("Stimme ") + juce::String (v), sub);
+    }
+    m.addSubMenu (U ("Stimmen-Wahrscheinlichkeit"), vp);
+    m.addSeparator();
+    m.addItem (999, U ("Tipp: jeden Regler auch per LFO-Griff (unten rechts) ziehen"), false);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&voiceLfo), [this, map] (int r)
+    {
+        if (r < 1 || r > (int) map.size()) return;
+        const auto& e = map[(size_t) (r - 1)];
+        const int slot = proc.assignLfoToParam (e.first, e.second);
+        auto* prm = proc.apvts.getParameter (e.second);
+        showInfo (slot < 0 ? U ("Matrix ist voll (16 Plätze).")
+                           : proc.lfoName (e.first) + U (" → ") + (prm != nullptr ? prm->getName (40) : e.second) + U ("  ·  Stärke: Alt + ziehen am Regler oder in der MATRIX"));
+        repaint();
+    });
+}
+
+// DICE mit Shift: auch Tempo, Länge, Dichte und Oktave der freien Stimmen würfeln (musikalische Bereiche)
+void FractalKeysEditor::diceVoiceParams()
+{
+    auto& rnd = juce::Random::getSystemRandom();
+    auto setP = [this] (const juce::String& id, float v)
+    {
+        if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    };
+    static const int rates[] = { 1, 3, 3, 5, 0, 4 };          // 1/8, 1/16, 1/16, 1/32, 1/4, 1/16 T
+    static const int lens[] = { 4, 6, 8, 12, 16, 16, 24, 32 };
+    for (int v = 1; v <= 5; ++v)
+    {
+        const juce::String p = "v" + juce::String (v);
+        if (proc.flag ((p + "Lock").toRawUTF8())) continue;
+        setP (p + "Rate", (float) rates[rnd.nextInt (6)]);
+        setP (p + "Len", (float) lens[rnd.nextInt (8)]);
+        setP (p + "Dens", 0.45f + 0.5f * rnd.nextFloat());
+        setP (p + "Oct", (float) (rnd.nextInt (3) - 1));
+    }
+    proc.voicesReseed = true;
+    showInfo (U ("DICE+: Motive und Regler der freien Stimmen neu gewürfelt (LOCK schützt)."));
+}
+
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
 
@@ -3586,10 +3730,19 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                     "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgExport", "dlgTwoTracks" };
     for (auto* id : dlgIds) showCtrl (id, false);
     for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
-    for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesNew, &voicesView }) c->setVisible (page == 4);
+    for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesView }) c->setVisible (page == 4);
+    voicesNew.setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &voiceDice, &voiceMutate, &voiceEvolve, &voiceReset, &voiceLfo, &voiceNet,
+                                                             &voiceModeBtn[0], &voiceModeBtn[1], &voiceSubTabs[0], &voiceSubTabs[1], &voiceSubTabs[2], &voiceSubTabs[3] })
+        c->setVisible (false);
+    for (auto* id : { "vgMode", "vgSeg", "vgMax", "vgRotate", "vgChaos", "vgDens", "vgRest", "vgNoteProb", "vgOverlap", "vgSilence", "vgDensEvo",
+                      "vgHarm", "vgTension", "vgEvoSpeed", "vgMutProb", "vgComplex", "vgRepeat", "vgVariation", "vgMemory", "vgRecursion", "vgMethod",
+                      "vgRhythm", "vgGate", "vgVel", "vgOct" }) showCtrl (id, false);
+    for (auto& r : voicePanels) r = {};
     for (int v = 1; v <= 5; ++v)
         for (auto* suf : { "On", "Type", "Rate", "Iv", "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch", "Mute", "Solo" })
             showCtrl ("v" + juce::String (v) + suf, false);
+    for (int v = 1; v <= 5; ++v) showCtrl ("v" + juce::String (v) + "Lock", false);
     showCtrl ("voicesThru", false);
     showCtrl ("vTracks", false);
     for (int i = 1; i <= 4; ++i)
@@ -3699,15 +3852,26 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         panelGen = area;
         auto a = panelGen.reduced (12).withTrimmedTop (24);
         statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
-        auto head = a.removeFromTop (30);
-        voicesPower.setBounds (head.removeFromLeft (100).reduced (0, 1));
+        // Kopfzeile: Power · DICE · MUTATE · EVOLVE · RESET · LFO-Ziele … CREATIVE | ADVANCED
+        auto head = a.removeFromTop (32);
+        voicesPower.setBounds (head.removeFromLeft (96).reduced (0, 1));
         head.removeFromLeft (8);
-        voicesNew.setBounds (head.removeFromLeft (130).reduced (0, 1));
-        head.removeFromLeft (10);
-        place ("voicesThru", head.removeFromLeft (200));
+        voiceDice.setBounds (head.removeFromLeft (124).reduced (0, 1));
+        head.removeFromLeft (6);
+        for (auto* b : { &voiceMutate, &voiceEvolve, &voiceReset }) { b->setBounds (head.removeFromLeft (84).reduced (0, 1)); head.removeFromLeft (4); }
+        head.removeFromLeft (6);
+        voiceLfo.setBounds (head.removeFromLeft (118).reduced (0, 1));
+        auto mb = head.removeFromRight (220);
+        for (int i = 0; i < 2; ++i)
+        {
+            voiceModeBtn[i].setBounds (mb.removeFromLeft (110).reduced (1, 1));
+            voiceModeBtn[i].setToggleState (i == 0 ? voiceUi == 0 : voiceUi > 0, juce::dontSendNotification);
+            voiceModeBtn[i].setVisible (true);
+        }
+        head.removeFromRight (8);
+        place ("voicesThru", head.removeFromRight (190).withTrimmedTop (4));
         showCtrl ("voicesThru", true);
-        auto side = head.removeFromRight (150);
-        dragBox.setBounds (side.withHeight (0));
+        for (auto* c : std::initializer_list<juce::Component*> { &voiceDice, &voiceMutate, &voiceEvolve, &voiceReset, &voiceLfo }) c->setVisible (true);
         a.removeFromTop (6);
         auto right = a.removeFromRight (150);
         dragBox.setBounds (right.removeFromTop (76));
@@ -3719,6 +3883,68 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         place ("vTracks", right.removeFromTop (26));
         showCtrl ("vTracks", true);
         a.removeFromRight (8);
+        if (voiceUi > 0)
+        {
+            auto tabs = a.removeFromTop (28);
+            const int tw = std::min (190, tabs.getWidth() / 4);
+            for (int i = 0; i < 4; ++i)
+            {
+                voiceSubTabs[i].setBounds (tabs.removeFromLeft (tw).reduced (2, 1));
+                voiceSubTabs[i].setToggleState (voiceUi == i + 1, juce::dontSendNotification);
+                voiceSubTabs[i].setVisible (true);
+            }
+            a.removeFromTop (6);
+        }
+        if (voiceUi != 1)
+        {
+            // Oben: Regler (je nach Ansicht) + Stimmen-Netz; unten: die 5 Stimmen
+            auto top = a.removeFromTop (voiceUi == 0 ? 250 : 236);
+            a.removeFromTop (8);
+            voicePanels[0] = top.removeFromLeft (420);
+            top.removeFromLeft (8);
+            voiceNet.setBounds (top);
+            voiceNet.setVisible (true);
+            auto r = voicePanels[0].reduced (10, 6).withTrimmedTop (20);
+            std::vector<const char*> combos, knobs;
+            if (voiceUi == 0) { combos = { "vgMode", "vgSeg" };   knobs = { "vgChaos", "vgDens", "vgMax", "vgHarm", "vgEvoSpeed", "vgRest", "vgTension", "vgVariation" }; }
+            if (voiceUi == 2) { combos = {};                       knobs = { "vgDens", "vgRest", "vgNoteProb", "vgOverlap", "vgSilence", "vgDensEvo", "vgHarm", "vgTension" }; }
+            if (voiceUi == 3) { combos = { "vgMethod" };           knobs = { "vgEvoSpeed", "vgMutProb", "vgComplex", "vgRepeat", "vgVariation", "vgMemory", "vgRecursion", "vgChaos" }; }
+            if (voiceUi == 4) { combos = { "vgMode", "vgSeg" };   knobs = { "vgMax", "vgRotate", "vgRhythm", "vgGate", "vgVel", "vgOct" }; }
+            if (! combos.empty())
+            {
+                auto cr = r.removeFromTop (46);
+                const int cw = cr.getWidth() / (int) combos.size();
+                for (auto* id : combos) { place (id, cr.removeFromLeft (cw).withTrimmedRight (8)); showCtrl (id, true); }
+                r.removeFromTop (4);
+            }
+            const int kw = r.getWidth() / 4;
+            const int rows = ((int) knobs.size() + 3) / 4;
+            const int rh = std::min (88, r.getHeight() / std::max (1, rows));
+            for (int k = 0; k < (int) knobs.size(); ++k)
+            {
+                if (k % 4 == 0 && k > 0) r.removeFromTop (rh);
+                place (knobs[(size_t) k], juce::Rectangle<int> (r.getX() + kw * (k % 4), r.getY(), kw, rh).reduced (4, 0));
+                showCtrl (knobs[(size_t) k], true);
+            }
+            // Stimmen: An · Lock · Mute · Solo + Spuren
+            const int laneH = a.getHeight() / 5;
+            voicesView.setBounds (a.withTrimmedLeft (236));
+            for (int v = 1; v <= 5; ++v)
+            {
+                const juce::String p = "v" + juce::String (v);
+                auto lane = a.removeFromTop (laneH).withWidth (230).reduced (0, 2);
+                auto c1 = lane.removeFromLeft (100).withSizeKeepingCentre (100, 24);
+                place (p + "On", c1);
+                auto c2 = lane.withSizeKeepingCentre (lane.getWidth(), 24);
+                place (p + "Lock", c2.removeFromLeft (52));
+                place (p + "Mute", c2.removeFromLeft (52));
+                place (p + "Solo", c2.removeFromLeft (52));
+                for (auto* suf : { "On", "Lock", "Mute", "Solo" }) showCtrl (p + suf, true);
+            }
+        }
+        else
+        {
+        // ADVANCED · STIMMEN: alle Einzelregler wie bisher (+ Lock)
         const int laneH = a.getHeight() / 5;
         auto viewArea = a.withTrimmedLeft (772);
         voicesView.setBounds (viewArea);
@@ -3727,11 +3953,12 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             const juce::String p = "v" + juce::String (v);
             auto lane = a.removeFromTop (laneH).withWidth (768).reduced (0, 2);
             auto col = lane.removeFromLeft (84);
-            auto c0 = col.withTrimmedTop (std::max (0, laneH / 2 - 38));
-            place (p + "On", c0.removeFromTop (26));
-            place (p + "Mute", c0.removeFromTop (24));
-            place (p + "Solo", c0.removeFromTop (24));
-            showCtrl (p + "Mute", true); showCtrl (p + "Solo", true);
+            auto c0 = col.withTrimmedTop (std::max (0, laneH / 2 - 50));
+            place (p + "On", c0.removeFromTop (24));
+            place (p + "Lock", c0.removeFromTop (22));
+            place (p + "Mute", c0.removeFromTop (22));
+            place (p + "Solo", c0.removeFromTop (22));
+            showCtrl (p + "Mute", true); showCtrl (p + "Solo", true); showCtrl (p + "Lock", true);
             auto combos = lane.removeFromLeft (230);
             auto c1 = combos.removeFromTop (46);
             place (p + "Type", c1.removeFromLeft (140).withTrimmedRight (4));
@@ -3742,6 +3969,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             showCtrl (p + "Iv", par);
             for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch" }) place (p + suf, lane.removeFromLeft (64).withHeight (std::min (84, laneH - 4)));
             showCtrl (p + "Vel", true); showCtrl (p + "Ch", true);
+        }
         }
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
         static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
@@ -4381,6 +4609,7 @@ void FractalKeysEditor::timerCallback()
     if (musterView.isVisible()) musterView.tick();
     if (dialogView.isVisible()) dialogView.tick();
     if (voicesView.isVisible()) voicesView.tick();
+    if (voiceNet.isVisible()) voiceNet.tick();
     if (dock == 2) { lfoScopes[(size_t) lfoSel]->repaint(); for (auto& lr : lfoRows) lr->repaint(); }
     if (dock == 4) for (auto& mr : matrixRows) if (mr->isVisible()) mr->repaint();
     if (flashComp != nullptr)

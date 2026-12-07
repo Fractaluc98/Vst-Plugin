@@ -14,6 +14,7 @@
 #include "core/Transform.h"
 #include "core/Dialog.h"
 #include "core/Voices.h"
+#include "core/VoiceEngine.h"
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
 #include "core/Helix.h"
@@ -163,7 +164,14 @@ public:
     // ---- STIMMEN ----
     bool voicesActive() const { return flag ("voicesOn"); }
     psy::voices::Settings voiceSettings (int v) const;
-    struct VoicesView { std::array<std::vector<int>, 5> motifs; std::array<int, 5> pos {}; };
+    struct VoicesView
+    {
+        std::array<std::vector<int>, 5> motifs; std::array<int, 5> pos {};
+        std::array<int, 5> lastNote { { -1, -1, -1, -1, -1 } }; std::array<double, 5> lastBeat { { -100, -100, -100, -100, -100 } };
+        std::array<int, 5> memory {};
+        int activeMask = 31; double nowBeat = 0.0; bool running = false;
+    };
+    std::atomic<bool> vReqDice { false }, vReqMutate { false }, vReqEvolve { false }, vReqReset { false };
     VoicesView getVoicesView() const { const juce::SpinLock::ScopedLockType sl (vLock); return vView; }
     std::vector<psy::NoteEvent> renderVoices (double beats) const;
     std::vector<std::vector<psy::NoteEvent>> renderVoiceTracks (double beats) const;
@@ -412,7 +420,34 @@ private:
     juce::Random lfoThinRng { 1234 };
     std::array<int, 128> lastLfoCC;
     int lastLfoPB = -1;
-    struct VoiceRt { std::vector<int> motif; int pos = 0; double next = 0.0; uint32_t hash = 0; };
+    struct VoiceRt
+    {
+        std::vector<int> motif, orig;                 // aktuelles Motiv, Original (RESET)
+        std::vector<std::vector<int>> memory;         // frühere Motive (Evolution)
+        int pos = 0, cycles = 0, lastNote = -1;
+        double next = 0.0, lastBeat = -100.0;
+        uint32_t hash = 0;
+    };
+    struct VoiceGlobals
+    {
+        int mode = 0, maxActive = 5, rotate = 0, memory = 4, recursion = 1, method = 0, oct = 0;
+        double segBeats = 4.0;
+        float chaos = 0, density = 0.5f, rest = 0, noteProb = 1, overlap = 1, silence = 0, densEvo = 0, harmony = 0, tension = 0.3f;
+        float evoSpeed = 0, mutProb = 0.5f, complexity = 0.5f, repeat = 0.3f, variation = 0.4f, rhythm = 0, gate = 1, vel = 1;
+        std::array<bool, 5> audible {}, locked {};
+        std::array<int, 5> ch {};
+        std::array<float, 5> vvel {};
+        std::array<double, 5> rate {};
+        VoiceGlobals withRepeat (float r) const { auto c = *this; c.repeat = r; return c; }
+    };
+    struct VoiceStep { int note = -1; float vel = 0; double len = 0; int ratchet = 1; int ch = 0; };
+    VoiceGlobals voiceGlobals() const;
+    int voiceMaskFor (long long seg, const VoiceGlobals& g, uint32_t seed, int enabled) const;
+    static void voiceEvolveStep (VoiceRt& rt, int root, const psy::Key& key, const VoiceGlobals& g, std::mt19937& rng, float amount);
+    VoiceStep voiceStep (int v, double t, std::array<VoiceRt, 5>& rts, std::mt19937& rng, int root, const psy::Key& key, const VoiceGlobals& g,
+                         const psy::voices::Settings& s, int mask, const std::vector<int>& chordPcs, long long seg) const;
+    long long vSegIdx = -1000;
+    int vMask = 31;
     std::array<VoiceRt, 5> vRt;
     bool vRunning = false;
     int vRoot = -1;

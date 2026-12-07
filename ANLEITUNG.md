@@ -331,6 +331,26 @@ Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jed
 - **NEU WÜRFELN**: alle Motive neu. **Eigene Noten hören**: deine Taste klingt mit.
 - MIDI speichern / ziehen exportiert die aktiven Stimmen (Länge = „Wiederh.“ in Takten). **Export: 1 Spur/Stimme** an = eine Spur pro Stimme mit ihrem Kanal, aus = alles auf einer Spur.
 
+
+### STIMMEN 2.0 – Chaos, Aktivität, Harmonie, Evolution
+Oben: **DICE** (neue Variante; Shift-Klick würfelt auch Tempo, Länge, Dichte, Oktave) · **MUTATE** (einige Stimmen kontrolliert verändern) ·
+**EVOLVE** (ein Entwicklungsschritt) · **RESET** (zurück zum Original) · **LFO-ZIELE ▾** (LFO direkt auf ein Stimmen-Ziel legen).
+**LOCK** an einer Stimme schützt ihr Motiv vor DICE, MUTATE, EVOLVE und Evolution (sie folgt nur dem Grundton).
+
+**CREATIVE**: Stimmen-Aktivität, Wechsel-Raster, Chaos, Dichte, Max. Stimmen, Harmonie, Evolution, Pausen, Spannung, Variation – und das Stimmen-Netz
+(Knoten leuchten beim Spielen, Linien = gleichzeitig aktive Stimmen, Punkte am Knoten = Motive im Gedächtnis).
+**ADVANCED**: STIMMEN (alle Einzelregler) · DICHTE & HARMONIE · EVOLUTION · RHYTHMUS & AUSDRUCK.
+
+- **Aktivität**: Alle zusammen, Abwechselnd, Zufällige Stimme, Nacheinander, Ruf & Antwort, Sparsam, Schichten (aufbauen), Fraktal (1,2,1,3,1,2,1,4 …).
+  **Max. Stimmen** 1–5: z. B. 5 Stimmen erzeugt, aber nur 2 spielen gleichzeitig. Gewechselt wird immer auf dem Raster („Wechsel alle“).
+- **Dichte & Raum**: Dichte, Pausen, Noten-Chance, Überlappung (wenig = Stimmen weichen sich aus), Stille-Abschnitte, Dichte-Welle.
+- **Harmonie**: wie stark die Stimmen aufeinander hören (Skala, keine Reibungen, Stimmführung, Oktav-Abstand, gehaltener Akkord auf schweren Zeiten);
+  **Spannung** erlaubt Reibung auf leichten Zeiten.
+- **Evolution**: Tempo (wie oft), Mutation (Wahrscheinlichkeit), Komplexität, Wiederholung (frühere Motive kommen wieder), Variation, Gedächtnis, Rekursion;
+  **Verfahren**: Wahrscheinlichkeit (Gauß), Markov-Kette, Fibonacci, Fraktale Rekursion, Zellautomat, Modulo, Chaos (logistische Abbildung). Alles bleibt in der Skala.
+- **Rhythmus & Ausdruck**: Auswahl verschieben, Rhythmus-Variation (Ratchets), Notenlänge, Velocity, Oktave.
+- Jeder dieser Regler kann per LFO moduliert werden (Griff ziehen oder LFO-ZIELE ▾). Der MIDI-Export folgt denselben Regeln.
+
 ## Seite LFO
 4 LFOs wie in Serum, unten die Matrix „Quelle → Ziel → Stärke“ mit Live-Anzeige.
 - **Form**: Sinus, Dreieck, Säge auf/ab, Rechteck, S&H (Zufall), S&H Smooth, Sample & Glide, **Eigene** (direkt in die Anzeige zeichnen), **Exponentiell**, **Logarithmisch**, **Fibonacci** (Stufen im goldenen Verhältnis), **Stufen-Zufall**.

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 // STIMMEN: bis zu 5 gleichzeitige Melodie-Schichten mit eigenem Tempo und eigener Loop-Länge (Polyrhythmus/Polymeter).
 // Jede Stimme baut beim Tastendruck ein Motiv (Struktur!) und verändert es bei jeder Wiederholung ein wenig (Entwicklung).
 //  Schnelle Melodie – Schritte/Terzen um deine Note, bewertet wie im Dialog (Intelligenz <-> Chaos)
@@ -110,6 +111,7 @@ inline std::vector<int> buildMotif (int root, const Settings& s, const Key& key,
             }
             break;
     }
+    for (auto& x : m) if (x != -1) x = std::clamp (x, 0, 127);   // Rand des MIDI-Bereichs (Taste ganz unten/oben)
     return m;
 }
 
@@ -125,7 +127,7 @@ inline void evolve (std::vector<int>& m, int root, const Settings& s, const Key&
         if (m[i] < 0) { if (uni (rng) < s.density * 0.5f) m[i] = m[i - 1] >= 0 ? m[i - 1] : root; continue; }
         int prev = root;
         for (size_t k = i; k-- > 0;) if (m[k] >= 0) { prev = m[k]; break; }
-        m[i] = dialog::nextNote (prev, root, 0, key, 9, i + 1 == m.size(), s.chaos, rng, 1, 5);
+        m[i] = std::clamp (dialog::nextNote (prev, root, 0, key, 9, i + 1 == m.size(), s.chaos, rng, 1, 5), 0, 127);
     }
 }
 } // namespace psy::voices

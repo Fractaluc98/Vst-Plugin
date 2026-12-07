@@ -520,7 +520,16 @@ inline std::vector<Event> render (int rootNote, Slot s, const Intelligence& g, c
             }
             if (s.combine == Response && l && e.start < l->start + l->length - 1e-6) continue;   // nur in den Pausen antworten
             if (s.combine == Layer && l && ! l->notes.empty())
-                for (auto& x : e.notes) while (std::abs (x - l->notes[0]) < 12) x = std::min (127, x + 12);
+                for (auto& x : e.notes)
+                {
+                    // mindestens eine Oktave Abstand zum Leader – nach oben, und wenn dort kein Platz ist, nach unten
+                    const int lead = l->notes[0];
+                    if (std::abs (x - lead) >= 12) continue;
+                    int up = x; while (up - lead < 12) up += 12;
+                    if (up <= 127) { x = up; continue; }
+                    int dn = x; while (lead - dn < 12) dn -= 12;
+                    x = std::max (0, dn);
+                }
             res.push_back (e);
         }
         out = res;

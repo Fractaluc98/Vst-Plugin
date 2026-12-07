@@ -192,6 +192,15 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 - **EXPERTE ▸** klappt die Profi-Knöpfe auf: Blöcke tauschen / teilen / zusammenfügen, Nur Töne (Lead) bzw. Nur Rhythmus / Nur Töne / Variieren.
 - Auf der Seite **ARP & AKKORDE** läuft der Generator nicht: eine Taste spielt das Muster (Unterseite MUSTER) bzw. die Akkordfolge (Unterseite AKKORDE). Zurück auf GENERATOR ist alles wie vorher.
 
+## HELIX (STERN & AKKORDE → MUSTER / STERN → Muster „Helix“)
+Eine gehaltene Taste ist der Grundton – die Helix spielt **auch ohne ARP** (in NOTEN/AKKORDE; mit ARP an liefert sie die Töne für den Arp).
+- **Helix-Modus**: **Spirale** (wie bisher: Tonleiter für den ARP) · **Pitch Helix** (jeder Schritt kann ein neuer Skalenton sein) · **Rhythmic Helix** (Ton bleibt, Rhythmus wandert) · **Dual Helix** (Stimme A hinauf, Stimme B gespiegelt hinunter).
+- **Pitch**: Richtung (auf / ab / Pendel / Zufall), Tempo, Oktav-Bereich, Intervall (größter Schritt in Skalen-Stufen), Noten-Chance, Wiederholung, Dichte, Gate, Swing.
+- **Rhythmic**: Tempo, Gate, Swing, Velocity-Welle, Wiederholung (= Rolls), Rhythmus-Chance.
+- **Dual**: Tempo A und B, Intervall A und B, Oktave A und B, Dichte, Wiederholung, Gate; **Export: 2 Spuren (A / B)**.
+- Die Skala kommt von oben (Grundton/Skala). Jede 4 Takte windet sich die Helix weiter – endlos, nie gleich. **HELIX WÜRFELN** = neue Melodie bei gleichen Einstellungen.
+- Das Bild zeigt die **echten MIDI-Noten** (A türkis, B violett), der gerade gespielte Ton leuchtet weiß. „MIDI speichern“ / Ziehen exportiert 4 Takte Helix.
+
 ## STERN-REISE (ARP & AKKORDE → MUSTER → Muster „Stern-Reise“)
 Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton, und das Bild baut sich mit:
 1 Spirale · 2 Mutter-Skalen (+ Pol) · 3 Spiegel (− Pol) · 4 Quarten → Quinten · 5 Dur & Moll · 6 Terz-DNA · 7 Torus.

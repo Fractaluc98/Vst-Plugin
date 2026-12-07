@@ -1786,6 +1786,27 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("journeyOct", U ("Oktave"));
     addToggle ("journeySoft", U ("Cluster weich (max. 4 Töne)"));
     addKnob ("journeyChaos", U ("Intellig.↔Chaos"));
+    addCombo ("helixMode", U ("Helix-Modus"));
+    addCombo ("helixDir", U ("Richtung"));
+    addCombo ("helixRate", U ("Tempo (Stimme A)"));
+    addCombo ("helixRateB", U ("Tempo Stimme B"));
+    addKnob ("helixOct", U ("Okt.-Bereich"));
+    addKnob ("helixInt", U ("Intervall"));
+    addKnob ("helixProb", U ("Noten-Chance"));
+    addKnob ("helixRep", U ("Wiederholung"));
+    addKnob ("helixDens", U ("Dichte"));
+    addKnob ("helixGate", U ("Gate"));
+    addKnob ("helixSwing", U ("Swing"));
+    addKnob ("helixVel", U ("Velocity-Welle"));
+    addKnob ("helixRProb", U ("Rhythmus-Chance"));
+    addKnob ("helixOctA", U ("Oktave A"));
+    addKnob ("helixOctB", U ("Oktave B"));
+    addKnob ("helixIntB", U ("Intervall B"));
+    addToggle ("helixTwoTracks", U ("Export: 2 Spuren (A / B)"));
+    hDiceButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f6b5c));
+    hDiceButton.setTooltip (U ("Neue Helix-Melodie würfeln (gleiche Einstellungen)"));
+    hDiceButton.onClick = [this] { proc.helixDice(); showInfo (U ("Helix neu gewürfelt – gilt ab sofort, auch beim MIDI-Export.")); musterView.repaint(); };
+    addChildComponent (hDiceButton);
     addToggle ("journeyEvolve", U ("Entwickeln (jeder Durchlauf neu)"));
     jDiceButton.setTooltip (U ("Neue Melodie aus der Reise würfeln (wirkt, sobald Chaos über 0 steht)"));
     jDiceButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff5a3d8a));
@@ -2454,9 +2475,13 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
         static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
-        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
+        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
+                          "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
+                          "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
         jDiceButton.setVisible (false);
+    hDiceButton.setVisible (false);
+        hDiceButton.setVisible (false);
         musterView.setVisible (false); chordWheel.setVisible (false); progStrip.setVisible (false); dialogView.setVisible (false);
         for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
         static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
@@ -2515,9 +2540,13 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
         static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
-        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
+        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
+                          "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
+                          "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
         jDiceButton.setVisible (false);
+    hDiceButton.setVisible (false);
+        hDiceButton.setVisible (false);
         musterView.setVisible (false); chordWheel.setVisible (false); progStrip.setVisible (false); dialogView.setVisible (false);
         for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
         static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
@@ -2543,9 +2572,13 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
         static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
-        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
+        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
+                          "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
+                          "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
         jDiceButton.setVisible (false);
+    hDiceButton.setVisible (false);
+        hDiceButton.setVisible (false);
         musterView.setVisible (false); chordWheel.setVisible (false); progStrip.setVisible (false);
         for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
         static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
@@ -2565,9 +2598,12 @@ void FractalKeysEditor::resized()
     static const char* chordIdsB[] = { "progOn", "chordLen" };
     for (int i = 0; i < 3; ++i) subTabs[i].setVisible (page == 1 && i < 2);
     for (auto* id : musterIds) showCtrl (id, page == 1 && subPage == 0);
-    for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
+    for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
+                          "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
+                          "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
     for (auto& b : chapterButtons) b.setVisible (false);
     jDiceButton.setVisible (false);
+    hDiceButton.setVisible (false);
     for (auto* id : chordIdsB) showCtrl (id, page == 1 && subPage == 1);
     musterView.setVisible (page == 1 && subPage == 0);
     chordWheel.setVisible (page == 1 && subPage == 1);
@@ -2604,7 +2640,10 @@ void FractalKeysEditor::resized()
         if (page == 1 && subPage == 0)
         {
             const bool reise = proc.journeyActive();
-            for (auto* id : { "musterRay", "musterMessiaen", "musterPole" }) showCtrl (id, ! reise);
+            const bool helix = proc.param ("arpMuster") == (int) psy::Muster::Helix;
+            const int hm = proc.param ("helixMode");
+            for (auto* id : { "musterRay", "musterMessiaen" }) showCtrl (id, ! reise && ! helix);
+            showCtrl ("musterPole", ! reise);
             for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, reise);
             for (auto& b : chapterButtons) b.setVisible (reise);
             jDiceButton.setVisible (reise);
@@ -2634,6 +2673,34 @@ void FractalKeysEditor::resized()
                 a.removeFromBottom (6);
                 const int cw = chap.getWidth() / 7;
                 for (auto& b : chapterButtons) b.setBounds (chap.removeFromLeft (cw).reduced (2, 0));
+            }
+            else if (helix)
+            {
+                // HELIX: Modus + Richtung/Tempo links, Regler-Reihe unter dem Bild
+                place ("helixMode", left.removeFromTop (46));
+                left.removeFromTop (6);
+                std::vector<const char*> leftIds, knobs;
+                if (hm == psy::helix::Pitch)    { leftIds = { "helixDir", "helixRate" }; knobs = { "helixOct", "helixInt", "helixProb", "helixRep", "helixDens", "helixGate", "helixSwing" }; }
+                if (hm == psy::helix::Rhythmic) { leftIds = { "helixRate" };             knobs = { "helixGate", "helixSwing", "helixVel", "helixRep", "helixRProb", "helixProb" }; }
+                if (hm == psy::helix::Dual)     { leftIds = { "helixRate", "helixRateB" }; knobs = { "helixOct", "helixInt", "helixOctA", "helixIntB", "helixOctB", "helixDens", "helixRep", "helixGate" }; }
+                for (auto* id : leftIds) { place (id, left.removeFromTop (46)); left.removeFromTop (6); showCtrl (id, true); }
+                if (hm == psy::helix::Dual) { place ("helixTwoTracks", left.removeFromTop (26)); showCtrl ("helixTwoTracks", true); }
+                if (hm != psy::helix::Spiral)
+                {
+                    hDiceButton.setVisible (true);
+                    hDiceButton.setBounds (left.removeFromTop (30).reduced (0, 2));
+                    left.removeFromTop (6);
+                }
+                place ("musterPole", left.removeFromTop (26));
+                place ("musterMode", left.removeFromTop (46));
+                showCtrl ("helixMode", true);
+                if (! knobs.empty())
+                {
+                    auto kr = a.removeFromBottom (84);
+                    a.removeFromBottom (6);
+                    const int kw = std::min (92, kr.getWidth() / (int) knobs.size());
+                    for (auto* id : knobs) { place (id, kr.removeFromLeft (kw)); showCtrl (id, true); }
+                }
             }
             else
             {
@@ -2990,6 +3057,13 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "musterMode",  "Skalen-Modus: Strict = die Mutter-Skala pur · Constrain = nur Strukturtöne aus deiner Skala (fremde fallen weg, Grundton und prägendes Intervall bleiben) · Hybrid = fremde Strukturtöne als Akzent auf der leichten Zählzeit." },
         { "dlgExport",   "Dialog-Export (Speichern und Ziehen nach Cubase): ORIGINAL = deine gespielten Noten, RESPONSE = die Antwort, COMPLETE = beides mit den echten Abständen." },
         { "dlgTwoTracks", "COMPLETE als zwei Spuren: Spur 1 User Input, Spur 2 Generated Response. Aus = alles auf einer Spur." },
+        { "helixMode",   "Helix: Spirale = wie bisher (Tonleiter für den ARP) · Pitch = jeder Schritt ein neuer Skalenton · Rhythmic = Ton bleibt, Rhythmus wandert · Dual = Stimme A hinauf, Stimme B gespiegelt hinunter." },
+        { "helixInt",    "Intervall-Bereich: größter Schritt in Skalen-Stufen (1 = nur Nachbartöne, 7 = bis zur Oktave)." },
+        { "helixProb",   "Noten-Chance: wie wahrscheinlich eine Note wirklich klingt." },
+        { "helixRep",    "Wiederholung: Pitch/Dual = Ton bleibt gleich · Rhythmic = schnelle Rolls." },
+        { "helixDens",   "Dichte: Anteil der Schritte mit Note (Zählzeiten fast immer)." },
+        { "helixVel",    "Velocity-Welle: die Lautstärke folgt der Drehung der Helix (eine Umdrehung pro Takt)." },
+        { "helixRProb",  "Rhythmus-Chance: wie viele Schritte im Rhythmus angeschlagen werden." },
         { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
@@ -3080,7 +3154,7 @@ void FractalKeysEditor::timerCallback()
     for (int v = 0; v < 5; ++v) voiceTypes = voiceTypes * 2 + (proc.voiceSettings (v).type == psy::voices::Parallel ? 1 : 0);
     int lfoHz = 0;
     for (int i = 0; i < 4; ++i) lfoHz = lfoHz * 2 + (proc.lfoSettings (i).hz ? 1 : 0);
-    const int musterNow = lfoHz * 100000 + voiceTypes * 1000 + (juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0)) * 4 + proc.param ("dlgMode") + proc.param ("dlgExport") * 10;
+    const int musterNow = lfoHz * 100000 + voiceTypes * 1000 + (juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0)) * 4 + proc.param ("dlgMode") + proc.param ("dlgExport") * 10 + proc.param ("helixMode") * 10000000;
     if (musterNow != lastMusterShown)
     {
         lastMusterShown = musterNow;

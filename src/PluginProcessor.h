@@ -15,6 +15,7 @@
 #include "core/Voices.h"
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
+#include "core/Helix.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -89,6 +90,16 @@ public:
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
     bool journeyActive() const;
+    // ---- HELIX ----
+    bool helixActive() const;
+    psy::helix::Settings currentHelixSettings() const;
+    std::vector<psy::helix::Event> renderHelix() const;
+    int helixPreviewRoot() const { return 60 + currentKey().root + (baseOctave() - 3) * 12; }
+    struct HelixView { std::vector<psy::helix::Event> events; int root = -1; };
+    HelixView getHelixView() const { const juce::SpinLock::ScopedLockType sl (hLock); return hView; }
+    std::atomic<int> hPlaying { -1 };
+    std::atomic<uint32_t> hSeed { 1 };
+    void helixDice();
     psy::journey::Settings currentJourneySettings() const;
     std::vector<psy::NoteEvent> renderJourney() const;
     void journeyDice();                         // Stern-Reise: NEU WÜRFELN (Chaos-Melodie)
@@ -154,6 +165,8 @@ public:
     juce::String lastPresetName;
     juce::File writeMidiFile() const;
     juce::File writeDialogMidiFile() const;
+    juce::File writeHelixMidiFile() const;
+    juce::File writeTracksFile (const std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks, const juce::String& fileStem) const;
 
     // Notfall: alle Noten aus (GUI-Knopf PANIC)
     void panic() { panicRequest = true; }
@@ -237,6 +250,17 @@ private:
     size_t jNext = 0;
     bool jRunning = false;
     int jRootNote = 60, jPass = 0;
+    // Helix (Audio-Thread)
+    std::vector<psy::helix::Event> hEvents;
+    double hStart = 0.0;
+    size_t hNext = 0;
+    bool hRunning = false;
+    int hRoot = 60, hPass = 0, hHash = 0;
+    mutable juce::SpinLock hLock;
+    HelixView hView;
+    void runHelix (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    int helixHash() const;
+    void publishHelixView();
     float jLastChaos = 0.0f;
     std::atomic<bool> jRebuild { false };
     std::atomic<double> lastBpm { 140.0 };

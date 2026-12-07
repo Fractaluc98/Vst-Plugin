@@ -210,6 +210,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
     boolean ("genFlat", "Flat (nur Grundton)", false);
     choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 1);
+    // ---- Helix ----
+    choice ("helixMode", "Helix-Modus", toSA (psy::helix::modeNames()), 0);
+    choice ("helixDir", "Helix: Richtung", toSA (psy::helix::directionNames()), 0);
+    integer ("helixOct", "Helix: Oktav-Bereich", 1, 4, 2);
+    integer ("helixInt", "Helix: Intervall-Bereich", 1, 7, 3);
+    real ("helixProb", "Helix: Noten-Wahrscheinlichkeit", 0.0f, 1.0f, 1.0f);
+    real ("helixRep", "Helix: Wiederholung", 0.0f, 1.0f, 0.2f);
+    real ("helixDens", "Helix: Dichte", 0.0f, 1.0f, 0.75f);
+    choice ("helixRate", "Helix: Tempo", rateNames(), 3);
+    real ("helixGate", "Helix: Gate", 0.05f, 1.0f, 0.6f);
+    real ("helixSwing", "Helix: Swing", 0.0f, 0.5f, 0.0f);
+    real ("helixVel", "Helix: Velocity-Welle", 0.0f, 1.0f, 0.5f);
+    real ("helixRProb", "Helix: Rhythmus-Wahrscheinlichkeit", 0.0f, 1.0f, 0.8f);
+    choice ("helixRateB", "Helix: Tempo B", rateNames(), 1);
+    integer ("helixOctA", "Helix: Oktave A", -2, 2, 0);
+    integer ("helixOctB", "Helix: Oktave B", -2, 2, 0);
+    integer ("helixIntB", "Helix: Intervall B", 1, 7, 2);
+    boolean ("helixTwoTracks", "Helix-Export: 2 Spuren", true);
     choice ("musterRay", "Stern-Strahl", toSA (rayNames()), 5);
     boolean ("musterPole", "Pol + (aufwärts)", true);
     boolean ("musterSnap", "In meiner Skala (alt)", false);   // nur noch für alte Projekte (-> musterMode)
@@ -795,6 +813,126 @@ MusterSettings FractalKeysProcessor::currentMuster() const
 bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") && progLen.load() > 0; }
 
 bool FractalKeysProcessor::journeyActive() const { return param ("arpMuster") == (int) psy::Muster::Reise; }
+bool FractalKeysProcessor::helixActive() const
+{
+    return param ("arpMuster") == (int) psy::Muster::Helix && param ("helixMode") != psy::helix::Spiral;
+}
+
+psy::helix::Settings FractalKeysProcessor::currentHelixSettings() const
+{
+    psy::helix::Settings s;
+    s.mode = param ("helixMode");
+    s.direction = param ("helixDir");
+    s.octRange = param ("helixOct");
+    s.interval = param ("helixInt");
+    s.noteProb = value ("helixProb");
+    s.repetition = value ("helixRep");
+    s.density = value ("helixDens");
+    s.stepBeats = rateToBeats (param ("helixRate"));
+    s.gate = value ("helixGate");
+    s.swing = value ("helixSwing");
+    s.velCurve = value ("helixVel");
+    s.rhythmProb = value ("helixRProb");
+    s.stepBeatsB = rateToBeats (param ("helixRateB"));
+    s.octA = param ("helixOctA");
+    s.octB = param ("helixOctB");
+    s.intervalB = param ("helixIntB");
+    s.seed = hSeed.load();
+    return s;
+}
+
+// Export / Ansicht: ein Zyklus (4 Takte) ab dem Grundton der Tonart
+std::vector<psy::helix::Event> FractalKeysProcessor::renderHelix() const
+{
+    return psy::helix::render (60 + currentKey().root + (baseOctave() - 3) * 12, currentHelixSettings(), currentKey());
+}
+
+// Helix live: gehaltene Taste = Grundton, jeder Zyklus windet sich neu weiter
+void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& keys = activeKeys();
+    if (keys.empty()) { hRunning = false; hPlaying = -1; journeyNotes.clear(); return; }
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    auto build = [this] (int pass)
+    {
+        auto st = currentHelixSettings();
+        st.pass = pass;
+        hEvents = psy::helix::render (hRoot, st, currentKey());
+        hHash = helixHash();
+        publishHelixView();
+    };
+    if (! hRunning)
+    {
+        hRoot = keys.front().inNote;
+        hPass = 0;
+        build (0);
+        hRunning = true;
+        hStart = beatFrom;
+        hNext = 0;
+    }
+    else if (helixHash() != hHash)
+    {
+        // Regler gedreht: neuer Zyklus ab der aktuellen Stelle
+        build (hPass);
+        hNext = 0;
+        while (hNext < hEvents.size() && hStart + hEvents[hNext].start < beatFrom) ++hNext;
+    }
+    if (hStart > beatTo + 16.0 || hStart + 16.0 < beatFrom - 16.0) { hStart = beatFrom; hNext = 0; }
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    const bool arp = flag ("arpOn");
+    int guard = 0;
+    while (guard++ < 512)
+    {
+        if (hNext >= hEvents.size())
+        {
+            if (hStart + 16.0 > beatTo) break;
+            hStart += 16.0;          // nächster Zyklus: die Helix windet sich weiter
+            build (++hPass);
+            hNext = 0;
+            if (hEvents.empty()) break;
+            continue;
+        }
+        const auto& e = hEvents[hNext];
+        const double at = hStart + e.start;
+        if (at >= beatTo) break;
+        int smp = sampleFrom + (int) std::lround ((std::max (at, beatFrom) - beatFrom) * spb);
+        smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+        const float v = ((float) vMin + e.vel * (float) (vMax - vMin)) / 127.0f;
+        if (arp) { journeyNotes = { e.note }; arpSeqDirty = true; }
+        else if (e.ratchet > 1)
+            for (int k = 0; k < e.ratchet; ++k)
+                pendingOns.push_back ({ e.note, v * (k == 0 ? 1.0f : 0.8f), e.length / e.ratchet * 0.8 * spb,
+                                        sampleClock + smp + (int64_t) (k * e.length / e.ratchet * spb) });
+        else seqNoteOn (e.note, v, e.length * spb, smp, channel);
+        hPlaying = (int) hNext;
+        ++hNext;
+    }
+}
+
+int FractalKeysProcessor::helixHash() const
+{
+    int h = 17;
+    for (auto* id : { "helixMode", "helixDir", "helixOct", "helixInt", "helixRate", "helixRateB", "helixOctA", "helixOctB", "helixIntB", "scale", "root" })
+        h = h * 31 + param (id);
+    for (auto* id : { "helixProb", "helixRep", "helixDens", "helixGate", "helixSwing", "helixVel", "helixRProb" })
+        h = h * 31 + juce::roundToInt (value (id) * 100.0f);
+    return h ^ (int) hSeed.load();
+}
+
+void FractalKeysProcessor::publishHelixView()
+{
+    HelixView v;
+    v.events = hEvents;
+    v.root = hRoot;
+    const juce::SpinLock::ScopedLockType sl (hLock);
+    hView = std::move (v);
+}
+
+void FractalKeysProcessor::helixDice()
+{
+    hSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+}
 
 psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
 {
@@ -1619,6 +1757,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     }
     else if (dialogExport && param ("dlgMode") == 0)
         return writeDialogMidiFile();
+    else if (param ("mode") < 2 && helixActive())
+        return writeHelixMidiFile();
     else if (dialogExport)
     {
         notes = renderDialog();
@@ -1689,24 +1829,26 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     return f;
 }
 
-// Dialog (Call & Response): ORIGINAL / RESPONSE / COMPLETE – als 1 oder 2 Spuren (Standard-MIDI-File Typ 1)
-juce::File FractalKeysProcessor::writeDialogMidiFile() const
+// Standard-MIDI-File mit einer oder mehreren Spuren (Tempo + Takt aus der DAW in der ersten Spur)
+juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<juce::String, std::vector<NoteEvent>>>& tracks,
+                                                 const juce::String& fileStem) const
 {
-    using namespace psy::midiexport;
-    const auto v = getDialogView();
-    const auto kind = (DialogKind) juce::jlimit (0, 2, param ("dlgExport"));
-    const auto t = dialogExport (v.phrase, v.response, v.phraseShift, v.respStart, kind);
     const int ppq = 960;
     const int ch = param ("channel");
-    const double endTick = t.lengthBeats * ppq;
+    std::vector<NoteEvent> all;
+    for (auto& t : tracks) all.insert (all.end(), t.second.begin(), t.second.end());
+    const double endTick = psy::midiexport::barLength (all) * ppq;
 
-    auto makeSeq = [&] (const std::vector<NoteEvent>& notes, const juce::String& trackName, bool withTempo)
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    bool first = true;
+    for (auto& t : tracks)
     {
         juce::MidiMessageSequence seq;
-        auto name = juce::MidiMessage::textMetaEvent (3, trackName);
+        auto name = juce::MidiMessage::textMetaEvent (3, t.first);
         name.setTimeStamp (0.0);
         seq.addEvent (name);
-        if (withTempo)
+        if (first)
         {
             auto tempo = juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / juce::jlimit (20.0, 400.0, lastBpm.load())));
             tempo.setTimeStamp (0.0);
@@ -1715,7 +1857,8 @@ juce::File FractalKeysProcessor::writeDialogMidiFile() const
             sig.setTimeStamp (0.0);
             seq.addEvent (sig);
         }
-        for (auto& n : notes)
+        first = false;
+        for (auto& n : psy::midiexport::cleanNotes (t.second))
         {
             const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
             auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.velocity));
@@ -1726,38 +1869,54 @@ juce::File FractalKeysProcessor::writeDialogMidiFile() const
             seq.addEvent (mOff);
         }
         auto end = juce::MidiMessage::endOfTrack();
-        end.setTimeStamp (endTick);   // Phrasenlänge auf ganze Takte
+        end.setTimeStamp (endTick);   // Länge auf ganze Takte
         seq.addEvent (end);
         seq.sort();
         seq.updateMatchedPairs();
-        return seq;
-    };
-
-    juce::MidiFile file;
-    file.setTicksPerQuarterNote (ppq);
-    const bool two = flag ("dlgTwoTracks") && kind == DialogKind::Complete;
-    if (two)
-    {
-        file.addTrack (makeSeq (t.user, "User Input", true));
-        file.addTrack (makeSeq (t.response, "Generated Response", false));
+        file.addTrack (seq);
     }
-    else
-    {
-        auto all = t.user;
-        all.insert (all.end(), t.response.begin(), t.response.end());
-        static const char* names[] = { "User Input", "Generated Response", "Dialog" };
-        file.addTrack (makeSeq (cleanNotes (all), names[(int) kind], true));
-    }
-
-    static const char* kindFile[] = { "Original", "Response", "Complete" };
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
     dir.createDirectory();
-    auto f = dir.getChildFile ("FractalKeys Dialog " + juce::String (kindFile[(int) kind]) + (two ? " 2 Spuren " : " ")
-                               + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
+    auto f = dir.getChildFile (juce::File::createLegalFileName (fileStem + " " + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid"));
     f.deleteFile();
     if (auto out = f.createOutputStream())
         file.writeTo (*out);
     return f;
+}
+
+// Dialog (Call & Response): ORIGINAL / RESPONSE / COMPLETE – als 1 oder 2 Spuren (Standard-MIDI-File Typ 1)
+juce::File FractalKeysProcessor::writeDialogMidiFile() const
+{
+    using namespace psy::midiexport;
+    const auto v = getDialogView();
+    const auto kind = (DialogKind) juce::jlimit (0, 2, param ("dlgExport"));
+    const auto t = dialogExport (v.phrase, v.response, v.phraseShift, v.respStart, kind);
+    static const char* kindFile[] = { "Original", "Response", "Complete" };
+    const bool two = flag ("dlgTwoTracks") && kind == DialogKind::Complete;
+    if (two)
+        return writeTracksFile ({ { "User Input", t.user }, { "Generated Response", t.response } },
+                                juce::String ("FractalKeys Dialog ") + kindFile[(int) kind] + " 2 Spuren");
+    auto all = t.user;
+    all.insert (all.end(), t.response.begin(), t.response.end());
+    static const char* names[] = { "User Input", "Generated Response", "Dialog" };
+    return writeTracksFile ({ { names[(int) kind], all } }, juce::String ("FractalKeys Dialog ") + kindFile[(int) kind]);
+}
+
+// Helix: ein Zyklus (4 Takte); Dual auf Wunsch als zwei Spuren (Stimme A / B)
+juce::File FractalKeysProcessor::writeHelixMidiFile() const
+{
+    std::vector<NoteEvent> a, b;
+    for (auto& e : renderHelix())
+        for (int k = 0; k < std::max (1, e.ratchet); ++k)
+        {
+            const double len = e.length / std::max (1, e.ratchet);
+            (e.voice == 0 ? a : b).push_back ({ e.start + k * len, len * (e.ratchet > 1 ? 0.8 : 1.0), e.note, e.vel });
+        }
+    const bool dual = param ("helixMode") == psy::helix::Dual;
+    if (dual && flag ("helixTwoTracks"))
+        return writeTracksFile ({ { "Helix A", a }, { "Helix B", b } }, "FractalKeys Helix Dual 2 Spuren");
+    a.insert (a.end(), b.begin(), b.end());
+    return writeTracksFile ({ { "Helix", a } }, juce::String ("FractalKeys Helix ") + psy::helix::modeNames()[(size_t) param ("helixMode")]);
 }
 
 // ============================================================================
@@ -1980,7 +2139,7 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
 std::vector<int> FractalKeysProcessor::notesForArp() const
 {
     const auto key = currentKey();
-    if (journeyActive() && ! journeyNotes.empty())
+    if ((journeyActive() || helixActive()) && ! journeyNotes.empty())
         return journeyNotes;
     if (progressionActive() && ! activeKeys().empty())
         return progressionChordNotes (progIndex, activeKeys().front().inNote - (60 + key.root));
@@ -2053,11 +2212,11 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
-    if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive()))
+    if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive() || helixActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
-        else if (flag ("arpOn") && param ("arpRetrig") == 1 && ! journeyActive()) arpRunning = false;   // jede neue Note startet neu
-        if (flag ("arpOn") && flag ("arpThru") && ! journeyActive())
+        else if (flag ("arpOn") && param ("arpRetrig") == 1 && ! journeyActive() && ! helixActive()) arpRunning = false;   // jede neue Note startet neu
+        if (flag ("arpOn") && flag ("arpThru") && ! journeyActive() && ! helixActive())
         {
             const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
             directOut[(size_t) note] = { out };
@@ -2113,6 +2272,11 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
         if (journeyActive())
         {
             runJourney (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);   // mit Arp an: liefert nur die Töne
+            if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
+        }
+        else if (helixActive())
+        {
+            runHelix (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);     // mit Arp an: liefert nur die Töne
             if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         }
         else if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
@@ -2577,7 +2741,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (activeKeys().empty() && ! (mode == 2 && flag ("patAuto") && hostPlaying))
         playingStep = -1;
-    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; }
+    if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; hRunning = false; hPlaying = -1; }
 
     freeBeatAtBlockStart = blockBeat + numSamples / spb;
     sampleClock += numSamples;
@@ -2596,7 +2760,7 @@ void FractalKeysProcessor::resetLiveState()
 {
     held.clear();
     latched.clear();
-    arpRunning = progRunning = jRunning = false;
+    arpRunning = progRunning = jRunning = hRunning = false;
     arpIndex = 0;
     patIndex = 0;
     arpSeqDirty = true;

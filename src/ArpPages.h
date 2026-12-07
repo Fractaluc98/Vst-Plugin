@@ -561,8 +561,72 @@ private:
         glowStroke (g, path, (ms.positivePole ? juce::Colour (0xffffc857) : juce::Colour (0xff5b8cff)).withAlpha (0.8f), 1.1f, 0.6f);
     }
 
+    // Helix-Generator: die Punkte sind genau die erzeugten Noten (A türkis, B violett), der gespielte Ton leuchtet
+    void drawHelixEvents (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        using namespace ArpLook;
+        auto hv = proc.getHelixView();
+        int playingIdx = proc.hPlaying.load();
+        if (hv.events.empty() || hv.root < 0) { hv.events = proc.renderHelix(); hv.root = proc.helixPreviewRoot(); playingIdx = -1; }
+        if (hv.events.empty()) return;
+        int lo = 127, hi = 0;
+        for (auto& e : hv.events) { lo = std::min (lo, e.note); hi = std::max (hi, e.note); }
+        const int base = hv.root - 12 * ((std::max (0, hv.root - lo) + 11) / 12);
+        const int turns = std::max (2, (hi - base) / 12 + 1);
+        const auto c = r.getCentre();
+        const float H = r.getHeight() * 0.70f, W = std::min (r.getWidth(), r.getHeight()) * 0.28f;
+        auto at = [&] (double semis)
+        {
+            const float t = (float) (semis / (12.0 * turns));
+            const float a = juce::MathConstants<float>::twoPi * t * (float) turns + phase * 0.6f * flip;
+            return std::make_pair (juce::Point<float> (c.x + W * std::cos (a), c.y + H * 0.5f - H * t + W * 0.25f * std::sin (a)), std::sin (a) > 0);
+        };
+        juce::Path p;
+        for (int k = 0; k <= turns * 48; ++k)
+        {
+            const auto q = at (12.0 * turns * k / (turns * 48.0)).first;
+            if (k == 0) p.startNewSubPath (q); else p.lineTo (q);
+        }
+        glowStroke (g, p, juce::Colour (0xff4fe3c1), 1.1f, 0.5f);
+        // Verbindungslinie der Stimmen (Reihenfolge der Noten)
+        for (int v = 0; v < 2; ++v)
+        {
+            juce::Path line; bool started = false;
+            for (auto& e : hv.events)
+            {
+                if (e.voice != v) continue;
+                const auto q = at (e.note - base).first;
+                if (! started) { line.startNewSubPath (q); started = true; } else line.lineTo (q);
+            }
+            g.setColour ((v == 0 ? juce::Colour (0xff4fe3c1) : juce::Colour (0xffb9a8ff)).withAlpha (0.25f));
+            g.strokePath (line, juce::PathStrokeType (1.0f));
+        }
+        std::vector<int> labelled;
+        for (size_t i = 0; i < hv.events.size(); ++i)
+        {
+            const auto& e = hv.events[i];
+            const auto [q, front] = at (e.note - base);
+            const bool isPlaying = (int) i == playingIdx;
+            const auto col = e.voice == 0 ? juce::Colour (0xff4fe3c1) : juce::Colour (0xffb9a8ff);
+            glowDot (g, q, isPlaying ? 6.5f : 3.2f, (isPlaying ? juce::Colours::white : col).withAlpha (front ? 1.0f : 0.45f), isPlaying ? 1.8f : 0.6f);
+            if (front && std::find (labelled.begin(), labelled.end(), e.note) == labelled.end())
+            {
+                labelled.push_back (e.note);
+                g.setColour (textC.withAlpha (0.85f));
+                g.setFont (juce::FontOptions (10.0f));
+                g.drawText (noteName (psy::posMod (e.note, 12)) + juce::String (e.note / 12 - 2), juce::Rectangle<float> (q.x + 6.0f, q.y - 6.0f, 34.0f, 12.0f), juce::Justification::centredLeft);
+            }
+        }
+        g.setColour (dimC);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText (juce::String::fromUTF8 (psy::helix::modeNames()[(size_t) juce::jlimit (0, 3, proc.param ("helixMode"))]) + "  ·  "
+                    + juce::String ((int) hv.events.size()) + juce::String::fromUTF8 (" Noten pro 4 Takte  ·  Punkte = echte MIDI-Noten"),
+                    r.reduced (14.0f, 26.0f).removeFromTop (16.0f), juce::Justification::centredLeft);
+    }
+
     void drawHelix (juce::Graphics& g, juce::Rectangle<float> r, const psy::MusterSettings& ms, const psy::Key& key, int playing)
     {
+        if (proc.helixActive()) { drawHelixEvents (g, r); return; }
         using namespace ArpLook;
         const auto c = r.getCentre();
         const float H = r.getHeight() * 0.70f, W = std::min (r.getWidth(), r.getHeight()) * 0.28f;

@@ -125,6 +125,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // Pattern (live)
     choice ("patRate", "Pattern-Tempo", rateNames(), 3);
     real ("swing", "Swing", 0.0f, 0.6f, 0.0f);
+    choice ("module", "Aktives Modul", StringArray { "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde" }, 0);
     boolean ("dlgOn", "Dialog an", false);
     boolean ("voicesOn", "Stimmen an", false);
     for (int i = 1; i <= psy::lfo::numLfos; ++i)
@@ -169,7 +170,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfoSpread", 1 }, "LFO-Phasenversatz", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "modDepthAll", 1 }, "Modulation global", NormalisableRange<float> (0.0f, 2.0f, 0.01f), 1.0f));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "modSlew", 1 }, "Modulation glätten", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
-    boolean ("voicesThru", "Stimmen: eigene Noten hören", true);
+    boolean ("voicesThru", "Stimmen: eigene Noten hören", false);
     {
         //                     an    Art                         Tempo Länge Dichte Chaos Intervall
         const bool on[]    = { true, true, true, false, false };
@@ -198,6 +199,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
         }
     }
     // ---- STIMMEN 2.0: global ----
+    choice ("vgRateMul", "Stimmen: Tempo aller Stimmen",
+            StringArray { String::fromUTF8 ("¼ (4× langsamer)"), String::fromUTF8 ("½ (halb so schnell)"), String::fromUTF8 ("punktiert (⅔)"),
+                          "1x (normal)", String::fromUTF8 ("triolisch (1½×)"), String::fromUTF8 ("2× schneller"), String::fromUTF8 ("4× schneller") }, 3);
     choice ("vgMode", "Stimmen: Aktivität", toSA (psy::voices::activityNames()), 0);
     integer ("vgMax", "Stimmen: max. aktiv", 1, 5, 5);
     choice ("vgSeg", "Stimmen: Wechsel alle", toSA (psy::voices::segmentNames()), 1);
@@ -385,6 +389,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("journeyHold", "Reise: Kapitel halten", false);
     // ---- Akkordfolgen 2.0 ----
     boolean ("progHear", "Akkorde hören", true);
+    boolean ("progThru", "Akkorde: eigene Noten hören", false);
     boolean ("progFollow", "Melodien folgen den Akkorden", true);
     choice ("progRhythm", "Akkord-Rhythmus", toSA (psy::harmony::rhythmNames()), 0);
     choice ("progAuto", "Auto-Wechsel", StringArray { "Aus", "Frei", "Song-Form" }, 0);
@@ -1388,9 +1393,9 @@ MusterSettings FractalKeysProcessor::currentMuster() const
     return m;
 }
 
-bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") && progLen.load() > 0; }
+bool FractalKeysProcessor::progressionActive() const { return activeModule() == ModChords && progLen.load() > 0; }   // Akkorde nur als eigenes Modul
 
-bool FractalKeysProcessor::journeyActive() const { return param ("arpMuster") == (int) psy::Muster::Reise; }
+bool FractalKeysProcessor::journeyActive() const { return activeModule() == ModKosmos && param ("arpMuster") == (int) psy::Muster::Reise; }
 
 void FractalKeysProcessor::journeyNewTrip()
 {
@@ -1707,7 +1712,7 @@ void FractalKeysProcessor::generatorsDice()
 
 bool FractalKeysProcessor::helixActive() const
 {
-    return param ("arpMuster") == (int) psy::Muster::Helix && param ("helixMode") != psy::helix::Spiral;
+    return activeModule() == ModKosmos && param ("arpMuster") == (int) psy::Muster::Helix && param ("helixMode") != psy::helix::Spiral;
 }
 
 psy::helix::Settings FractalKeysProcessor::currentHelixSettings() const
@@ -1772,7 +1777,7 @@ void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleF
     if (hStart > beatTo + 16.0 || hStart + 16.0 < beatFrom - 16.0) { hStart = beatFrom; hNext = 0; }
     int vMin = param ("velMin"), vMax = param ("velMax");
     if (vMin > vMax) std::swap (vMin, vMax);
-    const bool arp = flag ("arpOn");
+    const bool arp = arpEngaged();
     int guard = 0;
     while (guard++ < 512)
     {
@@ -1805,7 +1810,7 @@ void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleF
 // ================= KOSMOS-SPIELER =================
 bool FractalKeysProcessor::kosmosActive() const
 {
-    return flag ("kosmosOn") && ! journeyActive() && ! helixActive();
+    return activeModule() == ModKosmos && ! journeyActive() && ! helixActive();
 }
 
 bool FractalKeysProcessor::geometryActive() const { return param ("arpMuster") == (int) Muster::Geometrie; }
@@ -2146,7 +2151,7 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
         smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
         const float v = ((float) vMin + e.velocity * (float) (vMax - vMin)) / 127.0f * juce::jlimit (0.6f, 1.0f, 0.6f + 0.4f * held);
         int mask = 0;
-        const bool arp = flag ("arpOn");
+        const bool arp = arpEngaged();
         std::vector<int> notes = e.notes;
         for (auto& n : notes) n = juce::jlimit (0, 127, n + follow);          // folgt dem Akkord
         for (int n : notes)
@@ -2814,7 +2819,9 @@ FractalKeysProcessor::VoiceGlobals FractalKeysProcessor::voiceGlobals() const
         g.locked[(size_t) v] = flag ((vp + "Lock").toRawUTF8());
         g.ch[(size_t) v] = param ((vp + "Ch").toRawUTF8());
         g.vvel[(size_t) v] = value ((vp + "Vel").toRawUTF8());
-        g.rate[(size_t) v] = rateToBeats (param ((vp + "Rate").toRawUTF8()));
+        // gemeinsamer Tempo-Faktor: alle Stimmen proportional schneller/langsamer (Verhältnisse bleiben, im DAW-Takt)
+        static const double mul[] = { 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.5, 0.25 };
+        g.rate[(size_t) v] = rateToBeats (param ((vp + "Rate").toRawUTF8())) * mul[juce::jlimit (0, 6, param ("vgRateMul"))];
     }
     return g;
 }
@@ -3286,7 +3293,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const int ch = param ("channel");
     std::vector<NoteEvent> notes;
     const bool journeyExport = param ("mode") < 2 && journeyActive();
-    const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
+    const bool arpExport = param ("mode") < 2 && (arpEngaged() || progressionActive());
     double unitBeats = stepBeats;
     const bool dialogExport = dialogActive();
     if (generatorsActive())
@@ -3808,7 +3815,7 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
-    if (kosmosActive() && ! flag ("arpOn") && ! progressionActive())
+    if (kosmosActive() && ! arpEngaged() && ! progressionActive())
     {
         // KOSMOS: die Taste ist nur Grundton – zu hören ist nur die Melodie (optional die Taste selbst)
         if (flag ("kzThru"))
@@ -3829,11 +3836,24 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
-    if (mode < 2 && (flag ("arpOn") || progressionActive() || journeyActive() || helixActive()))
+    if (activeModule() == ModChords && ! progressionActive())
+    {
+        // AKKORDE-Modul ohne Akkordfolge: die Taste ist nur Steuerung – still (außer „Eigene Noten hören“)
+        if (flag ("progThru"))
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+        }
+        return;
+    }
+    if (mode < 2 && (arpEngaged() || progressionActive() || journeyActive() || helixActive()))
     {
         if (wasEmpty) restartSeq = true;   // Arp startet mit der ersten Taste
-        else if (flag ("arpOn") && param ("arpRetrig") == 1 && ! journeyActive() && ! helixActive()) arpRunning = false;   // jede neue Note startet neu
-        if (flag ("arpOn") && flag ("arpThru") && ! journeyActive() && ! helixActive())
+        else if (arpEngaged() && param ("arpRetrig") == 1 && ! journeyActive() && ! helixActive()) arpRunning = false;   // jede neue Note startet neu
+        const bool thru = progressionActive() ? flag ("progThru")                                   // Akkorde: eigene Taste nur auf Wunsch
+                                              : (arpEngaged() && flag ("arpThru") && ! journeyActive() && ! helixActive());
+        if (thru)
         {
             const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
             directOut[(size_t) note] = { out };
@@ -3893,18 +3913,15 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
 {
     if (beatTo <= beatFrom) return;
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
-    // Akkorde laufen (wenn eingeschaltet) auch zu DIALOG und STIMMEN mit – bewusstes Zusammenspiel
-    if ((dialogActive() || voicesActive()) && progressionActive())
-        runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel, flag ("progHear"));
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
     {
         const bool prog = progressionActive();
-        const bool arpOn = flag ("arpOn");
+        const bool arpOn = arpEngaged();
         const bool follow = flag ("progFollow");
         // Akkordfolge läuft immer mit (gibt den Akkord vor); hörbar nur mit „Akkorde hören“ (ohne Arp)
-        if (prog) runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel, flag ("progHear") && ! arpOn);
+        if (prog) runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel, ! arpOn);   // Akkorde-Modul: hörbar, außer der ARP spielt sie
         if (journeyActive() && (! prog || follow || arpOn))
         {
             runJourney (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);   // mit Arp an: liefert nur die Töne
@@ -4270,7 +4287,7 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
         std::vector<NoteEvent> out;
         const double L = chordLenBeats();
         const int transpose = (baseOctave() - 3) * 12;
-        const bool arp = flag ("arpOn");
+        const bool arp = arpEngaged();
         const auto s = currentArpSettings();
         std::mt19937 rng (seed);
         int idx = 0;
@@ -4363,7 +4380,9 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    const int mode = param ("mode");
+    // Pattern-Modus gehört zum GENERATOR – in den anderen Modulen spielt immer deren eigene Engine
+    const int module = activeModule();
+    const int mode = (module != ModGenerator && param ("mode") == 2) ? 0 : param ("mode");
     const int channel = param ("channel");
 
     wasBypassed = false;
@@ -4385,10 +4404,13 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
     // Generatoren laufen auch ohne Block-Aufruf der Sequenzer weiter aus: Note-Offs nicht vergessen
     if (! genNow && ! genOffs.empty()) emitGenOffs (0, std::max (1, buffer.getNumSamples()));
-    const bool arpOnNow = flag ("arpOn");
-    if (mode != lastMode || channel != lastChannel || arpOnNow != lastArpOn)
+    const bool arpOnNow = arpEngaged();
+    if (mode != lastMode || channel != lastChannel || arpOnNow != lastArpOn || module != lastModule)
     {
+        // Moduswechsel: alles Klingende sauber beenden, kein Modul läuft im Hintergrund weiter
         allNotesOff (0, lastChannel);
+        kzRunning = false;
+        lastModule = module;
         arpRunning = false;
         progRunning = false;
         jRunning = false;
@@ -4638,7 +4660,15 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
+        bool hasModule = false;
+        for (const auto& child : state) if (child.getProperty ("id").toString() == "module") hasModule = true;
         apvts.replaceState (state);
+        if (! hasModule)
+        {
+            // ältere Projekte: aktives Modul aus der zuletzt offenen Seite übernehmen
+            const int pg = (int) state.getProperty ("page", 0);
+            setParamIndex ("module", pg == 1 ? ModKosmos : pg == 3 ? ModDialog : pg == 4 ? ModVoices : ModGenerator);
+        }
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
         if (state.hasProperty ("gSeed")) gSeed = (uint32_t) (int) state.getProperty ("gSeed");

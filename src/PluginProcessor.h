@@ -193,7 +193,12 @@ public:
     juce::String fillSelection (const std::vector<int>& selection);
     juce::String transformPattern (int type, const std::vector<int>& selection);
     // ---- DIALOG ----
-    bool dialogActive() const { return flag ("dlgOn"); }
+    // Exklusive Musik-Module: genau eins ist aktiv (0 Generator, 1 Kosmos, 2 Dialog, 3 Stimmen, 4 Akkorde)
+    enum Module { ModGenerator = 0, ModKosmos, ModDialog, ModVoices, ModChords };
+    int activeModule() const { return param ("module"); }
+    // ARP aktiv: Power an – oder im AKKORDE-Modul mit Rhythmus „ARP“
+    bool arpEngaged() const { return flag ("arpOn") || (activeModule() == ModChords && param ("progRhythm") == psy::harmony::ArpRhythm); }
+    bool dialogActive() const { return activeModule() == ModDialog; }
     struct DialogView { std::vector<psy::dialog::NoteIn> phrase; std::vector<psy::dialog::NoteOut> response; std::array<std::vector<int>, 4> paths;
                        double phraseShift = 0.0, respStart = 0.0; };   // Zeiten für den Export (ab Taktanfang der Phrase)
     DialogView getDialogView() const { const juce::SpinLock::ScopedLockType sl (dlgLock); return dlgView; }
@@ -203,7 +208,7 @@ public:
     void regenerateDialog();      // GUI: Antwort/Wege neu würfeln
     void dialogDemo();            // nur für Screenshots
     // ---- STIMMEN ----
-    bool voicesActive() const { return flag ("voicesOn"); }
+    bool voicesActive() const { return activeModule() == ModVoices; }
     psy::voices::Settings voiceSettings (int v) const;
     struct VoicesView
     {
@@ -373,7 +378,8 @@ private:
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
     int progLastCycle = -1, progMelPrev = -1;
-    int audioPatternNorm = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren
+    int audioPatternNorm = -1;
+    int lastModule = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren
     std::vector<psy::Chord> progSongA, progSongB;
     std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
     std::array<uint32_t, 12> recentProg {};

@@ -1,10 +1,132 @@
 // Rendert die FractalKeys-Oberfläche als PNG (für die Design-Kontrolle im CI).
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
+#include <cstdio>
+#include <set>
 
 static void setFloat (FractalKeysProcessor& p, const char* id, float v)
 {
     if (auto* prm = p.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+}
+
+// ---------------- MIDI-Tests mit dem echten Processor (laufen im CI) ----------------
+struct MidiRun
+{
+    FractalKeysProcessor& proc;
+    int ons = 0, offs = 0;
+    std::set<int> sounding;
+    std::vector<int> onNotes;
+    explicit MidiRun (FractalKeysProcessor& p) : proc (p) {}
+    void block (const std::vector<juce::MidiMessage>& in = {})
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        for (auto& m : in) midi.addEvent (m, 0);
+        proc.processBlock (buf, midi);
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            if (m.isNoteOn()) { ++ons; onNotes.push_back (m.getNoteNumber()); sounding.insert (m.getNoteNumber()); }
+            else if (m.isNoteOff()) { ++offs; sounding.erase (m.getNoteNumber()); }
+        }
+    }
+    void run (int n) { for (int i = 0; i < n; ++i) block(); }
+    void reset() { ons = offs = 0; onNotes.clear(); }
+};
+
+static int runMidiTests()
+{
+    int fails = 0;
+    auto check = [&fails] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "OK  " : "FAIL", what); if (! ok) ++fails; };
+    auto on  = [] (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); };
+    auto off = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+    auto fresh = [] (FractalKeysProcessor& p) { p.prepareToPlay (48000.0, 512); };
+
+    {   // 1) STIMMEN: Eingangsnote standardmäßig stumm, mit „Eigene Noten hören“ hörbar
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModVoices);
+        for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 0.0f);
+        MidiRun r (p);
+        r.block ({ on (60) }); r.run (40);
+        check (r.ons == 0, "Stimmen: gehaltene Taste ist nicht zu hoeren (Standard)");
+        r.block ({ off (60) }); r.run (20); r.reset();
+        setFloat (p, "voicesThru", 1.0f);
+        r.block ({ on (62) }); r.run (20);
+        check (r.ons == 1, "Stimmen: mit 'Eigene Noten hoeren' genau die Taste hoerbar");
+        r.block ({ off (62) }); r.run (40);
+        check (r.sounding.empty(), "Stimmen: Note-Off sauber");
+    }
+    {   // 2) AKKORDE ohne Folge: still; mit Folge: Akkorde; Wechsel zu DIALOG beendet alles
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        p.setProgression ({});
+        MidiRun r (p);
+        r.block ({ on (60) }); r.run (30);
+        check (r.ons == 0, "Akkorde ohne Folge: Taste nicht hoerbar");
+        r.block ({ off (60) }); r.run (20); r.reset();
+        p.setProgression ({ { 6, true }, { 7, false }, { 2, false }, { 1, false } });
+        r.block ({ on (60) }); r.run (40);
+        check (r.ons >= 3, "Akkorde mit Folge: Akkord klingt");
+        bool inputOnly = true; for (int n : r.onNotes) if (n != 60) inputOnly = false;
+        check (! inputOnly, "Akkorde: es klingen Akkordtoene, nicht nur die Taste");
+        // Modulwechsel bei gehaltener Taste
+        p.setParamIndex ("module", FractalKeysProcessor::ModDialog);
+        r.block(); r.reset();
+        check (r.sounding.empty(), "Wechsel Akkorde -> Dialog: alle Akkordtoene beendet");
+        r.run (40);
+        check (r.ons == 0, "Nach dem Wechsel laufen keine Akkorde weiter");
+        r.block ({ off (60) }); r.run (200);
+        check (r.sounding.empty(), "Dialog: alle Noten wieder aus");
+    }
+    {   // 3) GENERATOR (Noten-Modus): eine eingeschaltete Akkordfolge spielt dort NICHT mit
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModGenerator);
+        p.setParamIndex ("mode", 0);
+        setFloat (p, "arpOn", 0.0f);
+        setFloat (p, "progOn", 1.0f);
+        p.setProgression ({ { 6, true }, { 7, false } });
+        MidiRun r (p);
+        r.block ({ on (66) }); r.run (40);
+        check (r.ons == 1, "Generator: nur die Note, keine Akkordfolge im Hintergrund");
+        r.block ({ off (66) }); r.run (20);
+        check (r.sounding.empty(), "Generator: Note-Off sauber");
+    }
+    {   // 4) KOSMOS: Taste stumm, Muster spielt; Wechsel zu STIMMEN (alle aus) = Stille
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
+        p.setParamIndex ("arpMuster", 1);
+        setFloat (p, "arpOn", 0.0f);
+        MidiRun r (p);
+        r.block ({ on (66) }); r.run (60);
+        check (r.ons >= 2, "Kosmos: Muster spielt");
+        for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 0.0f);
+        p.setParamIndex ("module", FractalKeysProcessor::ModVoices);
+        r.block(); r.reset();
+        check (r.sounding.empty(), "Wechsel Kosmos -> Stimmen: Kosmos-Noten beendet");
+        r.run (60);
+        check (r.ons == 0, "Nach dem Wechsel spielt Kosmos nicht weiter");
+        r.block ({ off (66) }); r.run (20);
+    }
+    {   // 5) STIMMEN: gemeinsamer Tempo-Faktor (2x = doppelt so viele Noten)
+        auto count = [&] (int mul)
+        {
+            FractalKeysProcessor p; fresh (p);
+            p.setParamIndex ("module", FractalKeysProcessor::ModVoices);
+            for (int v = 2; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 0.0f);
+            setFloat (p, "v1On", 1.0f); setFloat (p, "v1Prob", 1.0f); setFloat (p, "v1Dens", 1.0f);
+            setFloat (p, "vgRest", 0.0f); setFloat (p, "vgDens", 1.0f);
+            p.setParamIndex ("vgRateMul", mul);
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (300);
+            r.block ({ off (60) }); r.run (40);
+            return r.ons;
+        };
+        const int a = count (3), b = count (5);
+        std::printf ("      Stimmen-Noten bei 1x: %d, bei 2x: %d\n", a, b);
+        check (a > 0 && b > (int) (a * 1.5) && b < a * 3, "Stimmen: Tempo-Faktor 2x spielt etwa doppelt so schnell");
+    }
+    std::printf ("MIDI-Tests: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
+    return fails;
 }
 
 int main (int argc, char** argv)
@@ -82,7 +204,18 @@ int main (int argc, char** argv)
         }
         if (sh.sub == 19) { proc.kzViewMuster = 2; proc.kzChapterUi = 3; }
         proc.apvts.state.setProperty ("vUi", sh.sub == 17 ? 3 : 0, nullptr);
-        proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : sh.sub == 15 ? 4 : sh.sub == 16 ? 5 : 0, nullptr);
+        proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : 0, nullptr);
+        {
+            // aktives Modul passend zur Seite; AKKORDE / MATRIX / EINSTELLUNGEN sind eigene Seiten
+            const int pg = (int) proc.apvts.state.getProperty ("page");
+            int module = pg == 1 ? 1 : pg == 3 ? 2 : pg == 4 ? 3 : 0;
+            int view = pg;
+            if (sh.sub == 1) { module = 4; view = 7; }
+            if (sh.sub == 15) view = 8;
+            if (sh.sub == 16) view = 9;
+            proc.setParamIndex ("module", module);
+            proc.apvts.state.setProperty ("view", view, nullptr);
+        }
         if (sh.sub == 0 || sh.sub == 14 || sh.sub == 18 || sh.sub == 19 || sh.sub >= 20) setFloat (proc, "arpOn", 0.0f);
         if (sh.sub == 20) { proc.setParamIndex ("geoForm", 1); setFloat (proc, "geoCplx", 0.5f); proc.kzStepUi = 5; setFloat (proc, "progOn", 0.0f); }
         if (sh.sub == 21) { proc.setParamIndex ("geoForm", 3); proc.setParamIndex ("geoSym", 2); setFloat (proc, "geoRot", 0.2f); setFloat (proc, "geoDist", 0.3f); proc.kzStepUi = 9; setFloat (proc, "progOn", 0.0f); }
@@ -140,5 +273,6 @@ int main (int argc, char** argv)
             juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
-    return 0;
+    const int midiFails = runMidiTests();
+    return midiFails == 0 ? 0 : 1;
 }

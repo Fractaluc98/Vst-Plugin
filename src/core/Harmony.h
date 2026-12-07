@@ -360,11 +360,12 @@ inline std::vector<int> voiceLead (const Chord& c, const std::vector<int>& prev,
 }
 
 // ---------------- Akkord-Rhythmus ----------------
-enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, NumRhythms };
+enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, ArpRhythm, NumRhythms };   // ArpRhythm = der ARP spielt die Akkorde
 inline const std::vector<const char*>& rhythmNames()
 {
     static const std::vector<const char*> n = { "Gehalten (Fläche)", "Psy-Stabs (Offbeat)", "Trance-Gate (16tel)", "Pumpen", "Gebrochen (auf und ab)",
-                                                "Arpeggio aufwärts (16tel)", "Arpeggio abwärts (16tel)", "Arpeggio 8tel", "Stabs 3-3-2" };
+                                                "Arpeggio aufwärts (16tel)", "Arpeggio abwärts (16tel)", "Arpeggio 8tel", "Stabs 3-3-2",
+                                                "ARP (Arpeggiator spielt die Akkorde)" };
     return n;
 }
 struct Hit { double start; double len; int voice; float vel; };   // voice -1 = alle Töne

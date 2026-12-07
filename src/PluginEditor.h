@@ -750,7 +750,14 @@ private:
     juce::Image bgArt, headerArt;
 
     // ---- Untere Leiste wie in Serum: ARP | LFO | AKKORDE – auf jeder Seite aufklappbar ----
-    int dock = 0;                               // 0 zu, 1 ARP, 2 LFO, 3 AKKORDE, 4 MATRIX, 5 EINSTELLUNGEN
+    int dock = 0;                               // Werkzeug unten (aufklappbar): 0 zu, 1 ARP, 2 LFO
+    // Seiten oben: 0 GENERATOR, 1 KOSMOS, 3 DIALOG, 4 STIMMEN (Hauptseiten) und 7 AKKORDE, 8 MATRIX, 9 EINSTELLUNGEN (ganze Seite)
+    int view = 0;
+    int fullDock() const { return view == 7 ? 3 : view == 8 ? 4 : view == 9 ? 5 : 0; }
+    juce::Rectangle<int> pageRect;
+    std::vector<juce::Component*> pageFront;
+    void layoutDockContent (int which, juce::Rectangle<int> rect, juce::Component& bg, std::vector<juce::Component*>& frontList);
+    void paintDockContent (juce::Graphics& g, int which, juce::Rectangle<int> rect);
     juce::TextButton dockTabs[5];
     // LFO-Fenster
     std::vector<std::unique_ptr<LfoListRow>> lfoRows;
@@ -789,7 +796,7 @@ private:
     juce::Component* flashComp = nullptr;
     juce::uint32 flashUntil = 0;
     juce::Rectangle<int> dockBar, dockRect;
-    DockBackground dockBg;
+    DockBackground dockBg, pageBg;
     LfoHandle lfoHandles[4];
     int lfoSel = 0;
     int lfoDrag = -1;

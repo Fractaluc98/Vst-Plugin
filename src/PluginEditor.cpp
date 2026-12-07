@@ -1414,6 +1414,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
     dock = juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("dock", 0));
+    if (dock >= 3) dock = 0;   // AKKORDE / MATRIX / EINSTELLUNGEN sind jetzt eigene Seiten
+    view = (int) proc.apvts.state.getProperty ("view", page);
+    if (view != 7 && view != 8 && view != 9) view = page;
+    {
+        // Seite passend zum aktiven Modul (das Modul im Processor ist maßgeblich)
+        const int m = proc.activeModule();
+        if (m == FractalKeysProcessor::ModChords) { if (view != 8 && view != 9) view = 7; }
+        else
+        {
+            const int mp = m == FractalKeysProcessor::ModKosmos ? 1 : m == FractalKeysProcessor::ModDialog ? 3 : m == FractalKeysProcessor::ModVoices ? 4 : 0;
+            page = mp;
+            if (view != 8 && view != 9) view = mp;
+        }
+    }
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
     // Untere Leiste
     {
@@ -1428,6 +1442,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
         dockBg.painter = [this] (juce::Graphics& g) { paintDock (g); };
         addChildComponent (dockBg);
+        pageBg.painter = [this] (juce::Graphics& g) { paintDockContent (g, fullDock(), pageRect); };
+        addChildComponent (pageBg);
         for (int i = 0; i < 4; ++i)
         {
             auto& h = lfoHandles[i];
@@ -2020,6 +2036,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addChildComponent (voicesNew);
     // ---- STIMMEN 2.0 ----
     addCombo ("vgMode", U ("Stimmen-Aktivität"));
+    addCombo ("vgRateMul", U ("Tempo aller Stimmen"));
     addCombo ("vgSeg", U ("Wechsel alle"));
     addKnob ("vgMax", U ("Max. Stimmen"));
     addKnob ("vgRotate", U ("Auswahl"));
@@ -2369,7 +2386,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     chordTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "progOn", chordTabPower);
     chordTabPower.setTooltip (U ("Akkordfolge an/aus"));
     chordTabPower.onClick = [this] { showInfo (chordTabPower.getToggleState() ? U ("AKKORDE an – laufen auch zu KOSMOS, DIALOG und STIMMEN mit.") : U ("AKKORDE aus.")); repaint(); };
-    addAndMakeVisible (chordTabPower);
+    addChildComponent (chordTabPower);   // Akkorde haben keinen eigenen Ausschalter mehr (Seite = an)
+    addToggle ("progThru", U ("Eigene Noten hören"));
     addKnob ("progTension", U ("Spannung"));
     addKnob ("progEvolve", U ("Evolution"));
     addKnob ("progChaos", U ("Chaos"));
@@ -2618,13 +2636,41 @@ void FractalKeysEditor::setPage (int p)
     if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
     if (p == 5) { if (dock != 2) setDock (2); return; }
     if (p == 6) p = 0;
-    page = juce::jlimit (0, 4, p);
-    proc.apvts.state.setProperty ("page", page, nullptr);
     auto setP = [this] (const char* id, float v)
     {
         if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
     };
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
+    if (p == 8 || p == 9)
+    {
+        // Werkzeug-Seiten: das zuletzt gewählte Musik-Modul läuft weiter
+        view = p;
+        proc.apvts.state.setProperty ("view", view, nullptr);
+        showInfo (p == 8 ? U ("MATRIX: alle Modulationen – das aktive Modul läuft weiter, du hörst jede Änderung.")
+                         : U ("EINSTELLUNGEN: Tempo-Quelle, globale LFO-/Modulations-Werte, Fenstergröße – das aktive Modul läuft weiter."));
+        resized();
+        repaint();
+        return;
+    }
+    if (p == 7)
+    {
+        // AKKORDE: eigenes Musik-Modul – alle anderen Module aus
+        view = 7;
+        proc.apvts.state.setProperty ("view", view, nullptr);
+        setP ("module", (float) FractalKeysProcessor::ModChords);
+        setP ("dlgOn", 0.0f); setP ("voicesOn", 0.0f); setP ("kosmosOn", 0.0f);
+        if (mode == 2) { modeBeforeArp = 2; setMode (0); }
+        showInfo (U ("AKKORDE: Taste halten – die Akkordfolge spielt. Rhythmus links (auch „ARP“), Folge in der Mitte, Quintenkreis rechts."));
+        resized();
+        repaint();
+        return;
+    }
+    page = juce::jlimit (0, 4, p);
+    view = page;
+    proc.apvts.state.setProperty ("page", page, nullptr);
+    proc.apvts.state.setProperty ("view", view, nullptr);
+    setP ("module", (float) (page == 1 ? FractalKeysProcessor::ModKosmos : page == 3 ? FractalKeysProcessor::ModDialog
+                             : page == 4 ? FractalKeysProcessor::ModVoices : FractalKeysProcessor::ModGenerator));
     setP ("dlgOn", page == 3 ? 1.0f : 0.0f);   // Dialog läuft auf seiner Seite
     setP ("voicesOn", page == 4 ? 1.0f : 0.0f);
     setP ("kosmosOn", page == 1 ? 1.0f : 0.0f);
@@ -2759,8 +2805,8 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     {
         g.setColour (bg.withAlpha (0.7f));
         g.fillRoundedRectangle (tabBar.toFloat(), 6.0f);
-        auto active = pageButtons[page].getBounds().toFloat();
-        const auto pc = page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : page == 3 ? green : page == 4 ? juce::Colour (0xffff8a5c) : page == 5 ? juce::Colour (0xff5b8cff) : juce::Colour (0xff4fe3c1);
+        auto active = (view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
+        const auto pc = view == 7 ? green : view == 8 ? juce::Colour (0xff4fe3c1) : view == 9 ? juce::Colour (0xffc9d1ec) : page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : page == 3 ? green : page == 4 ? juce::Colour (0xffff8a5c) : page == 5 ? juce::Colour (0xff5b8cff) : juce::Colour (0xff4fe3c1);
         g.setColour (pc.withAlpha (0.25f));
         g.fillRoundedRectangle (active.expanded (3.0f, 2.0f), 7.0f);
         g.setColour (pc);
@@ -2924,24 +2970,18 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (80));
-        for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+        for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
         // Werkzeuge oben neben den Seiten: MATRIX · AKKORDE · EINSTELLUNGEN (öffnen ihr Fenster unten, nochmal klicken = zu)
         t.removeFromLeft (18);
         const int topOrder[] = { 3, 2, 4 };
-        const int topW[] = { 104, 142, 150 };
+        const int topW[] = { 112, 120, 150 };
         const char* topNames[] = { "MATRIX", "AKKORDE", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
             const int i = topOrder[k];
-            auto rb = t.removeFromLeft (topW[k]);
-            dockTabs[i].setBounds (rb);
-            if (i == 2)
-            {
-                chordTabPower.setBounds (rb.withX (rb.getRight() - 30).withWidth (26).reduced (2, 3));
-                chordTabPower.toFront (false);
-            }
+            dockTabs[i].setBounds (t.removeFromLeft (topW[k]));
             t.removeFromLeft (6);
-            dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
+            dockTabs[i].setToggleState (view == i + 5, juce::dontSendNotification);
             dockTabs[i].setButtonText (U (topNames[k]));
         }
     }
@@ -2979,6 +3019,7 @@ void FractalKeysEditor::resized()
             lfoHandles[i].selected = (dock == 2 && lfoSel == i);
         }
     }
+    pageRect = fullDock() > 0 ? area : juce::Rectangle<int>();
     dockRect = {};
     if (dock > 0)
     {
@@ -2991,7 +3032,8 @@ void FractalKeysEditor::resized()
 
 void FractalKeysEditor::setDock (int d)
 {
-    dock = (dock == d) ? 0 : juce::jlimit (0, 5, d);
+    if (d >= 3) { setPage (d + 4); return; }   // AKKORDE / MATRIX / EINSTELLUNGEN = eigene Seiten
+    dock = (dock == d) ? 0 : juce::jlimit (0, 2, d);
     proc.apvts.state.setProperty ("dock", dock, nullptr);
     if (dock == 1) showInfo (U ("ARP: Power-Knopf am Reiter. Arpeggiert deine Tasten, Akkorde, die Akkordfolge oder das KOSMOS-Muster."));
     if (dock == 2) showInfo (U ("LFO: einen der 4 LFO-Griffe (unten rechts) mit der Maus auf einen beliebigen Regler ziehen = modulieren. Anklicken = LFO bearbeiten."));
@@ -3006,6 +3048,8 @@ void FractalKeysEditor::layoutDock()
 {
     dockFront.clear();
     dockBg.setVisible (dock > 0);
+    pageBg.setVisible (fullDock() > 0);
+    pageFront.clear();
     arpPanels[0] = arpPanels[1] = arpPanels[2] = arpPanels[3] = arpPanels[4] = {};
     panelArpSeq = {};
     for (auto& r : lfoCards) r = {};
@@ -3019,7 +3063,18 @@ void FractalKeysEditor::layoutDock()
                                                              &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3] })
         c->setVisible (false);
     for (auto& r : chordPanels) r = {};
-    auto front = [this] (juce::Component* c) { if (c != nullptr && c->isVisible()) dockFront.push_back (c); };
+    // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
+    layoutDockContent (fullDock(), pageRect, pageBg, pageFront);
+    layoutDockContent (dock, dockRect, dockBg, dockFront);
+    if (fullDock() > 0) { pageBg.toFront (false); for (auto* c : pageFront) c->toFront (false); }
+    dockBg.toFront (false);
+    for (auto* c : dockFront) c->toFront (false);
+    repaint();
+}
+
+void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect, juce::Component& bg, std::vector<juce::Component*>& frontList)
+{
+    auto front = [&frontList] (juce::Component* c) { if (c != nullptr && c->isVisible()) frontList.push_back (c); };
     auto frontId = [this, &front] (const juce::String& id)
     {
         auto it = ctrls.find (id);
@@ -3027,10 +3082,10 @@ void FractalKeysEditor::layoutDock()
         front (it->second.comp.get());
         front (it->second.label.get());
     };
-    if (dock == 0) { repaint(); return; }
-    dockBg.setBounds (dockRect);
-    auto area = dockRect.reduced (8, 6).withTrimmedTop (4);
-    if (dock == 1)
+    if (which == 0) return;
+    bg.setBounds (rect);
+    auto area = rect.reduced (8, 6).withTrimmedTop (4);
+    if (which == 1)
     {
         // ARP wie in Serum: GLOBAL | PATTERN | TRANSPOSE | PLAYBACK (+ RETRIGGER unter "MEHR")
         auto top = area.removeFromTop (arpMore ? 178 : 132);
@@ -3135,7 +3190,7 @@ void FractalKeysEditor::layoutDock()
                                                                  &arpMoreButton, &stepsSwitch, &arpView })
             front (c);
     }
-    else if (dock == 2)
+    else if (which == 2)
     {
         // Serum-Stil: links die 4 LFOs, Mitte die große Kurve, rechts alle Regler des gewählten LFO
         const int i = lfoSel;
@@ -3221,7 +3276,7 @@ void FractalKeysEditor::layoutDock()
         { c->setVisible (true); front (c); }
         lfoPencil.setToggleState (lfoScopes[(size_t) i]->pencil, juce::dontSendNotification);
     }
-    else if (dock == 4)
+    else if (which == 4)
     {
         matrixPanel = area;
         auto r = matrixPanel.reduced (10, 8).withTrimmedTop (20);
@@ -3237,7 +3292,7 @@ void FractalKeysEditor::layoutDock()
         for (auto* c : std::initializer_list<juce::Component*> { &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView }) { c->setVisible (true); front (c); }
         layoutMatrixRows();
     }
-    else if (dock == 5)
+    else if (which == 5)
     {
         const int pw = (area.getWidth() - 4 * 8) / 5;
         for (int k = 0; k < 5; ++k) { setPanels[k] = area.removeFromLeft (pw); area.removeFromLeft (8); }
@@ -3333,12 +3388,11 @@ void FractalKeysEditor::layoutDock()
         }
         {
             auto r = chordPanels[0].reduced (12, 8).withTrimmedTop (18);
-            place ("progOn", r.removeFromTop (24));
-            place ("progHear", r.removeFromTop (24));
-            place ("progFollow", r.removeFromTop (24));
-            r.removeFromTop (2);
+            // AKKORDE ist ein eigenes Modul (Seite = an): kein Ein/Aus, kein „hören/folgen“ mehr – nur Rhythmus und Eingangsnote
             place ("progRhythm", r.removeFromTop (46));
-            for (auto* id : { "progOn", "progHear", "progFollow", "progRhythm" }) { showCtrl (id, true); frontId (id); }
+            r.removeFromTop (6);
+            place ("progThru", r.removeFromTop (24));
+            for (auto* id : { "progRhythm", "progThru" }) { showCtrl (id, true); frontId (id); }
         }
         {
             auto r = chordPanels[1].reduced (12, 8).withTrimmedTop (18);
@@ -3388,20 +3442,19 @@ void FractalKeysEditor::layoutDock()
                                                                  &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel })
         { c->setVisible (true); front (c); }
     }
-    dockBg.toFront (false);
-    for (auto* c : dockFront) c->toFront (false);
-    repaint();
 }
 
-void FractalKeysEditor::paintDock (juce::Graphics& g)
+void FractalKeysEditor::paintDock (juce::Graphics& g) { paintDockContent (g, dock, dockRect); }
+
+void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Rectangle<int> rect)
 {
-    g.addTransform (juce::AffineTransform::translation ((float) -dockRect.getX(), (float) -dockRect.getY()));
-    const auto accent = dock == 1 ? magenta : dock == 2 ? lfoColour (lfoSel) : dock == 4 ? juce::Colour (0xff4fe3c1) : dock == 5 ? juce::Colour (0xffc9d1ec) : green;
+    g.addTransform (juce::AffineTransform::translation ((float) -rect.getX(), (float) -rect.getY()));
+    const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? juce::Colour (0xffc9d1ec) : green;
     g.setColour (bg);
-    g.fillRect (dockRect);
+    g.fillRect (rect);
     g.setColour (accent.withAlpha (0.6f));
-    g.fillRect (dockRect.getX(), dockRect.getY(), dockRect.getWidth(), 2);
-    if (dock == 1)
+    g.fillRect (rect.getX(), rect.getY(), rect.getWidth(), 2);
+    if (which == 1)
     {
         const char* t[] = { "GLOBAL", "PATTERN", "TRANSPOSE", "PLAYBACK", "RETRIGGER" };
         for (int i = 0; i < 5; ++i) if (! arpPanels[i].isEmpty()) drawPanel (g, arpPanels[i], t[i], magenta);
@@ -3411,13 +3464,13 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
         g.drawText (U ("Aktion/Tempo: klicken (⌥ = alle Steps) oder Mausrad · Chance: Balken ziehen · Oktave: hoch/runter ziehen · Nummer klicken = Anzahl Steps"),
                     arpView.getX(), arpView.getBottom() + 1, arpView.getWidth(), 14, juce::Justification::centredLeft);
     }
-    else if (dock == 2)
+    else if (which == 2)
     {
         drawPanel (g, lfoListPanel, "LFOs", lfoColour (lfoSel));
         drawPanel (g, lfoCards[lfoSel], proc.lfoName (lfoSel) + U ("  ·  Kurve"), lfoColour (lfoSel));
         drawPanel (g, lfoKnobPanel, U ("REGLER"), lfoColour (lfoSel));
     }
-    else if (dock == 4)
+    else if (which == 4)
     {
         drawPanel (g, matrixPanel, U ("MODULATIONS-MATRIX  ·  Quelle → Ziel → Stärke (±)  ·  alle Verbindungen"), juce::Colour (0xff4fe3c1));
         auto h = matrixView.getBounds().withHeight (14).translated (0, -15);
@@ -3429,7 +3482,7 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
         col (26, 92, "QUELLE"); col (122, 210, "ZIEL"); col (336, 84, "CC"); col (424, 120, "STÄRKE");
         colC (right - 246, 54, "LIVE"); colC (right - 193, 40, "KURVE"); colC (right - 158, 26, "AN"); colC (right - 128, 128, "SPRINGEN / ENTFERNEN");
     }
-    else if (dock == 5)
+    else if (which == 5)
     {
         const char* t[] = { "TEMPO / HOST", "LFO GLOBAL", "MODULATION", "OBERFLÄCHE", "STANDARD" };
         for (int k = 0; k < 5; ++k) drawPanel (g, setPanels[k], U (t[k]), juce::Colour (0xffc9d1ec));
@@ -3443,7 +3496,7 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
     }
     else
     {
-        drawPanel (g, panelChords, U ("AKKORD  ·  für gespielte Tasten"), green);
+        drawPanel (g, panelChords, U ("AKKORD-MODUS (GENERATOR)"), green);
         drawPanel (g, chordPanels[0], U ("WIEDERGABE"), green);
         drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala"), green);
         drawPanel (g, chordPanels[2], U ("QUINTENKREIS"), green);
@@ -3477,6 +3530,8 @@ juce::String FractalKeysEditor::ctrlIdAt (juce::Point<int> screenPos, juce::Comp
         auto* comp = kv.second.comp.get();
         if (comp == nullptr || ! comp->isVisible() || ! comp->getBounds().contains (lp)) continue;
         if (dock > 0 && dockRect.contains (lp) && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
+        if (fullDock() > 0 && pageRect.contains (lp) && std::find (pageFront.begin(), pageFront.end(), comp) == pageFront.end()
+            && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
         if (compOut != nullptr) *compOut = comp;
         return kv.first;
     }
@@ -3523,6 +3578,8 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
             if (n == 0) continue;
             // von der aufgeklappten Leiste verdeckt?
             if (dock > 0 && comp->getBounds().intersects (dockRect) && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
+            if (fullDock() > 0 && comp->getBounds().intersects (pageRect) && std::find (pageFront.begin(), pageFront.end(), comp) == pageFront.end()
+                && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
             if (auto* sl = dynamic_cast<juce::Slider*> (comp))
             {
                 auto kb = sl->getBounds().toFloat();
@@ -3696,7 +3753,7 @@ void FractalKeysEditor::layoutMatrixRows()
     }
     matrixContent.setSize (w, std::max (y, 10));
     matrixContent.repaint();
-    if (shown == 0 && dock == 4)
+    if (shown == 0 && (dock == 4 || fullDock() == 4))
         showInfo (onlyActive ? U ("Noch keine Modulation: einen LFO-Griff (unten rechts) auf einen Regler ziehen – oder „+ VERBINDUNG“.")
                              : U ("Nichts gefunden."));
 }
@@ -3724,7 +3781,7 @@ void FractalKeysEditor::pickParamForSlot (int slot, juce::Component* anchor)
 void FractalKeysEditor::showInMatrix (int slot)
 {
     matrixHighlight = slot;
-    if (dock != 4) { dock = 0; setDock (4); }
+    if (view != 8) setPage (8);
     layoutMatrixRows();
     if (slot >= 0 && slot < (int) matrixRows.size() && matrixRows[(size_t) slot]->isVisible())
     {
@@ -4246,7 +4303,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                        "arpRepeats", "arpOffset", "arpSteps" };
     static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
     for (auto* id : chordIds) showCtrl (id, false);
-    for (auto* id : { "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
+    for (auto* id : { "progOn", "progThru", "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
                       "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
@@ -4261,13 +4318,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
                                     "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgThruCv", "dlgExport", "dlgTwoTracks" };
     for (auto* id : dlgIds) showCtrl (id, false);
-    for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
-    for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesView }) c->setVisible (page == 4);
+    for (auto* c : std::initializer_list<juce::Component*> { &dlgNew, &dialogView }) c->setVisible (page == 3);
+    dlgPower.setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &voicesView }) c->setVisible (page == 4);
+    voicesPower.setVisible (false);
     voicesNew.setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &voiceDice, &voiceMutate, &voiceEvolve, &voiceReset, &voiceLfo, &voiceNet,
                                                              &voiceModeBtn[0], &voiceModeBtn[1], &voiceSubTabs[0], &voiceSubTabs[1], &voiceSubTabs[2], &voiceSubTabs[3] })
         c->setVisible (false);
-    for (auto* id : { "vgMode", "vgSeg", "vgMax", "vgRotate", "vgChaos", "vgDens", "vgRest", "vgNoteProb", "vgOverlap", "vgSilence", "vgDensEvo",
+    for (auto* id : { "vgRateMul", "vgMode", "vgSeg", "vgMax", "vgRotate", "vgChaos", "vgDens", "vgRest", "vgNoteProb", "vgOverlap", "vgSilence", "vgDensEvo",
                       "vgHarm", "vgTension", "vgEvoSpeed", "vgMutProb", "vgComplex", "vgRepeat", "vgVariation", "vgMemory", "vgRecursion", "vgMethod",
                       "vgRhythm", "vgGate", "vgVel", "vgOct" }) showCtrl (id, false);
     for (auto& r : voicePanels) r = {};
@@ -4320,8 +4379,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         {
             auto r = dlgPanels[0].reduced (12).withTrimmedTop (22);
             auto row = r.removeFromTop (28);
-            dlgPower.setBounds (row.removeFromLeft (90).reduced (0, 1));
-            row.removeFromLeft (8);
+            dlgPower.setVisible (false);   // Seite = an (exklusive Module)
             dlgNew.setButtonText (dm == 1 ? U ("NEUE WEGE") : U ("NEU ANTWORTEN"));
             dlgNew.setBounds (row.removeFromLeft (130).reduced (0, 1));
             row.removeFromLeft (8);
@@ -4388,7 +4446,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
         // Kopfzeile: Power · DICE · MUTATE · EVOLVE · RESET · LFO-Ziele … CREATIVE | ADVANCED
         auto head = a.removeFromTop (32);
-        voicesPower.setBounds (head.removeFromLeft (96).reduced (0, 1));
+        voicesPower.setVisible (false);   // Seite = an (exklusive Module)
         head.removeFromLeft (8);
         voiceDice.setBounds (head.removeFromLeft (124).reduced (0, 1));
         head.removeFromLeft (6);
@@ -4416,6 +4474,9 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         showCtrl ("expLoops", true);
         place ("vTracks", right.removeFromTop (26));
         showCtrl ("vTracks", true);
+        right.removeFromTop (10);
+        place ("vgRateMul", right.removeFromTop (46));   // gemeinsames Tempo – in jeder Ansicht sichtbar
+        showCtrl ("vgRateMul", true);
         a.removeFromRight (8);
         if (voiceUi > 0)
         {
@@ -5235,7 +5296,7 @@ void FractalKeysEditor::timerCallback()
     }
     if (scalePads.isVisible() && proc.playingChord.load() != lastPlayingChordUi) { lastPlayingChordUi = proc.playingChord.load(); scalePads.repaint(); progStrip.repaint(); }
     if (dock == 2) { lfoScopes[(size_t) lfoSel]->repaint(); for (auto& lr : lfoRows) lr->repaint(); }
-    if (dock == 4) for (auto& mr : matrixRows) if (mr->isVisible()) mr->repaint();
+    if (fullDock() == 4) for (auto& mr : matrixRows) if (mr->isVisible()) mr->repaint();
     if (flashComp != nullptr)
     {
         repaint (flashComp->getBounds().expanded (10));

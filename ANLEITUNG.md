@@ -448,3 +448,17 @@ Die Stern-Reise klingt wieder genau wie im Original (7 Kapitel).
 **Lead – VARIATION ▾:** Stärke 20/50/80 %, was sich ändert (Töne + Rhythmus / nur Töne / nur Rhythmus), Form (frei, aufwärts, abwärts, Bogen, Welle), Komplexität (einfach, harmonisch, komplex), Grenzen (wie Original, eng, weit). VARIATION ERZEUGEN erzeugt jedes Mal eine neue Variante aus dem Original, ORIGINAL holt es zurück. Mit Auswahl ändern sich nur diese Noten. Tonart und Skala bleiben immer.
 
 **Bedienung:** Undo/Redo nur als Pfeile ↶ ↷, Würfel nur als Symbol, die Anzeige „x von y“ ist ausgeblendet.
+
+## Entwicklungsschritt 1 – Seiten und exklusive Module
+
+**Seiten oben:** GENERATOR · KOSMOS · DIALOG · STIMMEN · MATRIX · AKKORDE · EINSTELLUNGEN. Unten bleiben ARP und LFO als aufklappbare Werkzeuge (auch über jeder Seite).
+
+**Musik-Module (immer genau eins aktiv):** GENERATOR, KOSMOS, DIALOG, STIMMEN, AKKORDE. Die gewählte Seite ist das aktive Modul – ein Wechsel beendet alle klingenden Noten des vorigen Moduls, nichts läuft im Hintergrund weiter. Gilt auch ohne geöffnetes Plugin-Fenster (das Modul wird im Projekt gespeichert).
+
+**Werkzeug-Seiten:** MATRIX und EINSTELLUNGEN erzeugen keine Noten – das zuletzt gewählte Musik-Modul läuft weiter, damit du beim Einstellen hörst.
+
+**AKKORDE (eigene Seite):** Taste halten = die Akkordfolge spielt. Kein eigener Ausschalter mehr. Rhythmus: Fläche, Psy-Stabs, Trance-Gate, Pumpen, Gebrochen, Arpeggio auf/ab/8tel, Stabs 3-3-2 und neu **ARP** (der Arpeggiator spielt die Akkorde mit seinen Einstellungen). Der AKKORDE-Modus im GENERATOR (Taste = Akkord) bleibt unverändert; seine Akkord-Art steht links auf der AKKORDE-Seite.
+
+**Eingangsnote:** In STIMMEN und AKKORDE ist deine gedrückte Taste standardmäßig nicht zu hören (nur Steuerung). „Eigene Noten hören“ schaltet sie dazu.
+
+**STIMMEN – Tempo aller Stimmen:** rechts unter dem Export. ¼, ½, punktiert, 1×, triolisch, 2×, 4× – alle Stimmen werden proportional schneller/langsamer, ihre eigenen Tempi und Verhältnisse bleiben, immer im DAW-Takt.

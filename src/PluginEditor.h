@@ -276,6 +276,8 @@ private:
     void setPage (int p);
     juce::TextButton arpButton { "ARP" };
     juce::TextButton panicButton { "PANIC" };
+    bool arpMore = false;
+    juce::TextButton arpMoreButton { juce::String::fromUTF8 ("MEHR ▸") };
     GlowSwitch stepsSwitch { juce::String::fromUTF8 ("STEPS AN"), juce::String::fromUTF8 ("STEPS AUS"), juce::Colour (0xffb9a8ff) };
     GlowSwitch arpTabPower { "ARP", "ARP", juce::Colour (0xff6bea6b), true };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> stepsSwitchAtt, arpTabPowerAtt;

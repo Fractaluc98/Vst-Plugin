@@ -810,9 +810,9 @@ ArpStepView::StatusLayout ArpStepView::statusLayout() const
     StatusLayout S;
     auto r = layout().rows[RowStatus].withTrimmedLeft (4.0f).withTrimmedRight (2.0f).reduced (0.0f, 1.0f);
     S.amount = r.removeFromRight (78.0f); r.removeFromRight (4.0f);
-    S.evolve = r.removeFromRight (70.0f); r.removeFromRight (4.0f);
-    S.randomize = r.removeFromRight (90.0f); r.removeFromRight (4.0f);
-    S.tools = r.removeFromRight (84.0f); r.removeFromRight (10.0f);
+    S.evolve = r.removeFromRight (84.0f); r.removeFromRight (4.0f);
+    S.randomize = r.removeFromRight (66.0f); r.removeFromRight (4.0f);
+    S.tools = r.removeFromRight (96.0f); r.removeFromRight (10.0f);
     const float w = (r.getWidth() - 6.0f * 4.0f) / 7.0f;
     for (auto& c : S.chips) { c = r.removeFromLeft (w); r.removeFromLeft (4.0f); }
     return S;
@@ -878,27 +878,26 @@ void ArpStepView::paint (juce::Graphics& g)
         const int shift = proc.param ("arpShift");
         const int retrig = proc.param ("arpRetrig");
         static const char* retrigShort[] = { "Launch", "jede Note", "1 Takt", "2 Takte", "4 Takte" };
-        struct Chip { juce::String label; bool active; };
-        const Chip chips[7] = {
-            { "PATTERN " + juce::String::fromUTF8 (muster == 0 ? "aus" : psy::musterNames()[(size_t) juce::jlimit (0, 6, muster)]).upToFirstOccurrenceOf (" ", false, false), on && muster != 0 },
-            { "TRANSPOSE " + (shift == 0 ? juce::String ("0") : (shift > 0 ? "+" : "") + juce::String (shift)), on && shift != 0 },
-            { juce::String::fromUTF8 (playing >= 0 && on ? "PLAYBACK ▶" : "PLAYBACK"), on && playing >= 0 },
-            { juce::String ("RETRIG ") + retrigShort[juce::jlimit (0, 4, retrig)], on && retrig != 0 },
-            { "HOLD", proc.flag ("latch") },
-            { "TRIPLET", on && proc.flag ("arpTrip") && ! hz },     // im Hz-Modus wirkt Triole nicht -> aus
-            { "DOTTED", on && proc.flag ("arpDot") && ! hz } };
-        for (int i = 0; i < 7; ++i)
+        // eine klare Zeile statt vieler Lämpchen: was der Arp gerade macht
+        juce::ignoreUnused (hz, muster);
+        juce::String sum;
+        if (! on) sum = juce::String::fromUTF8 ("ARP aus");
+        else
         {
-            const auto c = S.chips[i];
-            g.setColour (chips[i].active ? StepCol::on.withAlpha (0.22f) : juce::Colour (0xff10182c));
-            g.fillRoundedRectangle (c, 4.0f);
-            g.setColour (chips[i].active ? StepCol::on : StepCol::off);
-            g.drawRoundedRectangle (c.reduced (0.5f), 4.0f, chips[i].active ? 1.4f : 0.8f);
-            g.fillEllipse (c.getX() + 6.0f, c.getCentreY() - 3.0f, 6.0f, 6.0f);
-            g.setColour (chips[i].active ? juce::Colours::white : dim.withAlpha (0.7f));
-            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-            g.drawFittedText (chips[i].label, c.withTrimmedLeft (15.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            sum << juce::String::fromUTF8 (proc.apvts.getParameter ("arpMode")->getCurrentValueAsText().toRawUTF8())
+                << juce::String::fromUTF8 ("  ·  ") << proc.apvts.getParameter (proc.flag ("arpHzMode") ? "arpHz" : "arpRate")->getCurrentValueAsText()
+                << juce::String::fromUTF8 ("  ·  ") << juce::String (proc.param ("arpOct")) << (proc.param ("arpOct") == 1 ? " Oktave" : " Oktaven");
+            if (shift != 0) sum << juce::String::fromUTF8 ("  ·  Transpose ") << (shift > 0 ? "+" : "") << juce::String (shift);
+            if (retrig != 0) sum << juce::String::fromUTF8 ("  ·  Retrigger ") << retrigShort[juce::jlimit (0, 4, retrig)];
+            if (proc.flag ("latch")) sum << juce::String::fromUTF8 ("  ·  Halten");
+            if (! proc.flag ("arpStepsOn")) sum << juce::String::fromUTF8 ("  ·  Steps aus");
         }
+        auto chipArea = S.chips[0].getUnion (S.chips[6]);
+        g.setColour (on ? StepCol::on : StepCol::off);
+        g.fillEllipse (chipArea.getX() + 4.0f, chipArea.getCentreY() - 4.0f, 8.0f, 8.0f);
+        g.setColour (on ? juce::Colours::white : dim);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawFittedText (sum, chipArea.withTrimmedLeft (18.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
         auto button = [&] (juce::Rectangle<float> b, const juce::String& t, juce::Colour col)
         {
             g.setColour (col.withAlpha (0.25f));
@@ -909,9 +908,9 @@ void ArpStepView::paint (juce::Graphics& g)
             g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
             g.drawText (t, b, juce::Justification::centred);
         };
-        button (S.tools, juce::String::fromUTF8 ("PATTERN ▾"), cyan);
-        button (S.randomize, "RANDOMIZE", magenta);
-        button (S.evolve, "EVOLVE", gold);
+        button (S.tools, juce::String::fromUTF8 ("WERKZEUGE ▾"), cyan);
+        button (S.randomize, juce::String::fromUTF8 ("ZUFALL"), magenta);
+        button (S.evolve, juce::String::fromUTF8 ("ENTWICKELN"), gold);
         const float amt = proc.value ("arpEvoAmt");
         g.setColour (juce::Colour (0xff10182c));
         g.fillRoundedRectangle (S.amount, 4.0f);
@@ -919,7 +918,7 @@ void ArpStepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (S.amount.withWidth (S.amount.getWidth() * amt), 4.0f);
         g.setColour (text);
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-        g.drawText ("EVO " + juce::String (juce::roundToInt (amt * 100.0f)) + " %", S.amount, juce::Justification::centred);
+        g.drawText (juce::String::fromUTF8 ("Stärke ") + juce::String (juce::roundToInt (amt * 100.0f)) + " %", S.amount, juce::Justification::centred);
     }
 
     // Zeilen-Beschriftung mit Akzent
@@ -1387,6 +1386,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         arpView.repaint();
     };
     addChildComponent (stepsSwitch);
+    arpMore = (bool) proc.apvts.state.getProperty ("arpMore", false);
+    arpMoreButton.setTooltip (U ("Profi-Regler ein-/ausblenden: Launch Quant, Hz/Triole/Punktiert, Transpose-Richtung, Thru, Offset, Repeats, Retrigger, Swing"));
+    arpMoreButton.onClick = [this] { arpMore = ! arpMore; proc.apvts.state.setProperty ("arpMore", arpMore, nullptr); resized(); repaint(); };
+    addChildComponent (arpMoreButton);
     arpTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpTabPower);
     arpTabPower.setTooltip (U ("Arp an/aus"));
     arpTabPower.onClick = [this] { showInfo (arpTabPower.getToggleState() ? U ("ARP an.") : U ("ARP aus.")); arpView.repaint(); };
@@ -2398,6 +2401,7 @@ void FractalKeysEditor::resized()
     for (auto* id : arpTopIds) showCtrl (id, false);
     for (auto* id : patIds)   showCtrl (id, genView);
     stepsSwitch.setVisible (page == 2);
+    arpMoreButton.setVisible (page == 2);
     for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
         c->setVisible (page == 2);
     panelChords = panelArp = panelPattern = {};
@@ -2504,14 +2508,17 @@ void FractalKeysEditor::resized()
     }
     else
     {
-        // ARP wie in Serum: GLOBAL | PATTERN | TRANSPOSE | PLAYBACK | RETRIGGER
-        auto top = area.removeFromTop (178);
-        const int w[] = { 220, 270, 200, 0, 160 };
+        // ARP wie in Serum: GLOBAL | PATTERN | TRANSPOSE | PLAYBACK (+ RETRIGGER unter "MEHR")
+        auto top = area.removeFromTop (arpMore ? 178 : 132);
+        arpMoreButton.setBounds (top.getRight() - 96, top.getY() + 4, 92, 20);
+        arpMoreButton.setButtonText (arpMore ? U ("WENIGER ▴") : U ("MEHR ▸"));
+        const int w[] = { 220, arpMore ? 270 : 330, 200, 0, 160 };
         arpPanels[0] = top.removeFromLeft (w[0]); top.removeFromLeft (6);
         arpPanels[1] = top.removeFromLeft (w[1]); top.removeFromLeft (6);
         arpPanels[2] = top.removeFromLeft (w[2]); top.removeFromLeft (6);
-        arpPanels[4] = top.removeFromRight (w[4]); top.removeFromRight (6);
+        if (arpMore) { arpPanels[4] = top.removeFromRight (w[4]); top.removeFromRight (6); }
         arpPanels[3] = top;
+        const bool hz = proc.flag ("arpHzMode");
         {
             auto r = arpPanels[0].reduced (12).withTrimmedTop (22);
             auto row = r.removeFromTop (26);
@@ -2523,50 +2530,64 @@ void FractalKeysEditor::resized()
             arpPower.setBounds (row2.removeFromLeft (64).reduced (0, 1));
             row2.removeFromLeft (8);
             place ("latch", row2);
-            r.removeFromTop (2);
-            place ("arpLaunchQ", r.removeFromTop (46).withWidth (150));
+            if (arpMore) { r.removeFromTop (2); place ("arpLaunchQ", r.removeFromTop (46).withWidth (150)); }
         }
         {
             auto r = arpPanels[1].reduced (12).withTrimmedTop (22);
-            auto row = r.removeFromTop (46);
+            auto row = arpMore ? r.removeFromTop (46) : r.withHeight (46).withWidth (r.getWidth() - 166);
+            if (! arpMore) r.removeFromLeft (r.getWidth() - 166);
             arpShapeNext.setBounds (row.removeFromRight (24).withTrimmedTop (18));
             arpShapePrev.setBounds (row.removeFromRight (24).withTrimmedTop (18));
             place ("arpMode", row.withTrimmedRight (4));
-            r.removeFromTop (4);
+            if (arpMore) r.removeFromTop (4);
             auto row2 = r.removeFromTop (84);
-            const bool hz = proc.flag ("arpHzMode");
-            showCtrl ("arpRate", ! hz); showCtrl ("arpHz", hz);
             place (hz ? "arpHz" : "arpRate", row2.removeFromLeft (80));
             place ("arpOct", row2.removeFromLeft (80));
-            auto tg = row2.withTrimmedLeft (6);
-            place ("arpHzMode", tg.removeFromTop (26));
-            place ("arpTrip", tg.removeFromTop (26));
-            place ("arpDot", tg.removeFromTop (26));
+            if (arpMore)
+            {
+                auto tg = row2.withTrimmedLeft (6);
+                place ("arpHzMode", tg.removeFromTop (26));
+                place ("arpTrip", tg.removeFromTop (26));
+                place ("arpDot", tg.removeFromTop (26));
+            }
         }
         {
             auto r = arpPanels[2].reduced (12).withTrimmedTop (22);
-            place ("arpTrans", r.removeFromTop (46));
-            r.removeFromTop (4);
-            auto row = r.removeFromTop (84);
+            if (arpMore) { place ("arpTrans", r.removeFromTop (46)); r.removeFromTop (4); }
+            auto row = r.removeFromTop (arpMore ? 84 : 84);
             place ("arpShift", row.removeFromLeft (90));
             place ("arpRange", row.removeFromLeft (90));
         }
         {
             auto r = arpPanels[3].reduced (10).withTrimmedTop (22);
-            place ("arpThru", r.removeFromTop (24).withWidth (120));
+            if (arpMore) place ("arpThru", r.removeFromTop (24).withWidth (120));
             auto row = r.removeFromTop (84);
-            const int kw = row.getWidth() / 4;
-            for (auto* id : { "arpOffset", "arpRepeats", "arpGate", "arpChance" }) place (id, row.removeFromLeft (kw));
+            if (arpMore)
+            {
+                const int kw = row.getWidth() / 4;
+                for (auto* id : { "arpOffset", "arpRepeats", "arpGate", "arpChance" }) place (id, row.removeFromLeft (kw));
+            }
+            else
+            {
+                const int kw = std::min (96, row.getWidth() / 2);
+                for (auto* id : { "arpGate", "arpChance" }) place (id, row.removeFromLeft (kw));
+            }
         }
+        if (arpMore)
         {
             auto r = arpPanels[4].reduced (12).withTrimmedTop (22);
             place ("arpRetrig", r.removeFromTop (46));
             place ("swing", r.removeFromTop (84).withWidth (80));
         }
-        for (auto* id : arpTopIds) showCtrl (id, true);
-        showCtrl ("swing", true);
-        showCtrl (proc.flag ("arpHzMode") ? "arpRate" : "arpHz", false);
+        // sichtbar: Wichtiges immer, Profi-Regler nur mit MEHR
+        static const char* basicIds[] = { "latch", "arpMode", "arpOct", "arpShift", "arpRange", "arpGate", "arpChance" };
+        static const char* moreIds[]  = { "arpLaunchQ", "arpHzMode", "arpTrip", "arpDot", "arpTrans", "arpThru", "arpOffset", "arpRepeats", "arpRetrig", "swing" };
+        for (auto* id : basicIds) showCtrl (id, true);
+        for (auto* id : moreIds) showCtrl (id, arpMore);
+        showCtrl ("arpRate", ! hz);
+        showCtrl ("arpHz", hz);
         showCtrl ("arpOn", false);
+        showCtrl ("arpSteps", true);
     }
     area.removeFromTop (8);
 

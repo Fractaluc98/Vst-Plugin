@@ -159,6 +159,7 @@ public:
         styleBtn (stopB, "■", "Stop: dieser Generator pausiert");
         styleBtn (resetB, "↺", "Reset: zurück zum Ausgangsmotiv");
         styleBtn (detailB, "DETAIL", "Alle Einstellungen und große Ansicht");
+        detailB.setColour (juce::TextButton::buttonColourId, c.withAlpha (0.25f));
         startB.onClick = [this] { proc.genStart (k); repaint(); };
         stopB.onClick  = [this] { proc.genStop (k); repaint(); };
         resetB.onClick = [this] { proc.genReset (k); repaint(); };
@@ -190,20 +191,24 @@ public:
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (8, 6);
-        auto head = r.removeFromTop (22);
+        auto r = getLocalBounds().reduced (7, 5);
+        auto head = r.removeFromTop (20);
         onSw.setBounds (head.removeFromRight (40).reduced (0, 1));
-        r.removeFromTop (2);
-        auto btns = r.removeFromTop (22);
-        startB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (3);
-        stopB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (3);
-        resetB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (6);
-        detailB.setBounds (btns);
+        head.removeFromRight (3);
+        detailB.setBounds (head.removeFromRight (46).reduced (0, 1));
+        nameArea = head;
         r.removeFromTop (3);
-        view = r.removeFromTop (std::max (26, r.getHeight() - 6 * 17 - 4));
+        auto btns = r.removeFromTop (20);
+        startB.setBounds (btns.removeFromLeft (24)); btns.removeFromLeft (2);
+        stopB.setBounds (btns.removeFromLeft (24)); btns.removeFromLeft (2);
+        resetB.setBounds (btns.removeFromLeft (24)); btns.removeFromLeft (4);
+        rate.setBounds (btns);
         r.removeFromTop (3);
-        rate.setBounds (r.removeFromTop (18));
-        for (auto& x : sliders) { r.removeFromTop (1); x.setBounds (r.removeFromTop (16)); }
+        const int sh = juce::jlimit (12, 16, (r.getHeight() - 26) / 5 - 1);
+        auto sl = r.removeFromBottom (5 * (sh + 1));
+        for (auto& x : sliders) { x.setBounds (sl.removeFromTop (sh)); sl.removeFromTop (1); }
+        r.removeFromBottom (3);
+        view = r;
     }
 
     void paint (juce::Graphics& g) override
@@ -218,8 +223,7 @@ public:
         const auto s = proc.generatorSlot (k);
         g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a93b0));
         g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]), b.reduced (9.0f, 6.0f).removeFromTop (22.0f).withTrimmedRight (44.0f),
-                    juce::Justification::centredLeft);
+        g.drawFittedText (juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]), nameArea, juce::Justification::centredLeft, 1, 0.8f);
         // Mini-Anzeige: die Noten dieses Durchlaufs, Abspielposition, Abschnitt der Reise
         auto v = view.toFloat();
         g.setColour (juce::Colour (0xff050914));
@@ -268,7 +272,7 @@ private:
     juce::TextButton startB, stopB, resetB, detailB;
     juce::Slider sliders[5];
     juce::ComboBox rate;
-    juce::Rectangle<int> view;
+    juce::Rectangle<int> view, nameArea;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> atts[5];
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAtt;

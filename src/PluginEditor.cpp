@@ -2900,7 +2900,7 @@ void FractalKeysEditor::resized()
         // Werkzeuge oben neben den Seiten: MATRIX · AKKORDE · EINSTELLUNGEN (öffnen ihr Fenster unten, nochmal klicken = zu)
         t.removeFromLeft (18);
         const int topOrder[] = { 3, 2, 4 };
-        const int topW[] = { 104, 112, 150 };
+        const int topW[] = { 104, 142, 150 };
         const char* topNames[] = { "MATRIX", "AKKORDE", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
@@ -2909,12 +2909,12 @@ void FractalKeysEditor::resized()
             dockTabs[i].setBounds (rb);
             if (i == 2)
             {
-                chordTabPower.setBounds (rb.removeFromRight (26).reduced (2, 3).translated (-2, 0));
+                chordTabPower.setBounds (rb.withX (rb.getRight() - 30).withWidth (26).reduced (2, 3));
                 chordTabPower.toFront (false);
             }
             t.removeFromLeft (6);
             dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
-            dockTabs[i].setButtonText (U (topNames[k]) + (i == 2 ? juce::String ("     ") : juce::String()));
+            dockTabs[i].setButtonText (U (topNames[k]));
         }
     }
     area.removeFromTop (6);

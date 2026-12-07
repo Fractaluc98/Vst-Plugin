@@ -233,25 +233,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     for (int k = 1; k <= kNumGen; ++k)
     {
         const juce::String p = "g" + juce::String (k);
-        static const int defType[] = { 0, 1, 6, 5 };
-        static const int defOut[] = { 0, 1, 2, 3 };
+        const int defType = psy::gen::centralOrder()[(size_t) (k - 1)];
+        // sinnvolle Startwerte je Generator: Akkord-Generatoren als Arpeggio/Harmonie, die anderen als Melodie
+        const int defOutK = defType == psy::gen::TriadGen ? 1 : defType == psy::gen::ConcentricCircles ? 0 : 0;
+        const int defRate = defType == psy::gen::TriadGen ? 3 : defType == psy::gen::ConcentricCircles ? 4 : (defType == psy::gen::HelixEndless || defType == psy::gen::TerzDNA) ? 5 : 4;
         auto id = [&] (const char* suf) { return (p + suf).toStdString(); };
         auto nm = [&] (const char* suf) { return ("Gen " + juce::String (k) + " " + suf).toStdString(); };
-        boolean (id ("On").c_str(), nm ("an").c_str(), k == 1);
+        boolean (id ("On").c_str(), nm ("an").c_str(), k == 2);   // Start: Torus an
         boolean (id ("Mute").c_str(), nm ("Mute").c_str(), false);
         boolean (id ("Solo").c_str(), nm ("Solo").c_str(), false);
-        choice (id ("Type").c_str(), nm ("Generator").c_str(), toSA (psy::gen::typeNames()), defType[k - 1]);
-        choice (id ("Out").c_str(), nm ("Output").c_str(), toSA (psy::gen::outputNames()), defOut[k - 1]);
-        choice (id ("Rate").c_str(), nm ("Tempo").c_str(), toSA (psy::gen::rateNames()), k == 1 ? 4 : k == 2 ? 3 : k == 3 ? 5 : 2);
+        choice (id ("Type").c_str(), nm ("Generator").c_str(), toSA (psy::gen::typeNames()), defType);
+        choice (id ("Out").c_str(), nm ("Output").c_str(), toSA (psy::gen::outputNames()), defOutK);
+        choice (id ("Rate").c_str(), nm ("Tempo").c_str(), toSA (psy::gen::rateNames()), defRate);
         choice (id ("Mult").c_str(), nm ("Multiplikator").c_str(), toSA (psy::gen::multNames()), 2);
         real (id ("Hz").c_str(), nm ("Hz").c_str(), 0.25f, 32.0f, 8.0f);
-        integer (id ("Oct").c_str(), nm ("Oktave").c_str(), -3, 3, k == 4 ? -1 : 0);
+        integer (id ("Oct").c_str(), nm ("Oktave").c_str(), -3, 3, 0);
         real (id ("Vel").c_str(), nm ("Velocity").c_str(), 0.05f, 1.0f, 0.85f);
         real (id ("Dens").c_str(), nm ("Dichte").c_str(), 0.0f, 1.0f, 0.75f);
         real (id ("Prob").c_str(), nm ("Chance").c_str(), 0.0f, 1.0f, 1.0f);
         real (id ("Crea").c_str(), nm ("Kreativität").c_str(), 0.0f, 1.0f, 0.5f);
         real (id ("Chaos").c_str(), nm ("Chaos").c_str(), 0.0f, 1.0f, 0.3f);
-        real (id ("Evo").c_str(), nm ("Evolution").c_str(), 0.0f, 1.0f, 0.3f);
+        real (id ("Evo").c_str(), nm ("Evolution").c_str(), 0.0f, 1.0f, 0.5f);
+        real (id ("Intel").c_str(), nm ("Intelligenz").c_str(), 0.0f, 1.0f, 0.7f);
+        choice (id ("EvoDiv").c_str(), nm ("Reise-Tempo").c_str(), toSA (psy::gen::evoDivNames()), 0);
         integer (id ("Int").c_str(), nm ("Intervall-Bereich").c_str(), 1, 7, 4);
         integer (id ("Ch").c_str(), nm ("MIDI-Kanal").c_str(), 1, 16, 1);
         integer (id ("Off").c_str(), nm ("Startversatz (16tel)").c_str(), 0, 15, 0);
@@ -342,6 +346,8 @@ FractalKeysProcessor::FractalKeysProcessor()
         lfoPhaseUi[(size_t) a] = 0.0f;
     }
     for (auto& v : slotValUi) v = 0.0f;
+    for (auto& r : gRun) r = true;
+    for (auto& b : gPassBase) b = 0;
     lastLfoCC.fill (-1);
     pattern = isLead() ? makeLeadPattern() : generator.generate (currentGeneratorSettings(), currentKey().size());
     history.push (pattern);
@@ -948,8 +954,8 @@ psy::gen::Slot FractalKeysProcessor::generatorSlot (int k) const
     auto f = [&] (const char* suf) { return apvts.getRawParameterValue (p + suf)->load(); };
     auto i = [&] (const char* suf) { return (int) std::lround (f (suf)); };
     psy::gen::Slot s;
-    s.on = f ("On") > 0.5f;
-    s.type = i ("Type");
+    s.on = f ("On") > 0.5f && gRun[(size_t) k].load();
+    s.type = psy::gen::centralOrder()[(size_t) juce::jlimit (0, kNumGen - 1, k)];   // jede Karte = ein fester Generator
     s.output = i ("Out");
     const int rate = i ("Rate");
     s.stepBeats = rate == 14 ? juce::jlimit (1.0 / 256.0, 8.0, lastBpm.load() / 60.0 / (double) f ("Hz"))   // frei in Hz
@@ -962,6 +968,8 @@ psy::gen::Slot FractalKeysProcessor::generatorSlot (int k) const
     s.creativity = f ("Crea");
     s.chaos = f ("Chaos");
     s.evolution = f ("Evo");
+    s.intelligence = f ("Intel");
+    s.evoDiv = i ("EvoDiv");
     s.intervalRange = i ("Int");
     s.offsetBeats = 0.25 * i ("Off");
     s.phase = f ("Phase");
@@ -973,14 +981,14 @@ psy::gen::Slot FractalKeysProcessor::generatorSlot (int k) const
     return s;
 }
 
-std::vector<std::vector<psy::gen::Event>> FractalKeysProcessor::renderGenerators (int rootNote, int pass) const
+std::vector<std::vector<psy::gen::Event>> FractalKeysProcessor::renderGenerators (int rootNote, int pass, bool fromStart) const
 {
     std::vector<psy::gen::Slot> slots;
     std::vector<bool> mute, solo;
     for (int k = 0; k < kNumGen; ++k)
     {
         auto s = generatorSlot (k);
-        s.pass = pass;
+        s.pass = fromStart ? pass : std::max (0, pass - gPassBase[(size_t) k].load());   // jede Reise zählt ab ihrem Start / Reset
         slots.push_back (s);
         mute.push_back (flag (("g" + juce::String (k + 1) + "Mute").toRawUTF8()));
         solo.push_back (flag (("g" + juce::String (k + 1) + "Solo").toRawUTF8()));
@@ -994,6 +1002,7 @@ int FractalKeysProcessor::generatorHash() const
     uint32_t h = 2166136261u;
     for (auto* v : genParamPtrs) { h ^= (uint32_t) std::lround (v->load() * 1000.0f); h *= 16777619u; }
     h ^= (uint32_t) std::lround (lastBpm.load() * 10.0);
+    for (int k = 0; k < kNumGen; ++k) { h ^= (uint32_t) (gRun[(size_t) k].load() ? 1 : 0) + 31u * (uint32_t) gPassBase[(size_t) k].load(); h *= 16777619u; }
     return (int) (h ^ gSeed.load());
 }
 
@@ -1045,7 +1054,7 @@ void FractalKeysProcessor::runGenerators (double beatFrom, double beatTo, int sa
     int root = -1;
     if (! keys.empty()) root = inputRootNote (keys);
     else if (flag ("gAuto") && hostPlaying) root = 60 + currentKey().root + (baseOctave() - 3) * 12;
-    if (root < 0) { gRunning = false; gPlayPos = -1.0; return; }
+    if (root < 0) { gRunning = false; gPlayPos = -1.0; gPass = 0; gPassUi = 0; for (auto& b : gPassBase) b = 0; return; }
 
     constexpr double cycle = 16.0;
     auto rebuild = [this] (int r, int pass)
@@ -1122,6 +1131,7 @@ void FractalKeysProcessor::runGenerators (double beatFrom, double beatTo, int sa
         rebuild (root, ++gPass);
     }
     gPlayPos = std::fmod (std::max (0.0, beatFrom - gCycleStart), cycle);
+    gPassUi = gPass;
 }
 
 void FractalKeysProcessor::publishGenView (int root)
@@ -1131,6 +1141,89 @@ void FractalKeysProcessor::publishGenView (int root)
     v.root = root;
     const juce::SpinLock::ScopedLockType sl (gLock);
     gView = std::move (v);
+}
+
+void FractalKeysProcessor::genStart (int k)
+{
+    if (k < 0 || k >= kNumGen) return;
+    gPassBase[(size_t) k] = gPass;   // die Reise beginnt jetzt von vorn
+    gRun[(size_t) k] = true;
+    if (auto* prm = apvts.getParameter ("g" + juce::String (k + 1) + "On")) prm->setValueNotifyingHost (1.0f);
+}
+
+void FractalKeysProcessor::genStop (int k)
+{
+    if (k < 0 || k >= kNumGen) return;
+    gRun[(size_t) k] = false;
+}
+
+void FractalKeysProcessor::genReset (int k)
+{
+    if (k < 0 || k >= kNumGen) return;
+    gPassBase[(size_t) k] = gPass;   // zurück zum Ausgangsmotiv (Abschnitt A)
+}
+
+// ---- A/B-Vergleich: A = gemerktes Motiv, B = Variation; Variationen-Liste zum Durchblättern ----
+juce::String FractalKeysProcessor::abStatus() const
+{
+    juce::String t = abOnB ? "B" : "A";
+    if (! abVariations.empty()) t << U8 ("  ·  Variation ") << juce::String (abIndex + 1) << "/" << juce::String ((int) abVariations.size());
+    return t;
+}
+
+juce::String FractalKeysProcessor::abNewVariation()
+{
+    if (abSeedOrig.load() == 0) abSeedOrig = gSeed.load();
+    if (! abOnB) abSeedA = gSeed.load();
+    const uint32_t v = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    abVariations.push_back (v);
+    if (abVariations.size() > 16) abVariations.erase (abVariations.begin());
+    abIndex = (int) abVariations.size() - 1;
+    gSeed = v;
+    abOnB = true;
+    return U8 ("Neue Variation (B) – mit A/B vergleichen, ÜBERNEHMEN oder VERWERFEN.");
+}
+
+juce::String FractalKeysProcessor::abToggle()
+{
+    if (abVariations.empty()) return U8 ("Erst eine Variation erzeugen.");
+    abOnB = ! abOnB;
+    gSeed = abOnB ? abVariations[(size_t) juce::jlimit (0, (int) abVariations.size() - 1, abIndex)] : abSeedA.load();
+    return abOnB ? U8 ("B: Variation") : U8 ("A: gemerktes Motiv");
+}
+
+juce::String FractalKeysProcessor::abAccept()
+{
+    abSeedA = gSeed.load();
+    abOnB = false;
+    apvts.state.setProperty ("gSeed", (int) gSeed.load(), nullptr);
+    return U8 ("Variation übernommen – sie ist jetzt A.");
+}
+
+juce::String FractalKeysProcessor::abDiscard()
+{
+    if (abSeedA.load() != 0) gSeed = abSeedA.load();
+    abOnB = false;
+    return U8 ("Variation verworfen – zurück zu A.");
+}
+
+juce::String FractalKeysProcessor::abOriginal()
+{
+    if (abSeedOrig.load() == 0) return U8 ("Das ist schon das Ausgangsmotiv.");
+    gSeed = abSeedOrig.load();
+    abSeedA = gSeed.load();
+    abOnB = false;
+    return U8 ("Ausgangsmotiv wiederhergestellt.");
+}
+
+juce::String FractalKeysProcessor::abStep (int dir)
+{
+    if (abVariations.empty()) return abNewVariation();
+    abIndex = juce::jlimit (0, (int) abVariations.size() - 1, abIndex + dir);
+    if (! abOnB) abSeedA = gSeed.load();
+    gSeed = abVariations[(size_t) abIndex];
+    abOnB = true;
+    return U8 ("Variation ") + juce::String (abIndex + 1) + "/" + juce::String ((int) abVariations.size());
 }
 
 void FractalKeysProcessor::generatorsDice()
@@ -2278,7 +2371,16 @@ juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<ju
 // Generatoren: alle aktiven (hörbaren) Slots, ein Zyklus (4 Takte); auf Wunsch eine Spur pro Generator mit eigenem Kanal
 juce::File FractalKeysProcessor::writeGeneratorsMidiFile() const
 {
-    const auto all = renderGenerators (60 + currentKey().root + (baseOctave() - 3) * 12, 0);
+    // die Reise exportieren: so viele Durchläufe (je 4 Takte) wie "Wiederh."
+    static const int loopCounts[] = { 1, 2, 4, 8, 16 };
+    const int passes = loopCounts[juce::jlimit (0, 4, param ("expLoops"))];
+    std::vector<std::vector<psy::gen::Event>> all ((size_t) kNumGen);
+    for (int ps = 0; ps < passes; ++ps)
+    {
+        const auto one = renderGenerators (60 + currentKey().root + (baseOctave() - 3) * 12, ps, true);
+        for (int k = 0; k < kNumGen; ++k)
+            for (auto e : one[(size_t) k]) { e.start += 16.0 * ps; all[(size_t) k].push_back (e); }
+    }
     std::vector<std::pair<juce::String, std::vector<NoteEvent>>> tracks;
     std::vector<int> chans;
     std::vector<NoteEvent> merged;

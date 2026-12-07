@@ -1297,6 +1297,7 @@ public:
     explicit GenRollView (FractalKeysProcessor& p) : proc (p) {}
     std::function<void (int)> onSelect;
     int selected = 0;
+    int only = -1;   // >= 0: nur dieser Generator, groß (Detailansicht)
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -1319,7 +1320,7 @@ public:
             gv.events = cached;
         }
         static const juce::Colour laneCol[] = { juce::Colour (0xff4fe3c1), juce::Colour (0xffb9a8ff), juce::Colour (0xffffc857), juce::Colour (0xff8fe3ff) };
-        const int L = FractalKeysProcessor::kNumGen;
+        const int L = only >= 0 ? 1 : FractalKeysProcessor::kNumGen;
         const float lh = full.getHeight() / (float) L;
         const double cycle = 16.0;
         for (int b = 0; b <= 16; ++b)
@@ -1328,12 +1329,14 @@ public:
             g.setColour (b % 4 == 0 ? juce::Colour (0x33ffffff) : juce::Colour (0x12ffffff));
             g.drawVerticalLine ((int) x, full.getY(), full.getBottom());
         }
-        for (int k = 0; k < L && k < (int) gv.events.size(); ++k)
+        for (int k = 0; k < FractalKeysProcessor::kNumGen && k < (int) gv.events.size(); ++k)
         {
-            auto lane = juce::Rectangle<float> (full.getX(), full.getY() + lh * (float) k, full.getWidth(), lh).reduced (2.0f, 2.0f);
+            if (only >= 0 && k != only) continue;
+            const int laneIdx = only >= 0 ? 0 : k;
+            auto lane = juce::Rectangle<float> (full.getX(), full.getY() + lh * (float) laneIdx, full.getWidth(), lh).reduced (2.0f, 2.0f);
             const juce::String p = "g" + juce::String (k + 1);
             const bool on = proc.flag ((p + "On").toRawUTF8());
-            if (k == selected) { g.setColour (juce::Colour (0xffffd23f).withAlpha (0.10f)); g.fillRoundedRectangle (lane, 4.0f); g.setColour (juce::Colour (0xffffd23f)); g.drawRoundedRectangle (lane, 4.0f, 1.2f); }
+            if (only < 0 && k == selected) { g.setColour (juce::Colour (0xffffd23f).withAlpha (0.10f)); g.fillRoundedRectangle (lane, 4.0f); g.setColour (juce::Colour (0xffffd23f)); g.drawRoundedRectangle (lane, 4.0f, 1.2f); }
             else { g.setColour (juce::Colour (0x18ffffff)); g.drawRoundedRectangle (lane, 4.0f, 0.8f); }
             const auto& ev = gv.events[(size_t) k];
             int lo = 127, hi = 0;
@@ -1341,6 +1344,17 @@ public:
             if (lo > hi) { lo = 60; hi = 72; }
             const float rowH = (lane.getHeight() - 4.0f) / (float) std::max (6, hi - lo + 1);
             const auto col = laneCol[k % 4].withAlpha (on ? 1.0f : 0.25f);
+            if (only >= 0)
+            {
+                // Abschnitte der Reise als Hintergrund-Beschriftung + Tonnamen-Raster
+                for (int x = lo; x <= hi; ++x)
+                    if (psy::posMod (x - proc.currentKey().root, 12) == 0)
+                    {
+                        const float ny = lane.getBottom() - 2.0f - (float) (x - lo + 1) * ((lane.getHeight() - 4.0f) / (float) std::max (6, hi - lo + 1));
+                        g.setColour (juce::Colour (0x22ffc857));
+                        g.fillRect (lane.getX(), ny, lane.getWidth(), std::max (1.0f, (lane.getHeight() - 4.0f) / (float) std::max (6, hi - lo + 1)));
+                    }
+            }
             for (auto& e : ev)
                 for (int x : e.notes)
                 {

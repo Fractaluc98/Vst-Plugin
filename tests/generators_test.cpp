@@ -36,7 +36,7 @@ int main()
                         const auto ev = render (54, s, g, k);
                         assert (! ev.empty());
                         checkClean (ev, s.cycleBeats);
-                        if (space == StrictScale)
+                        if (space == StrictScale && ! chromaticType (type))
                             for (auto& e : ev) for (int x : e.notes) assert (k.isInScale (x));
                         if (out == Harmony) { bool chord = false; for (auto& e : ev) chord |= e.notes.size() >= 2; assert (chord); }
                         if (out == Rhythm) { std::set<int> pcs; for (auto& e : ev) for (int x : e.notes) pcs.insert (posMod (x, 12)); assert (pcs.size() <= 3); }

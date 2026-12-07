@@ -92,16 +92,37 @@ public:
     bool progressionActive() const;
     bool journeyActive() const;
     // ---- MULTI-GENERATOR-ENGINE ----
-    static constexpr int kNumGen = 4;
+    static constexpr int kNumGen = 13;   // ein Slot pro Generator der Zentrale (feste Reihenfolge psy::gen::centralOrder)
     bool generatorsActive() const;
     psy::gen::Intelligence currentIntelligence() const;
     psy::gen::Slot generatorSlot (int k) const;
-    std::vector<std::vector<psy::gen::Event>> renderGenerators (int rootNote, int pass) const;
+    std::vector<std::vector<psy::gen::Event>> renderGenerators (int rootNote, int pass, bool fromStart = false) const;
     struct GenView { std::vector<std::vector<psy::gen::Event>> events; int root = -1; };
     GenView getGenView() const { const juce::SpinLock::ScopedLockType sl (gLock); return gView; }
     std::atomic<double> gPlayPos { -1.0 };
     std::atomic<uint32_t> gSeed { 1 };
     void generatorsDice();
+    // Zentrale: Start / Stop / Reset pro Generator, Reise-Stand für die Anzeige
+    void genStart (int k);
+    void genStop (int k);
+    void genReset (int k);
+    bool genIsRunning (int k) const { return gRun[(size_t) k].load(); }
+    int genPassOf (int k) const { return std::max (0, gPassUi.load() - gPassBase[(size_t) k].load()); }
+    std::array<std::atomic<bool>, kNumGen> gRun;
+    std::array<std::atomic<int>, kNumGen> gPassBase;
+    std::atomic<int> gPassUi { 0 };
+    // A/B-Vergleich + Variationen (betrifft die Motive aller Generatoren)
+    juce::String abNewVariation();
+    juce::String abToggle();
+    juce::String abAccept();
+    juce::String abDiscard();
+    juce::String abOriginal();
+    juce::String abStep (int dir);
+    juce::String abStatus() const;
+    std::atomic<uint32_t> abSeedA { 0 }, abSeedOrig { 0 };
+    std::vector<uint32_t> abVariations;
+    int abIndex = -1;
+    bool abOnB = false;
     int generatorUiHash() const { return generatorHash(); }
     juce::File writeGeneratorsMidiFile() const;
     // ---- HELIX ----

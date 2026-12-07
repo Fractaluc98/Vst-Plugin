@@ -43,7 +43,8 @@ int main (int argc, char** argv)
                            { "ui_5.png", 0, 6, 5, true, 1, 40, 68, 5, 1 }, { "ui_6.png", 0, 6, 5, true, 5, 9, 30, 4, 1 },
                            { "ui_7.png", 0, 6, 5, true, 4, 16, 24, 7, -1 }, { "ui_8.png", 9, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_9.png", 10, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_10.png", 11, 1, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 },
+                           { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -61,7 +62,14 @@ int main (int argc, char** argv)
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
-        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : sh.sub == 13 ? 5 : sh.sub == 12 ? 4 : sh.sub >= 10 ? 3 : 1, nullptr);
+        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : sh.sub >= 14 ? 6 : sh.sub == 13 ? 5 : sh.sub == 12 ? 4 : sh.sub >= 10 ? 3 : 1, nullptr);
+        if (sh.sub >= 14)
+        {
+            setFloat (proc, "genMaster", 1.0f);
+            for (int k : { 1, 3, 6, 8 }) setFloat (proc, ("g" + std::to_string (k + 1) + "On").c_str(), 1.0f);
+            proc.genStop (8);
+            proc.apvts.state.setProperty ("genDetail", sh.sub == 15 ? 1 : -1, nullptr);
+        }
         if (sh.sub == 13)
         {
             proc.setParamIndex ("m1Src", 1); proc.setParamIndex ("m2Src", 2); proc.setParamIndex ("m2Tgt", 2);
@@ -71,6 +79,7 @@ int main (int argc, char** argv)
         }
         proc.apvts.state.setProperty ("arpSub", sh.sub >= 9 ? 0 : sh.sub, nullptr);
         if (sh.sub == 12) { setFloat (proc, "voicesOn", 1.0f); proc.voicesDemo(); }
+        else if (sh.sub >= 14) {}
         else if (sh.sub >= 10) { setFloat (proc, "dlgOn", 1.0f); proc.setParamIndex ("dlgMode", sh.sub == 10 ? 0 : 1); proc.dialogDemo(); }
         if (sh.sub == 9) proc.loadArpBank (6);
         proc.jChapter = sh.jc; proc.jIndex = sh.ji; proc.jCount = sh.jcount; proc.jRay = sh.jray; proc.jPole = sh.jpole;

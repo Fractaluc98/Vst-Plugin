@@ -294,3 +294,19 @@ Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jed
 - **Smooth** (glättet), **Rise** (einblenden in Beats), **Delay** (wartet in Beats), **Phase**, **Retrigger** (frei zum Song oder pro Taste).
 - **Matrix** (8 Zeilen): Quelle LFO 1–4 → Ziel **MIDI CC** (Nummer wählen), **Pitchbend**, **Velocity**, **Notenlänge**, **Dichte (Generatoren)** (dünnt die Generatoren aus oder füllt sie) oder **Oktave (Generatoren)** (± 1 Oktave), Stärke −100 … +100 %.
 - **Serum steuern**: Ziel „MIDI CC“, z. B. CC 21. In Serum Rechtsklick auf den Regler (z. B. Cutoff) → **MIDI Learn**, dann in FractalKeys bei der Zeile kurz die Stärke bewegen oder eine Taste spielen – Serum lernt den CC. Fertig.
+
+## GENERATOR-ZENTRALE (Seite GENERATOREN)
+13 Generatoren, jeder mit eigener Karte: **Klassischer Stern, Torus, Helix / Endlos, Coltrane-Dreieck, Messiaen-Modus, Stern-Reise, Mirror / Spiegel, Terz-DNA, Golden Spiral, Fractal Branches, Dual Helix, Concentric Circles, Triad Generator**.
+1. **MASTER** an, bei den gewünschten Generatoren **ON** (mehrere gleichzeitig möglich – jeder mit eigenem Tempo).
+2. **Taste halten** = Grundton (oder „mit Song spielen“ ohne Taste). Der Arp wird dafür nicht gebraucht.
+- Auf jeder Karte: **▶ Start** (Reise beginnt von vorn), **■ Stop** (pausiert), **↺ Reset** (zurück zum Motiv), **Tempo**, **Chaos**, **Intelligenz**, **Evolution**, **Dichte**, **Oktave** und eine Mini-Anzeige mit dem aktuellen Abschnitt der Reise.
+- **DETAIL**: große Ansicht + alle Einstellungen (Output Melody/Arpeggio/Rhythm/Harmony, Faktor, Kombination Independent/Follow/Response/Evolution/Layer, Reise-Tempo, Chance, Velocity, Kreativität, Intervall-Bereich, MIDI-Kanal, Gate, Swing, Humanize, Startversatz, Phase, Hz, Mute/Solo).
+
+**Die Reise** – jeder Durchlauf (4 Takte) ist ein Abschnitt: **A** Motiv → **A'** Variation → **B** neuer Bereich → **B'** → **A''** Rückkehr (rhythmisch versetzt) → **C** Entwicklung (Kernmotiv sequenziert) → **C'** Gegenbewegung → **A** Ursprung – dann von vorn, mit neuen Variationen. Den „neuen Bereich“ findet jeder Generator auf seine Art: Torus wechselt zum Nachbar-Akkord (Quinte), Coltrane springt eine große Terz zum nächsten Zentrum, Messiaen eine kleine Terz (Symmetrie), der Stern zum nächsten Strahl, Helix dreht weiter, Mirror/Dual Helix spiegeln, Concentric Circles rotieren, Fractal Branches verzweigen.
+- **Chaos** (0–100 %): wie stark sich die Musik verändert – 0 % jede Wiederholung gleich, 25 % kleine Änderungen, 50 % deutlich neue Verläufe und Rhythmen, 75–100 % große Sprünge, Oktavsprünge, neue Rhythmen. Die Identität des Generators bleibt.
+- **Intelligenz** (0–100 %): wie musikalisch zusammenhängend – hoch = Akkordtöne auf den Schlägen, Motiv bleibt erkennbar, große Sprünge werden aufgefangen, Phrasen lösen zum Grundton auf; niedrig = freier, experimenteller.
+- **Evolution**: wie weit die Reise geht (unter 12 % bleibt sie beim Motiv, bis 45 % kurze Reise A–A'–A–B, darüber die ganze Reise). **Reise-Tempo**: neuer Abschnitt jeden / jeden 2. / jeden 4. Durchlauf.
+- Coltrane, Messiaen und Stern-Reise spielen auch Töne außerhalb deiner Skala (ihre Identität); bei Intelligenz ≥ 85 % rasten sie in die Skala ein.
+- **A/B**: **NEUE VARIATION** erzeugt B, **A/B** wechselt, **< >** blättert durch die Variationen, **ÜBERNEHMEN** macht B zu A, **VERWERFEN** geht zurück zu A, **ORIGINAL** = Ausgangsmotiv.
+- **GLOBAL ▾**: verschiebt Intelligenz, Kreativität, Chaos, Evolution, Dichte und Spannung für alle zusammen (Mitte = neutral).
+- **MIDI-Clip ziehen / speichern**: exportiert die Reise – so viele Durchläufe wie „Wiederh.“ (4x = 16 Takte), auf Wunsch eine Spur pro Generator.

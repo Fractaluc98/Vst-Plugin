@@ -58,3 +58,28 @@ Umgesetzt: Punkte 1–12 oben, dazu
 - **Evolution**: läuft dezentral – Generatoren (Evolution pro 16-Beat-Zyklus, global + pro Slot), Stern-Reise (Entwickeln), ARP (EVOLVE), Stimmen (Motiv pro Wiederholung), Dialog (Entwicklung). Eine zentrale Evolution-Engine bleibt Ausbaustufe.
 
 Spätere Ausbaustufen: Step-Editor mit Velocity/Ratchet/Slide pro Step, frei verdrahtbare Modulationsmatrix mit Kurven, eigene Evolution-Engine für alle Bereiche, Stimmen mit eigenem Generator.
+
+## Generator-Zentrale – gemessene Wirkung der Regler (tests/generator_journey_test.cpp)
+Je Generator, Mittel über 12 Motive, Phrygisch auf F#. „Sprung“ = mittlerer Tonabstand in Halbtönen; „Abweichung“ = Anteil anderer Töne zwischen zwei Durchläufen (0 = identisch); „Akkordtöne betont“ = Anteil Grundton/Terz/Quinte auf den Schlägen.
+
+```
+Generator              | Chaos 0->100: Sprung   Abweichung | Intelligenz 0->100: Akkordtöne betont | Reise (Abschnitte)
+Klassischer Stern      |  6.81 ->  7.34   0.00 -> 0.82   | 0.71 -> 0.99                         | 01234567 neuer Bereich
+Torus                  |  4.89 ->  7.08   0.00 -> 0.95   | 0.66 -> 0.88                         | 01234567 neuer Bereich
+Helix / Endlos         |  4.13 ->  8.36   0.00 -> 0.89   | 0.61 -> 0.93                         | 01234567 neuer Bereich
+Coltrane-Dreieck       |  4.29 ->  6.17   0.00 -> 0.89   | 0.61 -> 0.95                         | 01234567 neuer Bereich
+Messiaen-Modus         |  4.00 ->  6.08   0.00 -> 0.93   | 0.41 -> 0.93                         | 01234567 neuer Bereich
+Stern-Reise            |  4.27 ->  6.46   0.93 -> 0.95   | 0.48 -> 0.72                         | 01234567 neuer Bereich
+Mirror / Spiegel       |  3.53 ->  6.77   0.00 -> 0.83   | 0.55 -> 0.69                         | 01234567 neuer Bereich
+Terz-DNA               |  4.60 ->  7.85   0.00 -> 0.92   | 0.53 -> 0.90                         | 01234567 neuer Bereich
+Golden Spiral          |  2.67 ->  6.59   0.00 -> 0.85   | 0.59 -> 0.87                         | 01234567 neuer Bereich
+Fractal Branches       |  3.91 ->  6.84   0.00 -> 0.84   | 0.64 -> 0.94                         | 01234567 neuer Bereich
+Dual Helix             |  6.58 ->  8.92   0.00 -> 0.88   | 0.65 -> 0.94                         | 01234567 neuer Bereich
+Concentric Circles     |  4.82 ->  8.89   0.00 -> 0.87   | 0.75 -> 0.96                         | 01234567 neuer Bereich
+Triad Generator        |  5.41 ->  8.07   0.00 -> 0.90   | 0.59 -> 0.93                         | 01234567 neuer Bereich
+generator journey ok
+```
+- Chaos 0 % → Abweichung 0.00 (jede Wiederholung gleich); Chaos 100 % → 0.8–0.95 und größere Sprünge.
+- Intelligenz 0 → 100 % erhöht die Akkordtöne auf den Schlägen bei allen Generatoren.
+- Evolution 100 %: Abschnitte 0..7 (A, A', B, B', A'', C, C', A); Abschnitt B klingt bei jedem Generator anders als A.
+- Stern-Reise wechselt den Strahl pro Durchlauf (deshalb Abweichung auch bei Chaos 0).

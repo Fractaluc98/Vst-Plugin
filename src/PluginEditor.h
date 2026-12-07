@@ -137,6 +137,179 @@ private:
     bool icon;
 };
 
+// ---------------------------------------------------------------------------
+// GENERATOR-ZENTRALE: eine Karte pro Generator – ON, Start/Stop/Reset, die 6 Hauptregler und eine Mini-Anzeige
+class GenCard : public juce::Component
+{
+public:
+    GenCard (FractalKeysProcessor& p, int slot, juce::Colour c) : proc (p), k (slot), col (c)
+    {
+        const juce::String pre = "g" + juce::String (k + 1);
+        onAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "On", onSw);
+        addAndMakeVisible (onSw);
+        auto styleBtn = [this] (juce::TextButton& b, const char* t, const char* tip)
+        {
+            b.setButtonText (juce::String::fromUTF8 (t));
+            b.setTooltip (juce::String::fromUTF8 (tip));
+            b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff141b33));
+            b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8def5));
+            addAndMakeVisible (b);
+        };
+        styleBtn (startB, "▶", "Start: die Reise beginnt von vorn");
+        styleBtn (stopB, "■", "Stop: dieser Generator pausiert");
+        styleBtn (resetB, "↺", "Reset: zurück zum Ausgangsmotiv");
+        styleBtn (detailB, "DETAIL", "Alle Einstellungen und große Ansicht");
+        startB.onClick = [this] { proc.genStart (k); repaint(); };
+        stopB.onClick  = [this] { proc.genStop (k); repaint(); };
+        resetB.onClick = [this] { proc.genReset (k); repaint(); };
+        detailB.onClick = [this] { if (onDetail) onDetail (k); };
+        struct S { const char* suf; const char* name; };
+        const S sl[] = { { "Chaos", "Chaos" }, { "Intel", "Intelligenz" }, { "Evo", "Evolution" }, { "Dens", "Dichte" }, { "Oct", "Oktave" } };
+        for (int i = 0; i < 5; ++i)
+        {
+            auto& x = sliders[i];
+            x.setSliderStyle (juce::Slider::LinearBar);
+            x.setColour (juce::Slider::trackColourId, col.withAlpha (0.45f));
+            x.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
+            x.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+            atts[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + sl[i].suf, x);
+            const juce::String nm = juce::String::fromUTF8 (sl[i].name);
+            const bool pct = i < 4;
+            x.textFromValueFunction = [nm, pct] (double v) { return nm + "  " + (pct ? juce::String (juce::roundToInt (v * 100.0)) + " %" : (v > 0 ? "+" : "") + juce::String ((int) std::lround (v))); };
+            x.updateText();
+            addAndMakeVisible (x);
+        }
+        rate.addItemList (proc.apvts.getParameter (pre + "Rate")->getAllValueStrings(), 1);
+        rateAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Rate", rate);
+        rate.setTooltip (juce::String::fromUTF8 ("Tempo dieses Generators (unabhängig von den anderen)"));
+        addAndMakeVisible (rate);
+    }
+    std::function<void (int)> onDetail;
+    const std::vector<psy::gen::Event>* events = nullptr;   // vom Editor gesetzt (live oder Vorschau)
+    double playPos = -1.0;
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (8, 6);
+        auto head = r.removeFromTop (22);
+        onSw.setBounds (head.removeFromRight (40).reduced (0, 1));
+        r.removeFromTop (2);
+        auto btns = r.removeFromTop (22);
+        startB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (3);
+        stopB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (3);
+        resetB.setBounds (btns.removeFromLeft (28)); btns.removeFromLeft (6);
+        detailB.setBounds (btns);
+        r.removeFromTop (3);
+        view = r.removeFromTop (std::max (26, r.getHeight() - 6 * 17 - 4));
+        r.removeFromTop (3);
+        rate.setBounds (r.removeFromTop (18));
+        for (auto& x : sliders) { r.removeFromTop (1); x.setBounds (r.removeFromTop (16)); }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const bool on = proc.flag (("g" + juce::String (k + 1) + "On").toRawUTF8());
+        const bool running = proc.genIsRunning (k);
+        auto b = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (juce::Colour (0xff0b1226));
+        g.fillRoundedRectangle (b, 8.0f);
+        g.setColour (on && running ? col : juce::Colour (0xff2c3555));
+        g.drawRoundedRectangle (b, 8.0f, on && running ? 1.6f : 1.0f);
+        const auto s = proc.generatorSlot (k);
+        g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a93b0));
+        g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]), b.reduced (9.0f, 6.0f).removeFromTop (22.0f).withTrimmedRight (44.0f),
+                    juce::Justification::centredLeft);
+        // Mini-Anzeige: die Noten dieses Durchlaufs, Abspielposition, Abschnitt der Reise
+        auto v = view.toFloat();
+        g.setColour (juce::Colour (0xff050914));
+        g.fillRoundedRectangle (v, 4.0f);
+        if (events != nullptr && ! events->empty())
+        {
+            int lo = 127, hi = 0;
+            for (auto& e : *events) for (int x : e.notes) { lo = std::min (lo, x); hi = std::max (hi, x); }
+            const float rowH = (v.getHeight() - 4.0f) / (float) std::max (8, hi - lo + 1);
+            for (auto& e : *events)
+                for (int x : e.notes)
+                {
+                    const float nx = v.getX() + 2.0f + (float) (e.start / 16.0) * (v.getWidth() - 4.0f);
+                    const float nw = std::max (1.5f, (float) (e.length / 16.0) * (v.getWidth() - 4.0f));
+                    const float ny = v.getBottom() - 2.0f - (float) (x - lo + 1) * rowH;
+                    const bool now = playPos >= 0.0 && playPos >= e.start && playPos < e.start + e.length;
+                    g.setColour (now ? juce::Colours::white : col.withAlpha (on && running ? 0.95f : 0.3f));
+                    g.fillRect (nx, ny, nw, std::max (1.5f, rowH - 0.5f));
+                }
+        }
+        if (playPos >= 0.0 && on && running)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.6f));
+            g.drawVerticalLine ((int) (v.getX() + 2.0f + (float) (playPos / 16.0) * (v.getWidth() - 4.0f)), v.getY(), v.getBottom());
+        }
+        // Reise-Status
+        juce::String st;
+        if (! on) st = juce::String::fromUTF8 ("aus");
+        else if (! running) st = juce::String::fromUTF8 ("gestoppt");
+        else if (playPos < 0.0) st = juce::String::fromUTF8 ("bereit – Taste halten");
+        else
+        {
+            const int pass = proc.genPassOf (k);
+            const int sec = psy::gen::sectionFor (pass, s.evolution, s.evoDiv);
+            st = juce::String::fromUTF8 (psy::gen::sectionNames()[(size_t) sec]) + "  ·  #" + juce::String (pass + 1);
+        }
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.setColour (on && running && playPos >= 0.0 ? col : juce::Colour (0xff8a93b0));
+        g.drawText (st, v.reduced (4.0f, 2.0f), juce::Justification::topRight);
+    }
+private:
+    FractalKeysProcessor& proc;
+    int k;
+    juce::Colour col;
+    GlowSwitch onSw { "ON", "OFF", juce::Colour (0xff4ade80) };
+    juce::TextButton startB, stopB, resetB, detailB;
+    juce::Slider sliders[5];
+    juce::ComboBox rate;
+    juce::Rectangle<int> view;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> atts[5];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAtt;
+};
+
+// Globale Musical-Intelligence-Regler (aufklappbar)
+class GenGlobalPanel : public juce::Component
+{
+public:
+    explicit GenGlobalPanel (juce::AudioProcessorValueTreeState& st)
+    {
+        const char* ids[] = { "gIntel", "gCrea", "gChaos", "gEvo", "gDens", "gTension" };
+        const char* nm[]  = { "Intelligenz (global)", "Kreativität (global)", "Chaos (global)", "Evolution (global)", "Dichte (global)", "Spannung" };
+        for (int i = 0; i < 6; ++i)
+        {
+            sl[i].setSliderStyle (juce::Slider::LinearBar);
+            sl[i].setColour (juce::Slider::trackColourId, juce::Colour (0xff4fe3c1).withAlpha (0.5f));
+            at[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl[i]);
+            const juce::String n = juce::String::fromUTF8 (nm[i]);
+            sl[i].textFromValueFunction = [n] (double v) { return n + "  " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+            sl[i].updateText();
+            addAndMakeVisible (sl[i]);
+        }
+        hint.setText (juce::String::fromUTF8 ("Verschiebt alle Generatoren gemeinsam (Mitte = neutral). Jede Karte hat ihre eigenen Regler."), juce::dontSendNotification);
+        hint.setFont (juce::FontOptions (11.0f));
+        hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+        addAndMakeVisible (hint);
+        setSize (340, 6 * 26 + 40);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        hint.setBounds (r.removeFromBottom (22));
+        for (auto& x : sl) { x.setBounds (r.removeFromTop (22)); r.removeFromTop (4); }
+    }
+private:
+    juce::Slider sl[6];
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> at[6];
+    juce::Label hint;
+};
+
 class ArpStepView : public juce::Component
 {
 public:
@@ -341,6 +514,21 @@ private:
     juce::TextButton genMasterBtn { "MASTER" }, genDiceBtn { juce::String::fromUTF8 ("NEU WÜRFELN") };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> genMasterAtt;
     juce::TextButton gOnBtn[4], gMuteBtn[4], gSoloBtn[4], gEditBtn[4];
+    // Zentrale
+    std::vector<std::unique_ptr<GenCard>> genCards;
+    std::vector<std::vector<psy::gen::Event>> genPreview;
+    int genPreviewHash = 0;
+    int genDetail = -1;
+    int genCardTick = 0;                 // -1 = Übersicht, sonst Detail dieses Generators
+    juce::TextButton genBackBtn { juce::String::fromUTF8 ("◀  ÜBERSICHT") }, genGlobalBtn { juce::String::fromUTF8 ("GLOBAL ▾") };
+    juce::TextButton abBtn { "A" }, abNewBtn { juce::String::fromUTF8 ("NEUE VARIATION") }, abPrevBtn { "<" }, abNextBtn { ">" },
+                     abAcceptBtn { juce::String::fromUTF8 ("ÜBERNEHMEN") }, abDiscardBtn { juce::String::fromUTF8 ("VERWERFEN") },
+                     abOrigBtn { juce::String::fromUTF8 ("ORIGINAL") };
+    juce::Label abLabel;
+    juce::TextButton gMuteDetail, gSoloDetail;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gDetailAtts;
+    void showGenDetail (int k);
+    void refreshGenCards();
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gBtnAtts;
     int genSel = 0;
     juce::Rectangle<int> genPanels[3];

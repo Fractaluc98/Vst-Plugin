@@ -22,15 +22,49 @@
 
 namespace psy::gen
 {
-enum Type { GoldenSpiral = 0, MirrorStar, FractalBranches, ConcentricCircles, TriadGen, DualHelix, TorusWalk, StarMother, NumTypes };
+enum Type { GoldenSpiral = 0, MirrorStar, FractalBranches, ConcentricCircles, TriadGen, DualHelix, TorusWalk, StarMother,
+            Coltrane, Messiaen, HelixEndless, StarJourney, TerzDNA, NumTypes };
+
+// Reihenfolge der Karten in der Generator-Zentrale (Slot k spielt immer diesen Generator)
+inline const std::vector<int>& centralOrder()
+{
+    static const std::vector<int> o = { StarMother, TorusWalk, HelixEndless, Coltrane, Messiaen, StarJourney, MirrorStar,
+                                        TerzDNA, GoldenSpiral, FractalBranches, DualHelix, ConcentricCircles, TriadGen };
+    return o;
+}
+// Generatoren mit eigener (chromatischer) Identität: sie verlassen die Skala, solange die Intelligenz nicht sehr hoch ist
+inline bool chromaticType (int t) { return t == Coltrane || t == Messiaen || t == StarJourney; }
+
+// Die Reise: 8 Abschnitte, die sich pro Durchlauf (bzw. alle 2/4 Durchläufe) abwechseln
+inline const std::vector<const char*>& sectionNames()
+{
+    static const std::vector<const char*> n = { "A  Motiv", "A'  Variation", "B  neuer Bereich", "B'  Variation", "A''  Rückkehr",
+                                                "C  Entwicklung", "C'  Gegenbewegung", "A  Ursprung" };
+    return n;
+}
+inline const std::vector<const char*>& evoDivNames()
+{
+    static const std::vector<const char*> n = { "jeder Durchlauf", "alle 2 Durchläufe", "alle 4 Durchläufe" };
+    return n;
+}
+// welcher Abschnitt bei Durchlauf "pass" – Evolution bestimmt, wie weit die Reise geht
+inline int sectionFor (int pass, float evolution, int evoDiv)
+{
+    const int div = evoDiv <= 0 ? 1 : (evoDiv == 1 ? 2 : 4);
+    const int p = std::max (0, pass) / div;
+    if (evolution < 0.12f) return 0;                       // keine Reise: immer das Motiv
+    if (evolution < 0.45f) { static const int s4[] = { 0, 1, 0, 2 }; return s4[p % 4]; }   // kurze Reise
+    return p % 8;                                          // ganze Reise
+}
 enum Output { Melody = 0, Arpeggio, Rhythm, Harmony };
 enum Combine { Independent = 0, Follow, Response, Evolution, Layer };
 enum Space { StrictScale = 0, MotherScale, Hybrid };
 
 inline const std::vector<const char*>& typeNames()
 {
-    static const std::vector<const char*> n = { "Golden Spiral", "Mirror Star", "Fractal Branches", "Concentric Circles",
-                                                "Triad Generator", "Dual Helix", "Torus", "Stern (Mutter-Skala)" };
+    static const std::vector<const char*> n = { "Golden Spiral", "Mirror / Spiegel", "Fractal Branches", "Concentric Circles",
+                                                "Triad Generator", "Dual Helix", "Torus", "Klassischer Stern",
+                                                "Coltrane-Dreieck", "Messiaen-Modus", "Helix / Endlos", "Stern-Reise", "Terz-DNA" };
     return n;
 }
 inline const std::vector<const char*>& outputNames()
@@ -92,7 +126,9 @@ struct Slot
     float prob = 1.0f;
     float creativity = 0.5f;
     float chaos = 0.3f;
+    float intelligence = 0.7f;   // eigener Regler: wie musikalisch zusammenhängend die Veränderungen sind
     float evolution = 0.3f;
+    int evoDiv = 0;              // Reise-Tempo: jeder / jeder 2. / jeder 4. Durchlauf
     int intervalRange = 4;       // größter Sprung in Stufen
     float gate = 0.6f;
     float swing = 0.0f;
@@ -348,6 +384,95 @@ namespace detail
                 }
                 break;
             }
+            case Coltrane:
+            {
+                // drei Tonzentren im Abstand großer Terzen (Giant Steps): jedes Zentrum mit Dur-Dreiklang,
+                // dazwischen der Weg über die Dominante (Quinte darunter) – die Melodie wandert zwischen den Zentren
+                const int bar = std::max (1, (int) std::lround (2.0 / s.stepBeats));    // ein Zentrum pro halbem Takt
+                auto toDeg = [&] (int semis) { return (int) std::lround ((double) semis * n / 12.0); };
+                for (int i = 0; i < N; ++i)
+                {
+                    const int c = (i / bar) % 3;
+                    const int centre = c * 4;                                          // 0, +4, +8 Halbtöne
+                    const bool approach = (i % bar) >= bar - std::max (1, bar / 4);    // am Ende: Dominante des nächsten Zentrums
+                    const int next = ((c + 1) % 3) * 4;
+                    const int base = approach ? next + 7 : centre;
+                    static const int arp[] = { 0, 4, 7, 11, 7, 4 };
+                    const int k = i % bar;
+                    const int semis = base + arp[(k + (int) (cr * 3)) % 6] - (base > 7 ? 12 : 0);
+                    M.deg[(size_t) i] = toDeg (semis);
+                    M.pulse[(size_t) i] = k == 0 ? 1.0f : (approach ? 0.7f : metric (i));
+                    M.chord[(size_t) i] = { toDeg (base - (base > 7 ? 12 : 0)), toDeg (base + 4 - (base > 7 ? 12 : 0)), toDeg (base + 7 - (base > 7 ? 12 : 0)) };
+                }
+                break;
+            }
+            case Messiaen:
+            {
+                // Modus 2 (Halbton/Ganzton, symmetrisch): Melodie läuft in Gruppen aus 3 Tönen durch den Modus,
+                // jede Gruppe beginnt eine kleine Terz höher (die Symmetrie des Modus wird hörbar)
+                static const int mode2[] = { 0, 1, 3, 4, 6, 7, 9, 10 };
+                auto toDeg = [&] (int semis) { return (int) std::lround ((double) semis * n / 12.0); };
+                const int grp = 3 + (cr > 0.5f ? 1 : 0);
+                for (int i = 0; i < N; ++i)
+                {
+                    const int g = i / grp, k = i % grp;
+                    const int idx = (g * 2 + k * (1 + (g % 2))) % 8;
+                    const int oct = ((g * 2 + k) / 8) % 2;
+                    const int semis = mode2[idx] + 12 * oct - (g % 4 == 3 ? 12 : 0);
+                    M.deg[(size_t) i] = toDeg (semis);
+                    M.pulse[(size_t) i] = k == 0 ? 0.95f : metric (i) * 0.85f;
+                    M.chord[(size_t) i] = { toDeg (mode2[idx]), toDeg (mode2[(idx + 2) % 8]), toDeg (mode2[(idx + 4) % 8]) };
+                }
+                break;
+            }
+            case HelixEndless:
+            {
+                // endlose Spirale: Sequenz 1-3-2-4 ... steigt stufenweise, nach 2 Oktaven beginnt sie unten neu (wie eine Shepard-Treppe)
+                static const int pat[] = { 0, 2, 1, 3 };
+                const int top = 2 * n;
+                for (int i = 0; i < N; ++i)
+                {
+                    const int g = i / 4, k = i % 4;
+                    int d = (g + pat[k] + (int) (cr * 2) * (k == 3 ? 1 : 0)) % top;
+                    M.deg[(size_t) i] = d - n / 2;
+                    M.pulse[(size_t) i] = k == 0 ? 0.95f : metric (i);
+                    M.chord[(size_t) i] = { d - n / 2, d - n / 2 + 2, d - n / 2 + 4 };
+                }
+                break;
+            }
+            case StarJourney:
+            {
+                // Reise durch die Strahlen des Sterns: jeder Durchlauf ein anderer Strahl (Mutter-Skala),
+                // erst aufwärts (+ Pol), dann gespiegelt abwärts (− Pol)
+                static const int rays[] = { 5, 7, 2, 3, 4, 1, 6, 5 };   // Quarten, Quinten, Ganzton, vermindert, übermäßig, chromatisch, Tritonus
+                const int iv = rays[s.pass % 8];
+                const int cyc = 12 / std::max (1, std::gcd (12, iv));
+                auto toDeg = [&] (int semis) { return (int) std::lround ((double) semis * n / 12.0); };
+                for (int i = 0; i < N; ++i)
+                {
+                    const int k = i % std::max (1, cyc + 1);
+                    const int semis = (iv * k) % 12;
+                    const int pole = (i / std::max (1, cyc + 1)) % 2 ? -1 : 1;
+                    M.deg[(size_t) i] = pole * toDeg (semis);
+                    M.pulse[(size_t) i] = k == 0 ? 1.0f : metric (i) * 0.9f;
+                    M.chord[(size_t) i] = { 0, pole * toDeg (iv % 12), pole * toDeg ((2 * iv) % 12) };
+                }
+                break;
+            }
+            case TerzDNA:
+            {
+                // zwei Terz-Stränge (groß/klein im Wechsel) winden sich umeinander; alle 2 Terzen eine Quinte weiter
+                for (int i = 0; i < N; ++i)
+                {
+                    const int pair = i / 2;
+                    const int a = (pair * 2) % (2 * n) - n / 2;                 // Strang A: Terzen aufwärts
+                    const int b = a + ((pair % 2) ? 2 : -2) + (i % 4 == 3 ? 1 : 0);   // Strang B windet sich um A
+                    M.deg[(size_t) i] = (i % 2 == 0) ? a : b;
+                    M.pulse[(size_t) i] = (i % 2 == 0) ? std::max (0.75f, metric (i)) : 0.5f;
+                    M.chord[(size_t) i] = { a, a + 2, a + 4 };
+                }
+                break;
+            }
             default:   // Stern (Mutter-Skala): Intervall-Zyklus des Strahls
             {
                 const int iv = std::clamp (maxStep, 1, 7);
@@ -366,11 +491,73 @@ namespace detail
         return M;
     }
 
-    // Evolution: jeder Durchlauf verändert einen Teil der Schritte – Motiv bleibt erkennbar, kehrt alle 4 Durchläufe zurück
+    // Die Reise: Abschnitt anwenden. Jeder Generator hat seine eigene "Bewegung" in einen neuen Bereich.
+    inline int identityMove (int type, int n)
+    {
+        switch (type)
+        {
+            case TorusWalk:     return (int) std::lround (4.0 * n / 7.0);   // Quinte: nächster Akkord im Tonnetz
+            case Coltrane:      return (int) std::lround (4.0 * n / 12.0);  // große Terz: nächstes Zentrum
+            case Messiaen:      return (int) std::lround (3.0 * n / 12.0);  // kleine Terz: Symmetrie des Modus
+            case HelixEndless:  return 2;                                   // Spirale dreht eine Terz weiter
+            case TerzDNA:       return (int) std::lround (4.0 * n / 7.0);   // Quinte = ein Vorzeichen mehr
+            case TriadGen:      return (int) std::lround (3.0 * n / 7.0);   // Subdominante
+            case StarMother:    return (int) std::lround (3.0 * n / 7.0);   // Quarte (nächster Strahl)
+            case GoldenSpiral:  return (int) std::lround (5.0 * n / 7.0);   // goldene Verschiebung
+            default:            return 2;
+        }
+    }
+
+    inline void journey (Material& M, const Slot& s, int section, int n, std::mt19937& r)
+    {
+        const int N = (int) M.deg.size();
+        if (N == 0) return;
+        auto invert = [&] { const int ax = M.deg[0]; for (auto& d : M.deg) d = ax - (d - ax); };
+        switch (section)
+        {
+            case 2: case 3:   // B: neuer Bereich in der Bewegung des Generators
+            {
+                if (s.type == MirrorStar || s.type == DualHelix) invert();
+                else if (s.type == ConcentricCircles) std::rotate (M.deg.begin(), M.deg.begin() + N / 3, M.deg.end());
+                else if (s.type == FractalBranches) { for (int i = 0; i < N; ++i) M.deg[(size_t) i] += (i / 4) % 2 ? 1 : -1; }
+                else
+                {
+                    const int mv = identityMove (s.type, n);
+                    for (auto& d : M.deg) d += mv;
+                    for (auto& c : M.chord) for (auto& x : c) x += mv;
+                }
+                break;
+            }
+            case 4:           // A'': Rückkehr, aber rhythmisch verschoben (Pulse einen Schritt versetzt)
+                std::rotate (M.pulse.begin(), M.pulse.begin() + 1, M.pulse.end());
+                M.pulse[0] = 1.0f;
+                break;
+            case 5: case 6:   // C: Entwicklung – das Kernmotiv (erstes Viertel) wird sequenziert, C' in Gegenbewegung
+            {
+                const int L = std::max (2, N / 4);
+                std::vector<int> core (M.deg.begin(), M.deg.begin() + L);
+                std::vector<float> corePulse (M.pulse.begin(), M.pulse.begin() + L);
+                for (int i = 0; i < N; ++i)
+                {
+                    const int rep = i / L, k = i % L;
+                    int d = core[(size_t) k] + rep * (section == 5 ? 1 : -1);
+                    if (section == 6) d = core[0] - (core[(size_t) k] - core[0]) - rep;
+                    M.deg[(size_t) i] = d;
+                    M.pulse[(size_t) i] = corePulse[(size_t) k];
+                }
+                break;
+            }
+            default: break;   // 0 = Motiv, 7 = Ursprung, 1 = Variation (über evolve)
+        }
+        (void) r;
+    }
+
+    // Evolution: jeder Durchlauf verändert einen Teil der Schritte – Motiv bleibt erkennbar, kehrt regelmäßig zurück
     inline void evolve (Material& M, const Slot& s, int maxStep, std::mt19937& r)
     {
         if (s.pass <= 0 || s.evolution <= 0.001f) return;
-        if (s.pass % 4 == 0 && s.evolution < 0.5f) return;   // Rückkehr zum Original
+        const int sec = sectionFor (s.pass, s.evolution, s.evoDiv);
+        if (sec == 0 || sec == 7) return;   // Motiv / Ursprung: unverändert
         const int changes = (int) std::lround (s.evolution * 0.35f * (float) M.deg.size() * std::min (3, s.pass));
         for (int k = 0; k < changes; ++k)
         {
@@ -393,13 +580,18 @@ inline std::vector<Event> render (int rootNote, Slot s, const Intelligence& g, c
     s.chaos      = detail::clamp01 (s.chaos + (g.chaos - 0.5f));
     s.evolution  = detail::clamp01 (s.evolution + (g.evolution - 0.5f));
     s.density    = detail::clamp01 (s.density + (g.density - 0.5f));
+    const float intel = detail::clamp01 (s.intelligence + (g.intelligence - 0.7f));
     s.stepBeats = std::clamp (s.stepBeats, 1.0 / 64.0 / 4.0, 8.0);
     const int N = std::clamp ((int) std::floor (s.cycleBeats / s.stepBeats + 1e-6), 1, 1024);
 
-    const auto T = detail::makeSpace (key, g.space);
+    // Tonraum: Coltrane / Messiaen / Stern-Reise behalten ihre chromatische Identität, außer bei sehr hoher Intelligenz
+    const int space = (chromaticType (s.type) && g.space == StrictScale && intel < 0.85f) ? (int) MotherScale : g.space;
+    const auto T = detail::makeSpace (key, space);
     const int n = T.size();
     const int rootDeg = T.degree (rootNote + 12 * s.octave);
-    const int maxStep = std::clamp (s.intervalRange, 1, 7) * (g.space == MotherScale ? 2 : 1);
+    // Chaos erlaubt größere Sprünge (bis 3x), Intelligenz hält sie zusammen
+    const int baseStep = std::clamp (s.intervalRange, 1, 7) * (space == MotherScale ? 2 : 1);
+    const int maxStep = std::max (1, (int) std::lround (baseStep * (1.0f + 2.0f * s.chaos * (1.0f - 0.5f * intel))));
     std::mt19937 r (s.seed * 2654435761u + (uint32_t) s.type * 97u + 13u);
     auto M = detail::build (s.type, N, s, n, r);
     // Kombi Evolution: gemeinsames Motiv – das Material des Slots davor wird weiterentwickelt
@@ -413,27 +605,80 @@ inline std::vector<Event> render (int rootNote, Slot s, const Intelligence& g, c
             if (src && ! src->notes.empty()) M.deg[(size_t) i] = T.degree (src->notes[0]) - T.degree (rootNote);
         }
     }
+    const auto motifDeg = M.deg;   // Motivgedächtnis: das Ausgangsmotiv dieses Durchlaufs
+    // Die Reise: Abschnitt dieses Durchlaufs (A, A', B, B', A'', C, C', A)
+    const int section = sectionFor (s.pass, s.evolution, s.evoDiv);
+    std::mt19937 jr (s.seed * 31337u + (uint32_t) s.pass * 7919u + 11u);
+    detail::journey (M, s, section, n, jr);
     std::mt19937 er (s.seed * 40503u + (uint32_t) s.pass * 2246822519u + 5u);
-    detail::evolve (M, s, maxStep, er);
-    std::mt19937 rr (s.seed * 69069u + (uint32_t) s.pass * 1013904223u + 3u);
+    detail::evolve (M, s, std::clamp (s.intervalRange, 1, 7), er);
+    // zwei Zufallsquellen: "rr" ist pro Motiv fest (Chaos 0 = jede Wiederholung gleich),
+    // "cr" ändert sich jeden Durchlauf und wird nur vom Chaos benutzt
+    std::mt19937 rr (s.seed * 69069u + 3u);
+    std::mt19937 crr (s.seed * 69069u + (uint32_t) s.pass * 1013904223u + 3u);
     auto uni = [&] { return detail::uni (rr); };
+    auto uniC = [&] { return detail::uni (crr); };
 
-    // Musical Intelligence: Akkordtöne auf schweren Zeiten (je nach Intelligenz/Spannung), Sprünge begrenzen, Chaos
+    // ---- Chaos: hörbare Veränderung von Rhythmus und Tönen ----
+    if (s.chaos > 0.001f)
+    {
+        // Rhythmus: Betonungen tauschen/verschieben, schwache Zeiten auffüllen oder leeren
+        for (int i = 1; i < N; ++i)
+            if (uniC() < s.chaos * 0.45f)
+            {
+                const int j = detail::irand (crr, 1, N - 1);
+                std::swap (M.pulse[(size_t) i], M.pulse[(size_t) j]);
+            }
+        if (s.chaos > 0.5f)
+            for (int i = 1; i < N; ++i)
+                if (uniC() < (s.chaos - 0.5f) * 0.5f) M.pulse[(size_t) i] = uniC() < 0.5f ? 0.15f : 0.9f;
+    }
+
+    // ---- Intelligenz: Akkordtöne auf schweren Zeiten, Sprünge auffangen, Motiv wiedererkennbar, Auflösung am Ende ----
     const auto chordTone = [&] (int d) { const int p = posMod (d, n); return p == 0 || p == (int) std::lround (2.0 * n / 7.0) || p == (int) std::lround (4.0 * n / 7.0); };
-    int prev = rootDeg;
+    int prev = rootDeg, prevMove = 0;
     for (int i = 0; i < N; ++i)
     {
         int d = rootDeg + M.deg[(size_t) i];
-        if (uni() < s.chaos * 0.25f) d += detail::irand (rr, -2, 2);                          // Chaos: Überraschungen
         const bool strong = M.pulse[(size_t) i] >= 0.85f;
-        if (strong && ! chordTone (d - rootDeg) && uni() < g.intelligence * (1.0f - g.tension))
+        // Chaos: Überraschungen – Größe wächst mit Chaos (0 % nichts, 25 % kleine, 100 % große Sprünge)
+        if (uniC() < s.chaos * 0.6f)
         {
-            for (int k = 1; k <= n; ++k) { if (chordTone (d - k - rootDeg)) { d -= k; break; } if (chordTone (d + k - rootDeg)) { d += k; break; } }
+            const int amp = 1 + (int) std::lround (s.chaos * 4.0f);
+            d += detail::irand (crr, -amp, amp);
+            if (s.chaos > 0.7f && ! strong && uniC() < (s.chaos - 0.7f)) d += (uniC() < 0.5f ? n : -n);   // Oktav-Sprung
         }
+        // Intelligenz hoch: Motiv-Anker (Anfang jeder Gruppe) bleibt am Ausgangsmotiv -> wiedererkennbar
+        if (intel > 0.5f && i % 4 == 0 && uni() < (intel - 0.5f) * 1.6f && section != 2 && section != 3)
+            d = rootDeg + motifDeg[(size_t) i];
+        // Akkordtöne auf schweren Zeiten
+        if (strong && ! chordTone (d - rootDeg) && uni() < intel * (1.0f - g.tension))
+            for (int k = 1; k <= n; ++k) { if (chordTone (d - k - rootDeg)) { d -= k; break; } if (chordTone (d + k - rootDeg)) { d += k; break; } }
+        // nach einem großen Sprung in Gegenrichtung weiter (Melodie-Führung)
+        if (intel > 0.4f && std::abs (prevMove) > 3 && uni() < intel)
+        {
+            const int mv = d - prev;
+            if ((mv > 0) == (prevMove > 0) && mv != 0) d = prev - (prevMove > 0 ? 1 : -1) * std::min (2, std::abs (mv));
+        }
+        // Intelligenz niedrig: freiere Bewegung
+        if (intel < 0.3f && uni() < (0.3f - intel) * 1.5f) d += detail::irand (rr, -2, 2);
         while (d - prev > maxStep * 2) d -= n;                                                // Intervall-Bereich
         while (prev - d > maxStep * 2) d += n;
+        prevMove = d - prev;
         M.deg[(size_t) i] = d;
         prev = d;
+    }
+    // Auflösung: letzte betonte Note des Durchlaufs zum Grundton/Akkordton (Spannung -> Lösung)
+    if (intel > 0.45f && N > 1)
+    {
+        int last = N - 1;
+        while (last > 0 && M.pulse[(size_t) last] < 0.6f) --last;
+        if (uni() < intel)
+        {
+            int& d = M.deg[(size_t) last];
+            const int rel = posMod (d - rootDeg, n);
+            if (rel != 0) d += (rel <= n / 2 ? -rel : n - rel);
+        }
     }
 
     auto toNote = [&] (int d, int stepIndex)

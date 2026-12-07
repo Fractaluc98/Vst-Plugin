@@ -3928,17 +3928,17 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             }
             // Stimmen: An · Lock · Mute · Solo + Spuren
             const int laneH = a.getHeight() / 5;
-            voicesView.setBounds (a.withTrimmedLeft (236));
+            voicesView.setBounds (a.withTrimmedLeft (262));
             for (int v = 1; v <= 5; ++v)
             {
                 const juce::String p = "v" + juce::String (v);
-                auto lane = a.removeFromTop (laneH).withWidth (230).reduced (0, 2);
-                auto c1 = lane.removeFromLeft (100).withSizeKeepingCentre (100, 24);
+                auto lane = a.removeFromTop (laneH).withWidth (256).reduced (0, 2);
+                auto c1 = lane.removeFromLeft (94).withSizeKeepingCentre (94, 24);
                 place (p + "On", c1);
                 auto c2 = lane.withSizeKeepingCentre (lane.getWidth(), 24);
-                place (p + "Lock", c2.removeFromLeft (52));
-                place (p + "Mute", c2.removeFromLeft (52));
-                place (p + "Solo", c2.removeFromLeft (52));
+                place (p + "Lock", c2.removeFromLeft (54));
+                place (p + "Mute", c2.removeFromLeft (54));
+                place (p + "Solo", c2.removeFromLeft (54));
                 for (auto* suf : { "On", "Lock", "Mute", "Solo" }) showCtrl (p + suf, true);
             }
         }

@@ -193,8 +193,8 @@ public:
     {
         auto r = getLocalBounds().reduced (7, 5);
         auto head = r.removeFromTop (20);
-        onSw.setBounds (head.removeFromRight (40).reduced (0, 1));
-        head.removeFromRight (3);
+        onSw.setBounds (head.removeFromRight (22));
+        head.removeFromRight (4);
         detailB.setBounds (head.removeFromRight (46).reduced (0, 1));
         nameArea = head;
         r.removeFromTop (3);
@@ -268,7 +268,7 @@ private:
     FractalKeysProcessor& proc;
     int k;
     juce::Colour col;
-    GlowSwitch onSw { "ON", "OFF", juce::Colour (0xff4ade80) };
+    GlowSwitch onSw { "ON", "OFF", juce::Colour (0xff4ade80), true };
     juce::TextButton startB, stopB, resetB, detailB;
     juce::Slider sliders[5];
     juce::ComboBox rate;

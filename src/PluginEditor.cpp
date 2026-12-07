@@ -2774,37 +2774,41 @@ void FractalKeysEditor::resized()
         genPanels[0] = a.removeFromTop (74);
         a.removeFromTop (6);
         {
-            auto r = genPanels[0].reduced (10, 6).withTrimmedTop (16);
-            genMasterBtn.setBounds (r.removeFromLeft (110).reduced (0, 4));
-            r.removeFromLeft (6);
-            genDiceBtn.setBounds (r.removeFromLeft (110).reduced (0, 4));
+            auto r = genPanels[0].reduced (10, 4).withTrimmedTop (18);
+            const int rh = r.getHeight() / 2;
+            auto c1 = r.removeFromLeft (112);
+            genMasterBtn.setBounds (c1.removeFromTop (rh).reduced (0, 1));
+            genDiceBtn.setBounds (c1.reduced (0, 1));
             r.removeFromLeft (8);
-            place ("gSpace", r.removeFromLeft (150).withTrimmedRight (6));
+            place ("gSpace", r.removeFromLeft (140).withTrimmedRight (4));
             showCtrl ("gSpace", true);
-            genGlobalBtn.setBounds (r.removeFromLeft (90).reduced (0, 6).withTrimmedTop (12));
-            r.removeFromLeft (8);
-            auto tg = r.removeFromLeft (190);
-            place ("gAuto", tg.removeFromTop (tg.getHeight() / 2));
+            r.removeFromLeft (6);
+            auto tg = r.removeFromLeft (180);
+            place ("gAuto", tg.removeFromTop (rh));
             place ("gThru", tg);
             showCtrl ("gAuto", true); showCtrl ("gThru", true);
-            // A/B
             r.removeFromLeft (6);
-            auto abArea = r.removeFromLeft (360);
-            auto ab1 = abArea.removeFromTop (abArea.getHeight() / 2).reduced (0, 1);
+            auto gl = r.removeFromLeft (82);
+            genGlobalBtn.setBounds (gl.removeFromTop (rh).reduced (0, 1));
+            r.removeFromLeft (8);
+            // Export rechts
+            auto right = r.removeFromRight (150);
+            dragBox.setBounds (right.removeFromTop (rh + 6));
+            saveButton.setBounds (right.withTrimmedTop (1));
+            r.removeFromRight (8);
+            // A/B-Vergleich
+            auto ab1 = r.removeFromTop (rh).reduced (0, 1);
             abBtn.setBounds (ab1.removeFromLeft (34)); ab1.removeFromLeft (4);
-            abNewBtn.setBounds (ab1.removeFromLeft (126)); ab1.removeFromLeft (4);
+            abNewBtn.setBounds (ab1.removeFromLeft (124)); ab1.removeFromLeft (4);
             abPrevBtn.setBounds (ab1.removeFromLeft (24)); ab1.removeFromLeft (2);
-            abNextBtn.setBounds (ab1.removeFromLeft (24)); ab1.removeFromLeft (4);
+            abNextBtn.setBounds (ab1.removeFromLeft (24)); ab1.removeFromLeft (6);
             abLabel.setBounds (ab1);
-            auto ab2 = abArea.reduced (0, 1);
-            abAcceptBtn.setBounds (ab2.removeFromLeft (110)); ab2.removeFromLeft (4);
-            abDiscardBtn.setBounds (ab2.removeFromLeft (100)); ab2.removeFromLeft (4);
-            abOrigBtn.setBounds (ab2.removeFromLeft (90));
+            auto ab2 = r.reduced (0, 1);
+            abAcceptBtn.setBounds (ab2.removeFromLeft (104)); ab2.removeFromLeft (4);
+            abDiscardBtn.setBounds (ab2.removeFromLeft (96)); ab2.removeFromLeft (4);
+            abOrigBtn.setBounds (ab2.removeFromLeft (86));
             abBtn.setButtonText (proc.abOnB ? "B" : "A");
             abLabel.setText (proc.abStatus(), juce::dontSendNotification);
-            auto right = r.withTrimmedLeft (6);
-            dragBox.setBounds (right.removeFromTop (right.getHeight() - 24));
-            saveButton.setBounds (right);
         }
         genPanels[1] = a;
         if (genDetail < 0)

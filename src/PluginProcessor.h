@@ -62,6 +62,7 @@ public:
     psy::Pattern getPattern() const;
     void setPattern (const psy::Pattern& p, bool addToHistory);
     void dice();
+    static int patternDifference (const psy::Pattern& a, const psy::Pattern& b);
     bool regeneratePreview();      // Live-Vorschau beim Drehen (gleicher Zufallswert)
     void commitPreview();          // Ergebnis in den Verlauf übernehmen
     bool patternFromImport = false; // geladene Melodie -> Regler überschreiben sie nicht

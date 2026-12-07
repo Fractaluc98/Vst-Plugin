@@ -1480,9 +1480,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addAndMakeVisible (expertButton);
     diceButton.onClick = [this]
     {
+        // WÜRFELN = immer das ganze Pattern (gesperrte Noten bleiben). Nur die Auswahl: ⌥/Alt-Klick.
         const auto sel = stepView.selection();
-        if (sel.empty()) proc.dice();
-        else showInfo (proc.diceSelection (sel));
+        const bool onlySelection = juce::ModifierKeys::getCurrentModifiers().isAltDown() && ! sel.empty();
+        if (onlySelection) showInfo (proc.diceSelection (sel));
+        else
+        {
+            proc.dice();
+            showInfo (proc.flag ("genFlat") ? U ("Neu gewürfelt – FLAT ist an: alle Noten bleiben auf dem Grundton, nur der Rhythmus ändert sich.")
+                                            : U ("Neu gewürfelt (ganzes Pattern). Nur die Auswahl neu: ⌥/Alt + WÜRFELN."));
+        }
+        stepView.clearSelection();
         stepView.repaint();
     };
     fillButton.setColour (juce::TextButton::buttonColourId, cyan.darker (0.6f));
@@ -1551,7 +1559,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     addAndMakeVisible (velRandomButton);
     flatButton.setClickingTogglesState (true);
-    flatButton.setColour (juce::TextButton::buttonOnColourId, cyan);
+    flatButton.setColour (juce::TextButton::buttonOnColourId, gold);
     flatButton.setColour (juce::TextButton::textColourOnId, bg);
     flatAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "genFlat", flatButton);
     flatButton.onClick = [this]

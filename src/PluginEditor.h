@@ -49,6 +49,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void (const juce::String&)> onInfo;   // Hinweise an die Kopfzeile
     std::vector<int> selection() const { return { sel.begin(), sel.end() }; }
+    void clearSelection() { sel.clear(); repaint(); }
     void randomVelocity (int lo, int hi, bool accent);
 
 private:

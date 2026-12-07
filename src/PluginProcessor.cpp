@@ -982,7 +982,34 @@ Pattern FractalKeysProcessor::freshDicePattern()
 
 void FractalKeysProcessor::dice()
 {
-    setPattern (freshDicePattern(), true);
+    // nie zweimal fast dasselbe: bis zu 12 Versuche, bis sich das Ergebnis hörbar vom vorigen unterscheidet
+    const auto before = getPattern();
+    Pattern best;
+    int bestDiff = -1;
+    for (int attempt = 0; attempt < 12; ++attempt)
+    {
+        auto p = freshDicePattern();
+        const int d = patternDifference (before, p);
+        if (d > bestDiff) { bestDiff = d; best = p; }
+        if (d >= std::max (3, p.length() / 6)) break;
+    }
+    setPattern (best, true);
+}
+
+// Wie verschieden sind zwei Patterns? (Steps, die anders klingen: an/aus, Tonhöhe oder deutlich andere Länge)
+int FractalKeysProcessor::patternDifference (const Pattern& a, const Pattern& b)
+{
+    const int n = std::max (a.length(), b.length());
+    int d = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const bool ia = i < a.length(), ib = i < b.length();
+        const auto sa = ia ? a.steps[(size_t) i] : Step {};
+        const auto sb = ib ? b.steps[(size_t) i] : Step {};
+        if (sa.on != sb.on) ++d;
+        else if (sa.on && (sa.degree != sb.degree || std::abs (sa.gate - sb.gate) > 0.5f || sa.ratchet != sb.ratchet)) ++d;
+    }
+    return d;
 }
 
 // Würfeln nur im markierten Bereich – der Rest des Patterns bleibt genau so

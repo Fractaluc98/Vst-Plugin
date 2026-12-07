@@ -138,7 +138,7 @@ Geladene Melodien (Presets, MIDI-Dateien, gespeicherte Projekte) werden von den 
 - Im Synth **Mono + Legato + Porta** einschalten.
 
 ### Buttons (alle Kategorien)
-- **WÜRFELN** – neues Pattern (gesperrte Steps bleiben)
+- **WÜRFELN** – immer das ganze Pattern neu (gesperrte Steps bleiben), nie zweimal fast dasselbe hintereinander. Nur den markierten Bereich neu: **⌥/Alt + WÜRFELN**. Ist **FLAT** an (leuchtet gold), ändert sich nur der Rhythmus.
 - **Nur Rhythmus** / **Nur Töne** – nur einen Teil neu würfeln
 - **Variieren** – Rhythmus bleibt, einige Töne wandern in der Skala
 - **< >** – durch die letzten Würfe blättern; **Sperren lösen**, **Leeren**
@@ -205,7 +205,7 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 - Loslassen stoppt; mit „Halten (Latch)“ läuft sie weiter. **MIDI speichern / ziehen** exportiert die ganze Reise.
 
 ## Auswahl: Würfeln & Fill
-- Noten markieren + **WÜRFELN** = nur dieser Bereich wird neu (Rhythmus und Töne), der Rest bleibt.
+- Noten markieren + **⌥/Alt + WÜRFELN** = nur dieser Bereich wird neu (Rhythmus und Töne), der Rest bleibt.
 - Bassline: Noten markieren + **FILL** = in genau diesen Bereich kommt ein Bass-Fill (Art über den Regler „Bass-Fill“, Zufall = jedes Mal anders, manchmal als durchgehender Lauf).
 
 ## Seite ARP (eigene Seite, wie der Arp in Serum 2)

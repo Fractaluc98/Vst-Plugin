@@ -586,14 +586,18 @@ private:
                 else           { pip (0.27f, 0.27f); pip (0.5f, 0.5f); pip (0.73f, 0.73f); }
             };
             const float h = r.getHeight() * 0.62f;
+            if (label.isEmpty()) r = r.withSizeKeepingCentre (h * 1.9f + 16.0f, r.getHeight());
             drawDie ({ r.getX() + 8.0f, r.getCentreY() - h * 0.5f - 2.0f, h, h }, -0.25f, 5);
             drawDie ({ r.getX() + 8.0f + h * 0.72f, r.getCentreY() - h * 0.5f + 3.0f, h * 0.8f, h * 0.8f }, 0.3f, 3);
+            if (label.isEmpty()) return;   // nur das Würfel-Symbol
             g.setColour (juce::Colour (0xff060a14));
             g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
             g.drawText (label, r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
         }
     };
     DiceButton diceButton;
+    juce::TextButton leadVaryButton { juce::String::fromUTF8 ("VARIATION ▾") };
+    void showLeadVaryPanel();
     juce::TextButton expertButton { juce::String::fromUTF8 ("EXPERTE ▸") };
     bool expert = false;
     int modeBeforeArp = -1;
@@ -643,7 +647,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flatAtt;
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
-    juce::TextButton backButton { juce::String::fromUTF8 ("↶ Undo") }, fwdButton { juce::String::fromUTF8 ("Redo ↷") };
+    juce::TextButton backButton { juce::String::fromUTF8 ("↶") }, fwdButton { juce::String::fromUTF8 ("↷") };
     juce::TextButton presetPrev { juce::String::fromUTF8 ("◀") }, presetNext { juce::String::fromUTF8 ("▶") };
     void stepPreset (int dir);
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };

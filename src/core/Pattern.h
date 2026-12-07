@@ -880,6 +880,17 @@ inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
         if ((int) j < k) p.steps[(size_t) notes[j].second].legato = true;
 }
 
+// Bassline: einheitliche Standardlänge (Referenz Hi-Tech 1 = 0,925 Steps). Nur normale Noten zwischen 0,85 und 1,0
+// werden angeglichen – bewusst kürzere/längere Noten, Rolls und Glides bleiben, wie sie sind.
+constexpr float kStandardBassGate = 0.925f;
+inline Pattern withStandardBassLength (Pattern p)
+{
+    for (auto& s : p.steps)
+        if (s.on && std::abs (s.ratchet) <= 1 && ! s.legato && s.gate >= 0.85f - 1e-4f && s.gate <= 1.0f + 1e-4f)
+            s.gate = kStandardBassGate;
+    return p;
+}
+
 inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0)
 {
     std::vector<NoteEvent> out;

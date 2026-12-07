@@ -345,6 +345,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // ---- KOSMOS-Spieler: Muster spielen ohne ARP ----
     boolean ("kosmosOn", "KOSMOS-Seite aktiv", false);
     boolean ("kzThru", "KOSMOS: eigene Taste hören", false);
+    boolean ("bassDiceFree", "Bass-Würfel: frei kombinieren", false);
+    // Lead-VARIATION
+    choice ("lvStrength", "Variation: Stärke", StringArray { "20 %", "50 %", "80 %" }, 1);
+    choice ("lvWhat", "Variation: was ändert sich", StringArray { String::fromUTF8 ("Töne + Rhythmus"), String::fromUTF8 ("Nur Töne"), "Nur Rhythmus" }, 0);
+    choice ("lvShape", "Variation: Form", StringArray { "Frei", String::fromUTF8 ("Aufwärts"), String::fromUTF8 ("Abwärts"), "Bogen", "Welle" }, 0);
+    choice ("lvCplx", "Variation: Komplexität", StringArray { "Einfach", "Harmonisch", "Komplex" }, 1);
+    choice ("lvRange", "Variation: Grenzen", StringArray { "Wie Original", "Eng", "Weit" }, 0);
     choice ("mzRate", "Kosmos: Tempo", kosmosRateNames(), 3);
     choice ("mzDir", "Kosmos: Richtung", toSA (psy::kosmos::directionNames()), 0);
     choice ("mzFig", "Kosmos: Figur", toSA (psy::kosmos::figureNames()), 0);
@@ -787,7 +794,9 @@ int FractalKeysProcessor::baseOctave() const
 int FractalKeysProcessor::exportBaseDegree() const
 {
     // Cubase/Ableton-Zählung: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
-    return (baseOctave() + 2) * currentKey().size();
+    // Pattern-Bassline: Anzeige, Vorhören und MIDI-Clip in Oktave 1 (C1), keine automatische Verschiebung
+    const int oct = isBass() ? 1 + param ("octShift") : baseOctave();
+    return (oct + 2) * currentKey().size();
 }
 
 // ============================================================================
@@ -864,6 +873,11 @@ BassSettings FractalKeysProcessor::currentBassSettings() const
 }
 
 bool FractalKeysProcessor::isBass() const { return (Category) param ("cat") == Category::Bassline; }
+bool FractalKeysProcessor::usesStandardBassLength() const { return isBass() && param ("patRate") == 3; }   // 3 = 1/16
+psy::Pattern FractalKeysProcessor::outputPattern (const psy::Pattern& p) const
+{
+    return usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
+}
 
 Pattern FractalKeysProcessor::makeBassPattern()
 {
@@ -939,7 +953,7 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
     // Grundton der Datei -> Grundton deiner Tonart in der Bass-Oktave
     const auto key = currentKey();
     const int n = key.size();
-    const int base = (baseOctave() + 2) * n;
+    const int base = exportBaseDegree();
     const int srcRoot = bass::guessRootNote (pitches);
     const int dstRoot = key.degreeToNote (base);
     for (auto& nt : notes) nt.note = nt.note - srcRoot + dstRoot;
@@ -2173,6 +2187,128 @@ Pattern FractalKeysProcessor::makeLeadPattern()
     return lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed);
 }
 
+// Ausgewählte Noten teilen: lange Noten in der Mitte (auf dem Raster), eine einzelne 16tel in zwei 32tel
+juce::String FractalKeysProcessor::splitNotes (const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    int done = 0;
+    std::vector<int> idx;
+    for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) idx.push_back (i);
+    std::sort (idx.begin(), idx.end());
+    for (int i : idx)
+    {
+        auto& s = p.steps[(size_t) i];
+        const float g = s.gate;
+        if (g >= 1.5f)
+        {
+            const int half = std::max (1, (int) std::floor (g / 2.0f + 0.25f));
+            if (i + half >= p.length()) continue;
+            auto& t = p.steps[(size_t) (i + half)];
+            if (t.on) continue;   // da liegt schon eine Note
+            t = s;
+            t.gate = std::max (0.25f, g - (float) half);
+            t.locked = false;
+            s.gate = (float) half;
+            s.legato = false;
+            ++done;
+        }
+        else if (std::abs (s.ratchet) <= 1)
+        {
+            s.ratchet = 2;   // eine 16tel -> zwei 32tel
+            s.subSet = false;
+            ++done;
+        }
+    }
+    if (done == 0) return U8 ("Diese Noten lassen sich nicht weiter teilen.");
+    patternFromImport = true;
+    setPattern (p, true);
+    return juce::String (done) + U8 (" Note(n) geteilt.");
+}
+
+// Ausgewählte Noten zusammenfügen: aufeinanderfolgende Noten werden zu einer langen Note (Tonhöhe der ersten).
+// Nur eine Note ausgewählt = mit der nächsten Note verbinden.
+juce::String FractalKeysProcessor::mergeNotes (const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    std::vector<int> idx;
+    for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) idx.push_back (i);
+    std::sort (idx.begin(), idx.end());
+    if (idx.size() == 1)
+    {
+        const int nx = idx[0] + p.distanceToNextNote (idx[0]);
+        if (nx < p.length() && nx != idx[0]) idx.push_back (nx);
+    }
+    if (idx.size() < 2) return U8 ("Zum Zusammenfügen mindestens zwei Noten auswählen.");
+    int merged = 0;
+    size_t a = 0;
+    while (a < idx.size())
+    {
+        size_t b = a;
+        // Gruppe: keine fremde (nicht ausgewählte) Note dazwischen
+        while (b + 1 < idx.size())
+        {
+            bool foreign = false;
+            for (int k = idx[b] + 1; k < idx[b + 1]; ++k) if (p.steps[(size_t) k].on) foreign = true;
+            if (foreign) break;
+            ++b;
+        }
+        if (b > a)
+        {
+            auto& first = p.steps[(size_t) idx[a]];
+            const auto& last = p.steps[(size_t) idx[b]];
+            const float end = (float) idx[b] + std::max (last.gate, 0.25f);
+            first.gate = std::min (16.0f, end - (float) idx[a]);
+            first.ratchet = 1;
+            first.subSet = false;
+            first.legato = last.legato;
+            for (size_t k = a + 1; k <= b; ++k) p.steps[(size_t) idx[k]] = {};
+            merged += (int) (b - a);
+        }
+        a = b + 1;
+    }
+    if (merged == 0) return U8 ("Zwischen den ausgewählten Noten liegen andere Noten – nichts zusammengefügt.");
+    patternFromImport = true;
+    setPattern (p, true);
+    return juce::String (merged + 1) + U8 (" Noten zu einer zusammengefügt.");
+}
+
+// Lead-VARIATION: jede Variante entsteht aus dem Original (nicht aufeinander gestapelt)
+juce::String FractalKeysProcessor::leadVariation (const std::vector<int>& selection)
+{
+    if (getPattern().length() == 0) return U8 ("Noch keine Melodie.");
+    if (! leadVaryHasBase || leadVaryVersion != patternVersion.load()) { leadVaryBase = getPattern(); leadVaryHasBase = true; }
+    psy::leadvary::Settings s;
+    static const float st[] = { 0.2f, 0.5f, 0.8f };
+    s.strength = st[juce::jlimit (0, 2, param ("lvStrength"))];
+    s.what = param ("lvWhat");
+    s.shape = param ("lvShape");
+    s.complexity = param ("lvCplx");
+    s.range = param ("lvRange");
+    std::set<int> sel (selection.begin(), selection.end());
+    std::mt19937 rng ((uint32_t) juce::Random::getSystemRandom().nextInt());
+    Pattern q = leadVaryBase;
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        q = psy::leadvary::vary (leadVaryBase, sel, s, currentKey().size(), rng);
+        if (psy::leadvary::difference (leadVaryBase, q) > 0.0f && q.serialise() != getPattern().serialise()) break;
+    }
+    patternFromImport = true;
+    setPattern (q, true);
+    leadVaryVersion = patternVersion.load();
+    const int pct = juce::roundToInt (psy::leadvary::difference (leadVaryBase, q) * 100.0f);
+    return U8 ("Variation (") + juce::String (juce::roundToInt (s.strength * 100.0f)) + U8 (" %): ") + juce::String (pct)
+           + U8 (" % der Noten anders") + (sel.empty() ? juce::String() : U8 (" – nur die Auswahl")) + U8 (". ORIGINAL = zurück zur Grundlage.");
+}
+
+juce::String FractalKeysProcessor::leadVariationOriginal()
+{
+    if (! leadVaryHasBase) return U8 ("Noch keine Variation erzeugt.");
+    patternFromImport = true;
+    setPattern (leadVaryBase, true);
+    leadVaryVersion = patternVersion.load();
+    return U8 ("Original-Melodie wiederhergestellt.");
+}
+
 juce::String FractalKeysProcessor::leadBlockAction (int which)
 {
     if (! isLead()) return {};
@@ -2203,8 +2339,18 @@ Pattern FractalKeysProcessor::freshDicePattern()
     patternFromImport = false;
     if (isBass())
     {
+        // Bass-Würfel: neue Bassline aus Bausteinen der vorhandenen Presets (gleiche Rhythmus-Kategorie,
+        // optional frei). Die Notenlängen kommen unverändert aus den Presets.
+        static const auto lib = psy::bassdice::library (bassPresets());
         bassSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
-        return withGlide (makeBassPattern());
+        std::mt19937 rng (bassSeed);
+        const auto res = psy::bassdice::vary (getPattern(), param ("patRate"), flag ("bassDiceFree"), lib, rng);
+        auto q = withGlide (res.pattern);
+        for (int i = 0; i < q.length() && i < res.pattern.length(); ++i) q.steps[(size_t) i].gate = res.pattern.steps[(size_t) i].gate;
+        lastBassDiceInfo = juce::String (psy::bassdice::categoryName (res.cat)) + (flag ("bassDiceFree") ? U8 (" · frei kombiniert") : U8 (" · ähnlich"))
+                           + U8 (" · ") + juce::String (res.replacedBeats) + U8 (" Beats aus anderen Presets");
+        patternFromImport = true;   // wie ein Preset: Regler würfeln es nicht weg
+        return q;
     }
     if (isLead())
     {
@@ -3189,14 +3335,14 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     {
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
-            for (auto n : patternToNotes (evolveCycle (p, l, loops, key.size(), bass, seed), key, exportBaseDegree(), 1, noteLengthFactor()))
+            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, seed)), key, exportBaseDegree(), 1, noteLengthFactor()))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
             }
     }
     else
-        notes = patternToNotes (p, key, exportBaseDegree(), loops, noteLengthFactor());
+        notes = patternToNotes (outputPattern (p), key, exportBaseDegree(), loops, noteLengthFactor());
 
     // Swing auch im Export (Pattern: jeder zweite Step später)
     if (! journeyExport && ! arpExport && value ("swing") > 0.001f)
@@ -3402,7 +3548,7 @@ juce::String FractalKeysProcessor::importMelody (const std::vector<MelodyNote>& 
     setParamIndex ("root", key.root);
     setParamIndex ("scale", key.scale);
 
-    const int base = (baseOctave() + 2) * key.size();
+    const int base = exportBaseDegree();   // gleiche Oktave wie Anzeige und Export (C1 bleibt C1)
     auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
     setPattern (p, true);
     patternFromImport = true;
@@ -3819,6 +3965,8 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 // spielt das Pattern genau so, wie es angezeigt wird (inkl. Oktave-Regler).
                 // Andere Tasten transponieren es tonleitereigen, eine Oktave höher = +1 Oktave.
                 base = exportBaseDegree() + (keys.back().degree - 5 * n);
+                // Bassline: gespielte Taste = Ausgabe-Oktave (C1 in Cubase gespielt -> Bass auf C1), keine automatische Verschiebung
+                if (isBass()) base = keys.back().degree + param ("octShift") * n;
             }
             const Pattern& playPat = (flag ("liveEvolve") && ! audioCycles.empty())
                                          ? audioCycles[(size_t) (cycle % (int64_t) audioCycles.size())]
@@ -4197,14 +4345,21 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     outEvents.clear();
 
     // --- Pattern vom GUI übernehmen ---
-    if (audioPatternVersion != patternVersion.load())
+    const int normNow = usesStandardBassLength() ? 1 : 0;
+    if (audioPatternVersion != patternVersion.load() || audioPatternNorm != normNow)
     {
         const juce::SpinLock::ScopedTryLockType sl (patternLock);
         if (sl.isLocked())
         {
             audioPattern = pattern;
             audioCycles = patternCycles;   // Kopie im Audio-Thread nur bei Pattern-Änderung
+            if (normNow == 1)
+            {
+                audioPattern = psy::withStandardBassLength (audioPattern);
+                for (auto& c : audioCycles) c = psy::withStandardBassLength (c);
+            }
             audioPatternVersion = patternVersion.load();
+            audioPatternNorm = normNow;
         }
     }
 

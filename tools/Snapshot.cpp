@@ -47,7 +47,8 @@ int main (int argc, char** argv)
                            { "ui_11.png", 12, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_12.png", 13, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_13.png", 14, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_14.png", 15, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_15.png", 16, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_16.png", 17, 1, 5, true, -1, 0, 1, -1, 1 },
                            { "ui_17.png", 18, 6, 5, true, 7, 6, 12, -1, 1 }, { "ui_18.png", 19, 7, 5, true, -1, 0, 1, -1, 1 },
-                           { "ui_19.png", 20, 8, 5, true, -1, 0, 1, -1, 1 }, { "ui_20.png", 21, 8, 5, true, -1, 0, 1, -1, 1 } };
+                           { "ui_19.png", 20, 8, 5, true, -1, 0, 1, -1, 1 }, { "ui_20.png", 21, 8, 5, true, -1, 0, 1, -1, 1 },
+                           { "ui_21.png", 22, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_22.png", 23, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
         FractalKeysProcessor proc;
@@ -70,7 +71,15 @@ int main (int argc, char** argv)
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
         // Seiten: 1 KOSMOS, 3 DIALOG, 4 STIMMEN; Leiste: 9 = ARP, 13 = LFO, 1 = AKKORDE, 15 = MATRIX, 16 = EINSTELLUNGEN; 14 = KOSMOS mit Ringen
-        proc.apvts.state.setProperty ("page", (sh.sub == 12 || sh.sub == 17) ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : 1, nullptr);
+        proc.apvts.state.setProperty ("page", (sh.sub == 12 || sh.sub == 17) ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : (sh.sub == 22 || sh.sub == 23) ? 0 : 1, nullptr);
+        if (sh.sub == 22 || sh.sub == 23)
+        {
+            setFloat (proc, "arpOn", 0.0f); setFloat (proc, "progOn", 0.0f);
+            proc.setParamIndex ("mode", 2);
+            proc.setParamIndex ("cat", sh.sub == 22 ? 0 : 1);
+            proc.apvts.state.setProperty ("expert", sh.sub == 22, nullptr);
+            if (sh.sub == 23) proc.loadBassPreset (0); else proc.dice();
+        }
         if (sh.sub == 19) { proc.kzViewMuster = 2; proc.kzChapterUi = 3; }
         proc.apvts.state.setProperty ("vUi", sh.sub == 17 ? 3 : 0, nullptr);
         proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : sh.sub == 15 ? 4 : sh.sub == 16 ? 5 : 0, nullptr);

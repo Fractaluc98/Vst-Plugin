@@ -11,6 +11,8 @@
 #include "core/MusterPlay.h"
 #include "core/Geometry.h"
 #include "core/ChordFx.h"
+#include "core/BassDice.h"
+#include "core/LeadVary.h"
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
@@ -79,6 +81,10 @@ public:
     psy::LeadSettings currentLeadSettings() const;
     bool isLead() const;
     bool isBass() const;
+    // Was wirklich gespielt/exportiert/angezeigt wird: Bassline mit 1/16 = einheitliche Standardlänge
+    bool usesStandardBassLength() const;
+    psy::Pattern outputPattern (const psy::Pattern& p) const;
+    juce::String lastBassDiceInfo;
     psy::Pattern withGlide (psy::Pattern p, bool full = true) const;   // Glide-Anteil anwenden
     void applyGlideToCurrent();
     psy::BassSettings currentBassSettings() const;
@@ -90,6 +96,13 @@ public:
     juce::String loadBassPreset (int index);
     juce::String loadArpBank (int index);
     juce::String glitch (bool remove, const std::vector<int>& selection = {});
+    juce::String splitNotes (const std::vector<int>& selection);
+    juce::String mergeNotes (const std::vector<int>& selection);
+    juce::String leadVariation (const std::vector<int>& selection);
+    juce::String leadVariationOriginal();
+    psy::Pattern leadVaryBase;
+    bool leadVaryHasBase = false;
+    int leadVaryVersion = -1;
     // Akkordfolge & Muster (Seite ARP & AKKORDE)
     std::vector<psy::Chord> getProgression() const;
     void setProgression (const std::vector<psy::Chord>& prog);
@@ -360,6 +373,7 @@ private:
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
     int progLastCycle = -1, progMelPrev = -1;
+    int audioPatternNorm = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren
     std::vector<psy::Chord> progSongA, progSongB;
     std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
     std::array<uint32_t, 12> recentProg {};

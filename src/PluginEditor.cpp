@@ -159,6 +159,7 @@ StepView::Geometry StepView::geometry (const Pattern& p) const
 void StepView::paint (juce::Graphics& g)
 {
     const auto p = proc.getPattern();
+    const auto shownPat = proc.outputPattern (p);   // so lang, wie es klingt (Bass: Standardlänge)
     const auto geo = geometry (p);
     const auto key = proc.currentKey();
     const int n = key.size();
@@ -228,7 +229,7 @@ void StepView::paint (juce::Graphics& g)
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
         const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-        const float len = (float) p.lengthWithFactor (i, lenFactor) * geo.colW;
+        const float len = (float) shownPat.lengthWithFactor (i, lenFactor) * geo.colW;
         auto r = juce::Rectangle<float> (x + 1, y + 1.5f, std::max (3.0f, len - 2), geo.rowH - 3);
         const bool isRoot = posMod (s.degree, n) == 0;
         auto c = (isRoot ? green : magenta).withMultipliedBrightness (0.55f + 0.45f * s.velocity);
@@ -379,6 +380,7 @@ int StepView::noteAt (juce::Point<float> pos, const Pattern& p, bool& onRightEdg
     const auto geo = geometry (p);
     const float h = rollH();
     const float lenFactor = proc.noteLengthFactor();
+    const auto shownPat = proc.outputPattern (p);
     onRightEdge = false;
     for (int i = p.length() - 1; i >= 0; --i)
     {
@@ -386,10 +388,13 @@ int StepView::noteAt (juce::Point<float> pos, const Pattern& p, bool& onRightEdg
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
         const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-        const float len = std::max (4.0f, (float) p.lengthWithFactor (i, lenFactor) * geo.colW);
-        if (pos.x >= x && pos.x <= x + len && pos.y >= y && pos.y <= y + geo.rowH)
+        const float len = std::max (4.0f, (float) shownPat.lengthWithFactor (i, lenFactor) * geo.colW);
+        // Trefferfläche: mindestens eine ganze Rasterzelle (kurze Noten sind sonst kaum zu treffen), etwas Toleranz in der Höhe
+        const float hitLen = std::max (len, geo.colW * 0.95f);
+        const float tol = std::min (2.0f, geo.rowH * 0.2f);
+        if (pos.x >= x && pos.x <= x + hitLen && pos.y >= y - tol && pos.y <= y + geo.rowH + tol)
         {
-            onRightEdge = pos.x >= x + len - std::max (5.0f, std::min (9.0f, len * 0.3f));
+            onRightEdge = len >= 14.0f ? pos.x >= x + len - std::max (5.0f, std::min (9.0f, len * 0.3f)) : pos.x > x + len;
             return i;
         }
     }
@@ -623,6 +628,7 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
         const auto geo = geometry (origPattern);
         const float h = rollH();
         const float lenFactor = proc.noteLengthFactor();
+        const auto shownPat = proc.outputPattern (origPattern);
         sel = origSel;
         for (int i = 0; i < origPattern.length(); ++i)
         {
@@ -630,7 +636,7 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
             if (! s.on) continue;
             const float x = geo.gutter + (float) i * geo.colW;
             const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
-            const float len = std::max (4.0f, (float) origPattern.lengthWithFactor (i, lenFactor) * geo.colW);
+            const float len = std::max (4.0f, (float) shownPat.lengthWithFactor (i, lenFactor) * geo.colW);
             if (marquee.intersects (juce::Rectangle<float> (x, y, len, geo.rowH))) sel.insert (i);
         }
         repaint();
@@ -1572,6 +1578,15 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         resized(); repaint();
     };
     addAndMakeVisible (expertButton);
+    diceButton.label = {};   // nur das Würfel-Symbol
+    leadVaryButton.setColour (juce::TextButton::buttonColourId, cyan.darker (0.55f));
+    leadVaryButton.setTooltip (U ("Variationen aus deiner Melodie: Stärke, was sich ändert, Form, Komplexität, Grenzen. Mit Auswahl nur diese Noten."));
+    leadVaryButton.onClick = [this] { showLeadVaryPanel(); };
+    addChildComponent (leadVaryButton);
+    diceButton.setTooltip (U ("Würfeln – neue Variation (gesperrte Noten bleiben). Nur die Auswahl: ⌥/Alt + Klick."));
+    backButton.setTooltip (U ("Undo – einen Schritt zurück"));
+    fwdButton.setTooltip (U ("Redo – wieder vor"));
+    addToggle ("bassDiceFree", U ("Frei"));
     diceButton.onClick = [this]
     {
         // WÜRFELN = immer das ganze Pattern (gesperrte Noten bleiben). Nur die Auswahl: ⌥/Alt-Klick.
@@ -1581,8 +1596,11 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         else
         {
             proc.dice();
-            showInfo (proc.flag ("genFlat") ? U ("Neu gewürfelt – FLAT ist an: alle Noten bleiben auf dem Grundton, nur der Rhythmus ändert sich.")
-                                            : U ("Neu gewürfelt (ganzes Pattern). Nur die Auswahl neu: ⌥/Alt + WÜRFELN."));
+            if (proc.isBass())
+                showInfo (U ("Neu gewürfelt: ") + proc.lastBassDiceInfo + U (". „Frei“ an = Kategorien mischen."));
+            else
+                showInfo (proc.flag ("genFlat") ? U ("Neu gewürfelt – FLAT ist an: alle Noten bleiben auf dem Grundton, nur der Rhythmus ändert sich.")
+                                                : U ("Neu gewürfelt (ganzes Pattern). Nur die Auswahl neu: ⌥/Alt + WÜRFELN."));
         }
         stepView.clearSelection();
         stepView.repaint();
@@ -1626,7 +1644,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addChildComponent (intervalButton);
     rhythmButton.onClick = [this] { proc.diceRhythm(); };
     swapButton.onClick  = [this] { showInfo (proc.leadBlockAction (0)); };
-    splitButton.onClick = [this] { showInfo (proc.leadBlockAction (1)); };
+    splitButton.onClick = [this]
+    {
+        const auto sel = stepView.selection();
+        showInfo (sel.empty() ? proc.leadBlockAction (1) + U ("  (Tipp: Noten auswählen = genau diese teilen)") : proc.splitNotes (sel));
+        stepView.clearSelection();
+    };
     glitchButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
     glitchButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown(), stepView.selection())); stepView.repaint(); };
@@ -1671,7 +1694,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
         stepView.repaint();
     };
-    mergeButton.onClick = [this] { showInfo (proc.leadBlockAction (2)); };
+    mergeButton.onClick = [this]
+    {
+        const auto sel = stepView.selection();
+        showInfo (sel.empty() ? proc.leadBlockAction (2) + U ("  (Tipp: Noten auswählen = genau diese verbinden)") : proc.mergeNotes (sel));
+        stepView.clearSelection();
+    };
     swapButton.setColour (juce::TextButton::buttonColourId, panelHi.brighter (0.15f));
     notesButton.onClick = [this] { proc.diceNotes(); };
     varyButton.onClick = [this] { proc.vary(); showInfo (U ("Variation: Rhythmus bleibt, einige Töne bewegen sich in der Skala.")); };
@@ -3879,6 +3907,76 @@ void FractalKeysEditor::editModDepth (const juce::String& id, juce::Component* c
     juce::CallOutBox::launchAsynchronously (std::make_unique<DepthEditor> (proc, id), getLocalArea (comp->getParentComponent(), comp->getBounds()), this);
 }
 
+// ======================= LEAD-VARIATION (Fenster) =======================
+void FractalKeysEditor::showLeadVaryPanel()
+{
+    struct Panel : public juce::Component
+    {
+        Panel (FractalKeysProcessor& p, std::function<std::vector<int>()> getSel, std::function<void (const juce::String&)> info, std::function<void()> done)
+            : proc (p), selection (std::move (getSel)), onInfo (std::move (info)), onDone (std::move (done))
+        {
+            const char* ids[] = { "lvStrength", "lvWhat", "lvShape", "lvCplx", "lvRange" };
+            const char* names[] = { "Stärke", "Was ändert sich", "Form", "Komplexität", "Grenzen" };
+            for (int i = 0; i < 5; ++i)
+            {
+                auto* l = labels.add (new juce::Label ({}, juce::String::fromUTF8 (names[i])));
+                l->setFont (juce::FontOptions (11.5f));
+                l->setColour (juce::Label::textColourId, juce::Colour (0xffb7c0dc));
+                addAndMakeVisible (l);
+                auto* c = combos.add (new juce::ComboBox());
+                if (auto* prm = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (ids[i])))
+                    c->addItemList (prm->choices, 1);
+                addAndMakeVisible (c);
+                atts.add (new juce::AudioProcessorValueTreeState::ComboBoxAttachment (proc.apvts, ids[i], *c));
+            }
+            make.setButtonText (juce::String::fromUTF8 ("VARIATION ERZEUGEN"));
+            make.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f6b5c));
+            make.onClick = [this] { if (onInfo) onInfo (proc.leadVariation (selection())); if (onDone) onDone(); };
+            orig.setButtonText ("ORIGINAL");
+            orig.onClick = [this] { if (onInfo) onInfo (proc.leadVariationOriginal()); if (onDone) onDone(); };
+            addAndMakeVisible (make);
+            addAndMakeVisible (orig);
+            hint.setText (juce::String::fromUTF8 ("Jede Variation entsteht neu aus dem Original. Noten ausgewählt = nur diese ändern sich. Tonart und Skala bleiben."),
+                          juce::dontSendNotification);
+            hint.setFont (juce::FontOptions (11.0f));
+            hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+            hint.setJustificationType (juce::Justification::topLeft);
+            addAndMakeVisible (hint);
+            setSize (300, 5 * 46 + 100);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (10);
+            for (int i = 0; i < 5; ++i)
+            {
+                auto row = r.removeFromTop (46);
+                labels[i]->setBounds (row.removeFromTop (18));
+                combos[i]->setBounds (row.removeFromTop (24));
+            }
+            r.removeFromTop (6);
+            auto b = r.removeFromTop (30);
+            make.setBounds (b.removeFromLeft (170).reduced (0, 1));
+            b.removeFromLeft (8);
+            orig.setBounds (b.reduced (0, 1));
+            r.removeFromTop (4);
+            hint.setBounds (r);
+        }
+        FractalKeysProcessor& proc;
+        std::function<std::vector<int>()> selection;
+        std::function<void (const juce::String&)> onInfo;
+        std::function<void()> onDone;
+        juce::OwnedArray<juce::Label> labels;
+        juce::OwnedArray<juce::ComboBox> combos;
+        juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> atts;
+        juce::TextButton make, orig;
+        juce::Label hint;
+    };
+    auto panel = std::make_unique<Panel> (proc, [this] { return stepView.selection(); },
+                                          [this] (const juce::String& t) { showInfo (t); },
+                                          [this] { stepView.repaint(); });
+    juce::CallOutBox::launchAsynchronously (std::move (panel), leadVaryButton.getBounds(), this);
+}
+
 // ======================= AKKORDE 2.0 / STERN-REISE 2.0 =======================
 juce::File FractalKeysEditor::userFile (const juce::String& name) const
 {
@@ -4128,6 +4226,7 @@ void FractalKeysEditor::diceVoiceParams()
 
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
+    if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); }   // nur im Generator
     // KOSMOS-Spieler gehört nur auf die KOSMOS-Seite: beim Seitenwechsel immer zuerst ausblenden (die KOSMOS-Seite blendet ihn wieder ein)
     if (page != 1)
     {
@@ -4665,7 +4764,13 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
-    diceButton.setBounds (buttons.removeFromLeft (100).reduced (0, 2));
+    diceButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
+    showCtrl ("bassDiceFree", bassView);
+    if (bassView)
+    {
+        buttons.removeFromLeft (2);
+        place ("bassDiceFree", buttons.removeFromLeft (62).reduced (0, 4));
+    }
     buttons.removeFromLeft (4);
     glitchButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     fillButton.setVisible (bassView);
@@ -4676,6 +4781,12 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     }
     buttons.removeFromLeft (4);
     flatButton.setBounds (buttons.removeFromLeft (56).reduced (0, 2));
+    leadVaryButton.setVisible (leadView);
+    if (leadView)
+    {
+        buttons.removeFromLeft (4);
+        leadVaryButton.setBounds (buttons.removeFromLeft (112).reduced (0, 2));
+    }
     buttons.removeFromLeft (8);
     expertButton.setBounds (buttons.removeFromLeft (96).reduced (0, 2));
     buttons.removeFromLeft (6);
@@ -4714,9 +4825,10 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         varyButton.setBounds (ex.removeFromLeft (80).reduced (0, 2));
     }
     buttons.removeFromLeft (12);
-    backButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
-    historyLabel.setBounds (buttons.removeFromLeft (44));
-    fwdButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
+    backButton.setBounds (buttons.removeFromLeft (40).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    fwdButton.setBounds (buttons.removeFromLeft (40).reduced (0, 2));
+    historyLabel.setVisible (false);   // Zähler „x von y“ vorerst ausgeblendet
     buttons.removeFromLeft (12);
     unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
     buttons.removeFromLeft (4);

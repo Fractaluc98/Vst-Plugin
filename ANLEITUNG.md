@@ -432,3 +432,19 @@ Die Stern-Reise klingt wieder genau wie im Original (7 Kapitel).
 - **TRANSFORMIEREN ▾:** rückwärts, spiegeln, Dur↔Moll, Stufe höher/tiefer, Ersatzakkorde, verdoppeln + variieren (gesperrte bleiben, < > geht zurück)
 - **Varianten A–D:** leerer Knopf = aktuelle Folge speichern, sonst laden und vergleichen; Rechtsklick = speichern/löschen. Wird im Projekt gespeichert.
 - **Stimmführung:** war schon eingebaut – jeder Akkordwechsel bewegt die Stimmen so wenig wie möglich.
+
+## Entwicklungsliste 2 – Bassline, Würfel, Lead-Editor
+
+**Bassline – Standardlänge:** Bei 1/16 klingen alle normalen Noten (0,85–1,0 Steps lang) exakt wie in Hi-Tech 1 (0,925). Kürzere/längere Noten, Rolls und Glides behalten ihre Länge. Die Presets selbst bleiben unverändert – angeglichen wird beim Abspielen, im MIDI-Export und in der Anzeige. Der Notenlängen-Regler (100 %) wirkt darauf wie gewohnt.
+
+**Bassline – Oktave (Cubase-Zählung, C3 = mittleres C):** Du spielst C1 → der Bass kommt auf C1. Anzeige, Vorhören und MIDI-Clip stehen auf Oktave 1. Ein importiertes C1 bleibt C1. „Oktave“ oben = 0 (keine automatische Verschiebung).
+
+**Bass-Würfel (nur Symbol):** baut neue Basslines aus Beats der vorhandenen Presets (alle Skalen-Presets und die generierten). Intern wird der Rhythmus erkannt (Rolling, Offbeat, Triolen, Komplex) – standardmäßig bleibt der Würfel in der erkannten Art. Schalter **Frei** daneben = Arten mischen und ganze Takte kombinieren. Notenlängen bleiben, gesperrte Steps bleiben, Glitches nur über GLITCH. Die Preset-Liste bleibt nach Skalen sortiert.
+
+**Lead – Teilen / Zusammenfügen (EXPERTE):** Noten auswählen → genau diese werden geteilt (lange Noten in der Mitte, eine 16tel in zwei 32tel) bzw. verbunden (eine Note ausgewählt = mit der nächsten verbinden). Ohne Auswahl wie bisher (Blöcke).
+
+**Lead – Noten anklicken:** Jede Note ist mindestens eine Rasterzelle breit anklickbar; kurz rechts neben einer kurzen Note = Länge ziehen.
+
+**Lead – VARIATION ▾:** Stärke 20/50/80 %, was sich ändert (Töne + Rhythmus / nur Töne / nur Rhythmus), Form (frei, aufwärts, abwärts, Bogen, Welle), Komplexität (einfach, harmonisch, komplex), Grenzen (wie Original, eng, weit). VARIATION ERZEUGEN erzeugt jedes Mal eine neue Variante aus dem Original, ORIGINAL holt es zurück. Mit Auswahl ändern sich nur diese Noten. Tonart und Skala bleiben immer.
+
+**Bedienung:** Undo/Redo nur als Pfeile ↶ ↷, Würfel nur als Symbol, die Anzeige „x von y“ ist ausgeblendet.

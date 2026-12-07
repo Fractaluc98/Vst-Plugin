@@ -1602,6 +1602,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("dlgPathLen", U ("Weg-Länge"));
     addKnob ("dlgDist", U ("Entfernung"));
     addToggle ("dlgFreeze", U ("Einfrieren"));
+    addCombo ("dlgExport", U ("MIDI-Export / Ziehen"));
+    addToggle ("dlgTwoTracks", U ("2 Spuren (User / Response)"));
     addToggle ("dlgThru", U ("Eigene Noten hören"));
     dlgPower.setClickingTogglesState (true);
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
@@ -2075,7 +2077,7 @@ void FractalKeysEditor::resized()
     panelChords = panelArp = panelPattern = {};
     for (auto& r : arpPanels) r = {};
     static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
-                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru" };
+                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgExport", "dlgTwoTracks" };
     for (auto* id : dlgIds) showCtrl (id, false);
     for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
     for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesNew, &voicesView }) c->setVisible (page == 4);
@@ -2141,6 +2143,15 @@ void FractalKeysEditor::resized()
             if (dm == 1) { ks.push_back ("dlgPath"); ks.push_back ("dlgPathLen"); ks.push_back ("dlgDist"); }
             ks.push_back ("dlgOct");
             for (auto* id : ks) { place (id, row.removeFromLeft (92)); showCtrl (id, true); }
+            // Export der Antwort-Seite: nur du / nur Antwort / beides (1 oder 2 Spuren) – gilt auch fürs Ziehen
+            auto ex = r.removeFromTop (46);
+            if (dm == 0)
+            {
+                place ("dlgExport", ex.removeFromLeft (230).withTrimmedRight (8));
+                place ("dlgTwoTracks", ex.withTrimmedTop (18).withHeight (26));
+            }
+            showCtrl ("dlgExport", dm == 0);
+            showCtrl ("dlgTwoTracks", dm == 0 && proc.param ("dlgExport") == 2);
         }
     }
     else if (page == 4 || page == 5)
@@ -2816,6 +2827,8 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "journeyChaos",  "Intelligenz ↔ Chaos: 0 = die Reise wie gebaut, Mitte = neue Melodien aus den Sternen-Tönen, 100 % = ganz neu mit Ratchets – immer in deiner Skala." },
         { "journeyEvolve", "Entwickeln: mit Chaos über 0 klingt jeder Durchlauf der Reise ein Stück anders." },
         { "musterMode",  "Skalen-Modus: Strict = die Mutter-Skala pur · Constrain = nur Strukturtöne aus deiner Skala (fremde fallen weg, Grundton und prägendes Intervall bleiben) · Hybrid = fremde Strukturtöne als Akzent auf der leichten Zählzeit." },
+        { "dlgExport",   "Dialog-Export (Speichern und Ziehen nach Cubase): ORIGINAL = deine gespielten Noten, RESPONSE = die Antwort, COMPLETE = beides mit den echten Abständen." },
+        { "dlgTwoTracks", "COMPLETE als zwei Spuren: Spur 1 User Input, Spur 2 Generated Response. Aus = alles auf einer Spur." },
         { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
@@ -2906,7 +2919,7 @@ void FractalKeysEditor::timerCallback()
     for (int v = 0; v < 5; ++v) voiceTypes = voiceTypes * 2 + (proc.voiceSettings (v).type == psy::voices::Parallel ? 1 : 0);
     int lfoHz = 0;
     for (int i = 0; i < 4; ++i) lfoHz = lfoHz * 2 + (proc.lfoSettings (i).hz ? 1 : 0);
-    const int musterNow = lfoHz * 100000 + voiceTypes * 1000 + (juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0)) * 4 + proc.param ("dlgMode");
+    const int musterNow = lfoHz * 100000 + voiceTypes * 1000 + (juce::roundToInt (proc.apvts.getRawParameterValue ("arpMuster")->load()) * 2 + (proc.flag ("arpHzMode") ? 1 : 0)) * 4 + proc.param ("dlgMode") + proc.param ("dlgExport") * 10;
     if (musterNow != lastMusterShown)
     {
         lastMusterShown = musterNow;

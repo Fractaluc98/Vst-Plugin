@@ -246,6 +246,9 @@ Auf der Seite DIALOG hört das Plugin zu (der Generator ist dort aus). Du musst 
 - **Intelligenz ↔ Chaos**: 0 = streng in Skala und Harmonie, Mitte = sinnvolle Überraschungen, 100 % = experimentell.
 - **Tempo / Raster**, **Oktave**, **Eigene Noten hören** (Thru). MIDI speichern / ziehen exportiert die Antwort bzw. den gewählten Weg.
 
+- **MIDI-Export / Ziehen** (Modus Antwort): **ORIGINAL** = nur deine gespielten Noten, **RESPONSE** = nur die Antwort, **COMPLETE DIALOG** = beides mit den echten Abständen (Zeit, Länge, Velocity, Tonhöhe bleiben). Gilt für „MIDI speichern…“ und für den Clip, den du nach Cubase ziehst.
+- **2 Spuren**: bei COMPLETE eine MIDI-Datei mit Spur 1 „User Input“ und Spur 2 „Generated Response“ (Tempo aus der DAW). Aus = alles auf einer Spur. Die Länge wird auf ganze Takte aufgefüllt, doppelte Noten werden zusammengelegt.
+
 ## Seite STIMMEN (Multi-Layer)
 Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jede Stimme baut ein Motiv (Struktur) und entwickelt es bei jeder Wiederholung ein wenig weiter.
 - **Art**: Schnelle Melodie, Spiegel von 1, Parallel zu 1 (Terz/Quarte/Quinte/Sexte/Oktave), Echo von 1, Begleitung, Puls (Grundton).

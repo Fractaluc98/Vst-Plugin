@@ -14,6 +14,7 @@
 #include "core/Dialog.h"
 #include "core/Voices.h"
 #include "core/Lfo.h"
+#include "core/MidiExport.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -99,7 +100,8 @@ public:
     juce::String transformPattern (int type, const std::vector<int>& selection);
     // ---- DIALOG ----
     bool dialogActive() const { return flag ("dlgOn"); }
-    struct DialogView { std::vector<psy::dialog::NoteIn> phrase; std::vector<psy::dialog::NoteOut> response; std::array<std::vector<int>, 4> paths; };
+    struct DialogView { std::vector<psy::dialog::NoteIn> phrase; std::vector<psy::dialog::NoteOut> response; std::array<std::vector<int>, 4> paths;
+                       double phraseShift = 0.0, respStart = 0.0; };   // Zeiten für den Export (ab Taktanfang der Phrase)
     DialogView getDialogView() const { const juce::SpinLock::ScopedLockType sl (dlgLock); return dlgView; }
     std::atomic<int> dlgPlaying { -1 }, dlgPathStep { -1 }, dlgState { 0 };   // 0 hört zu, 1 nimmt auf, 2 antwortet
     std::atomic<double> dlgNowBeatUi { 0.0 };
@@ -150,6 +152,7 @@ public:
     juce::String loadUserPreset (const juce::File& file);
     juce::String lastPresetName;
     juce::File writeMidiFile() const;
+    juce::File writeDialogMidiFile() const;
 
     // Notfall: alle Noten aus (GUI-Knopf PANIC)
     void panic() { panicRequest = true; }
@@ -242,6 +245,7 @@ private:
     double dlgNowBeat = 0.0, dlgLastRelease = -1.0, dlgPhraseStart = 0.0;
     std::vector<psy::dialog::NoteOut> dlgEvents, dlgPrevResp, dlgLastPhraseResp;
     std::vector<psy::dialog::NoteIn> dlgLastPhrase;
+    double dlgPhraseShift = 0.0, dlgRespStart = 0.0;
     size_t dlgNext = 0;
     std::array<std::vector<int>, 4> dlgPaths;
     int dlgPathPos = 0, dlgLastPlayed = -1, dlgLastCounter = -1, dlgCounterPrev = -1;

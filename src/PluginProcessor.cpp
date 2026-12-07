@@ -167,6 +167,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("dlgRate", "Dialog-Tempo", rateNames(), 3);
     integer ("dlgOct", "Antwort-Oktave", -2, 2, 0);
     boolean ("dlgThru", "Eigene Noten hören", true);
+    choice ("dlgExport", "Dialog-Export", toSA (psy::midiexport::dialogKindNames()), 1);
+    boolean ("dlgTwoTracks", "Dialog-Export: 2 Spuren", true);
     integer ("dlgPath", "Weg", 1, 4, 1);
     integer ("dlgPathLen", "Weg-Länge", 3, 16, 8);
     integer ("dlgDist", "Entfernung (Halbtöne)", 2, 24, 12);
@@ -957,6 +959,8 @@ void FractalKeysProcessor::publishDialogView()
     v.phrase = dlgLastPhrase;
     v.response = dlgLastPhraseResp;
     v.paths = dlgPaths;
+    v.phraseShift = dlgPhraseShift;
+    v.respStart = dlgRespStart;
     const juce::SpinLock::ScopedLockType sl (dlgLock);
     dlgView = std::move (v);
 }
@@ -1003,6 +1007,8 @@ void FractalKeysProcessor::dialogDemo()
     const auto key = currentKey();
     dlgLastPhrase = { { 0.0, 0.25, 66, 0.9f }, { 0.5, 0.25, 69, 0.8f }, { 0.75, 0.5, 68, 0.8f }, { 1.5, 0.5, 73, 0.8f }, { 2.25, 0.75, 71, 0.8f } };
     dlgLastPhraseResp = psy::dialog::respond (dlgLastPhrase, currentDialogSettings(), key, 5u);
+    dlgPhraseShift = 0.0;
+    dlgRespStart = 4.0;
     for (int c = 0; c < 4; ++c) dlgPaths[(size_t) c] = psy::dialog::path (66, c, 8, 12, value ("dlgChaos"), key, 9u);
     dlgState = 2;
     publishDialogView();
@@ -1100,6 +1106,10 @@ void FractalKeysProcessor::runDialog (double beatFrom, double beatTo, int sample
         dlgNext = 0;
         dlgLastPhrase = phrase;
         for (auto& n : dlgLastPhrase) n.beat -= phrase.front().beat;
+        // Export: beide Stimmen ab dem Taktanfang der Phrase, mit ihren echten Abständen
+        const double barStart = std::floor (phrase.front().beat / 4.0 + 1e-9) * 4.0;
+        dlgPhraseShift = phrase.front().beat - barStart;
+        dlgRespStart = startAt - barStart;
         dlgLastPhraseResp = resp;
         publishDialogView();
         dlgState = 2;
@@ -1508,6 +1518,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         notes = renderVoices (16.0 * loops / 4.0 * 1.0 + 0.0);   // so viele Takte wie "Wiederh."
         unitBeats = 1.0;
     }
+    else if (dialogExport && param ("dlgMode") == 0)
+        return writeDialogMidiFile();
     else if (dialogExport)
     {
         notes = renderDialog();
@@ -1543,6 +1555,9 @@ juce::File FractalKeysProcessor::writeMidiFile() const
             const double st = n.startSteps;
             if (std::abs (st - std::round (st)) < 1e-6 && ((int64_t) std::llround (st) & 1) != 0) n.startSteps += value ("swing");
         }
+    for (auto& n : notes) { n.startSteps *= unitBeats; n.lengthSteps *= unitBeats; }
+    notes = psy::midiexport::cleanNotes (notes);   // keine doppelten Events, keine überlappenden gleichen Töne
+    unitBeats = 1.0;
     for (auto& n : notes)
     {
         const double on  = n.startSteps * unitBeats * ppq;
@@ -1569,6 +1584,77 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         + juce::String::fromUTF8 (allScales()[(size_t) key.scale].name) + " "
         + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
     auto f = dir.getChildFile (name);
+    f.deleteFile();
+    if (auto out = f.createOutputStream())
+        file.writeTo (*out);
+    return f;
+}
+
+// Dialog (Call & Response): ORIGINAL / RESPONSE / COMPLETE – als 1 oder 2 Spuren (Standard-MIDI-File Typ 1)
+juce::File FractalKeysProcessor::writeDialogMidiFile() const
+{
+    using namespace psy::midiexport;
+    const auto v = getDialogView();
+    const auto kind = (DialogKind) juce::jlimit (0, 2, param ("dlgExport"));
+    const auto t = dialogExport (v.phrase, v.response, v.phraseShift, v.respStart, kind);
+    const int ppq = 960;
+    const int ch = param ("channel");
+    const double endTick = t.lengthBeats * ppq;
+
+    auto makeSeq = [&] (const std::vector<NoteEvent>& notes, const juce::String& trackName, bool withTempo)
+    {
+        juce::MidiMessageSequence seq;
+        auto name = juce::MidiMessage::textMetaEvent (3, trackName);
+        name.setTimeStamp (0.0);
+        seq.addEvent (name);
+        if (withTempo)
+        {
+            auto tempo = juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / juce::jlimit (20.0, 400.0, lastBpm.load())));
+            tempo.setTimeStamp (0.0);
+            seq.addEvent (tempo);
+            auto sig = juce::MidiMessage::timeSignatureMetaEvent (4, 4);
+            sig.setTimeStamp (0.0);
+            seq.addEvent (sig);
+        }
+        for (auto& n : notes)
+        {
+            const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
+            auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.velocity));
+            mOn.setTimeStamp (on);
+            auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+            mOff.setTimeStamp (std::max (on + 1.0, off));
+            seq.addEvent (mOn);
+            seq.addEvent (mOff);
+        }
+        auto end = juce::MidiMessage::endOfTrack();
+        end.setTimeStamp (endTick);   // Phrasenlänge auf ganze Takte
+        seq.addEvent (end);
+        seq.sort();
+        seq.updateMatchedPairs();
+        return seq;
+    };
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    const bool two = flag ("dlgTwoTracks") && kind == DialogKind::Complete;
+    if (two)
+    {
+        file.addTrack (makeSeq (t.user, "User Input", true));
+        file.addTrack (makeSeq (t.response, "Generated Response", false));
+    }
+    else
+    {
+        auto all = t.user;
+        all.insert (all.end(), t.response.begin(), t.response.end());
+        static const char* names[] = { "User Input", "Generated Response", "Dialog" };
+        file.addTrack (makeSeq (cleanNotes (all), names[(int) kind], true));
+    }
+
+    static const char* kindFile[] = { "Original", "Response", "Complete" };
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
+    dir.createDirectory();
+    auto f = dir.getChildFile ("FractalKeys Dialog " + juce::String (kindFile[(int) kind]) + (two ? " 2 Spuren " : " ")
+                               + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid");
     f.deleteFile();
     if (auto out = f.createOutputStream())
         file.writeTo (*out);

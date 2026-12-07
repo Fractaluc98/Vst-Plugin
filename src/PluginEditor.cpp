@@ -2562,7 +2562,7 @@ void FractalKeysEditor::resized()
     dockRect = {};
     if (dock > 0)
     {
-        const int dh = dock == 1 ? (arpMore ? 356 : 312) : dock == 2 ? 300 : 300;
+        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 300 : 300;
         dockRect = area.withTop (std::max (area.getY() + 40, area.getBottom() - dh));
     }
     layoutMain (area);
@@ -2854,7 +2854,7 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
         for (auto& kv : ctrls)
         {
             auto* comp = kv.second.comp.get();
-            if (comp == nullptr || ! comp->isShowing()) continue;
+            if (comp == nullptr || ! comp->isVisible()) continue;
             float depth = 0.0f, now = 0.0f;
             if (! proc.paramModInfo (kv.first, depth, now)) continue;
             juce::Component* top = nullptr;
@@ -3724,7 +3724,7 @@ void FractalKeysEditor::timerCallback()
         for (auto& kv : ctrls)
         {
             float d = 0.0f, n = 0.0f;
-            if (kv.second.comp != nullptr && kv.second.comp->isShowing() && proc.paramModInfo (kv.first, d, n))
+            if (kv.second.comp != nullptr && kv.second.comp->isVisible() && proc.paramModInfo (kv.first, d, n))
                 repaint (kv.second.comp->getBounds().expanded (6));
         }
     if (chordWheel.isVisible()) { chordWheel.tick(); if (arpTick % 3 == 0) progStrip.repaint(); }

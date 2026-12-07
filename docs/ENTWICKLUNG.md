@@ -1,0 +1,51 @@
+# FractalKeys – Bestandsanalyse & Entwicklungsplan
+
+Stand: Nacht vom 6. auf den 7. Dezember 2026. Sicherungsstand vor dem Ausbau: Branch `backup-vor-nacht-ausbau`.
+
+## 1. Architektur in Kürze
+
+- **Kern (plattformunabhängig, getestet):** `src/core/*.h` – Theorie/Skalen, Pattern, Generatoren (Lead, Bass, Schnelle Melodie), Step-Arp, Muster (Stern, Torus, Helix, Coltrane, Messiaen), Stern-Reise, Helix, Dialog, Stimmen, LFO, Export-Puffer. Jede Datei hat einen Test in `tests/`.
+- **Engine:** `PluginProcessor` – ein Audio-Thread-Block sammelt eingehende Noten, ruft *einen* aktiven Sequenzer (Dialog → Stimmen → Stern-Reise/Helix → Arp → Akkordfolge → Pattern), sortiert alle Events und schickt sie durch die **Ausgabe-Buchhaltung** (`writeOutput`: jedes Note-On bekommt genau ein Note-Off, Wächter beendet verwaiste Noten, PANIC, Bypass, Host-Reset).
+- **Timing:** DAW-PPQ, wenn der Song läuft, sonst freie Beat-Uhr. Sequenzer-Noten laufen über `pendingOffs/pendingOns` mit Sample-Zeitstempel.
+- **GUI ↔ Engine:** Parameter über APVTS (atomar), größere Daten über SpinLock-Kopien (Pattern, Dialog-, Stimmen-, Helix-Ansicht).
+
+## 2. Status der Bereiche
+
+| Bereich | Status | Bemerkung |
+|---|---|---|
+| MIDI-Ein/Ausgang, Note-On/Off | vollständig | Buchhaltung + Wächter seit 6.12.; PANIC funktioniert |
+| Pattern-Generator (Lead/Bass/Fast) | vollständig | Würfeln/Glitch/Flat/Experte/Undo/Redo/Blöcke/Verwandeln |
+| Stern (8 Mutter-Skalen, ± Pol) | vollständig | Skalen-Modus Strict/Constrain/Hybrid wirkt auf MIDI |
+| Torus, Coltrane, Messiaen | vollständig (als Arp-Vorrat) | klingen nur mit ARP |
+| Helix | vollständig | Pitch/Rhythmic/Dual als eigener Generator |
+| Stern-Reise (7 Kapitel inkl. Spiegel, Quarten→Quinten, Dur & Moll, Terz-DNA, Torus) | vollständig | Chaos/Entwickeln/Würfeln |
+| ARP | vollständig | 16 Steps, Aktionen, Chance, Tempo/Oktave pro Step, Ein/Aus, Randomize/Evolve |
+| Dialog / Call & Response | vollständig | Export Original/Response/Complete, 2 Spuren |
+| Stimmen (5) | vollständig | Typen, Polymeter, Chance, Dichte, Chaos |
+| LFO (4) + CC-Matrix (8 Slots) | vollständig | Ziele: CC, Pitchbend, Velocity, Notenlänge |
+| Presets | teilweise | speichern den kompletten Zustand; **Helix-Würfel (Seed) fehlte** → behoben |
+| Akkord-Rad / Tonnetz | vollständig | Akkordfolge spielbar |
+| Nur visuell | – | Stern-/Torus-Bild der Muster zeigt die Struktur, die Töne kommen aber nur über den ARP; Helix-Spirale (Modus „Spirale“) ist Deko + Arp-Vorrat |
+
+## 3. Kombinierbarkeit & Konflikte
+
+- **Heute läuft immer genau ein Sequenzer** (Priorität Dialog > Stimmen > Reise/Helix > Arp > Pattern). Mehrere Generatoren gleichzeitig gibt es nur über die Stimmen-Seite.
+- **Konfliktstellen:** gleicher MIDI-Kanal + gleiche Tonhöhe aus zwei Quellen → gelöst durch die Ausgabe-Buchhaltung (Besitzer-Zähler pro Kanal/Note). Tempo: alle Sequenzer teilen die Beat-Uhr; eigene Geschwindigkeiten nur als Raster-Werte.
+- **Anpassungsbedarf:** eine Engine, die mehrere unabhängige Generatoren parallel laufen lässt (eigene Uhr-Phase, Tempo, Kanal) – neu gebaut als **Multi-Generator-Engine** (Seite GENERATOREN), ohne die bestehenden Sequenzer anzutasten.
+
+## 4. Entwicklungsplan (Umsetzung in dieser Nacht)
+
+1. **Analyse** (dieses Dokument) + Sicherungsstand.
+2. **Musical Intelligence** (`core/Intelligence.h`): gemeinsame Tonvorrats- und Bewertungslogik (Skala / Mutter-Skala / Hybrid, Akkordtöne auf schweren Zeiten, Intervall-Bereich, Spannung, Dichte, Kreativität, Chaos, Evolution) für die neuen Generatoren.
+3. **Neue Generatoren** (`core/Generators.h`): Golden Spiral, Mirror Star, Fractal Branches, Concentric Circles, Triad Generator, Dual Helix, Torus-Walk, Stern (Mutter-Skala) – jeweils mit **Output-Modi Melody / Arpeggio / Rhythm / Harmony** und eigener Logik.
+4. **Eigenes Tempo pro Generator:** 1/1 … 1/64, Triolen, punktiert, frei in Hz, Multiplikator 0.25x–4x, DAW-Sync/Free, Startversatz, Phase, Swing, Humanize.
+5. **Multi-Generator-Engine:** 4 Slots gleichzeitig, je ON/Mute/Solo, Velocity, Oktave, Dichte, Chance, Kreativität, Chaos, Intervall-Bereich, Output-Modus, MIDI-Kanal, Startversatz, Gate; Kombinations-Modi Independent / Follow / Response / Evolution / Layer; Master ON + globale Kreativität/Chaos/Evolution/Dichte (wirken relativ, überschreiben nichts).
+6. **ARP:** neue Modi Spiegel, Umkehrung, Fraktal, Fibonacci, Spirale, Pendel, Euklid, Wahrscheinlichkeit; Pattern-Werkzeuge Umkehren, Rotieren, Spiegeln.
+7. **Pattern:** Euklid-, Fibonacci-Rhythmen, Rotation, Ghost Notes, Polymeter als Verwandlungen.
+8. **Dialog:** neue Antworttypen Umkehrung, Krebs (Retrograde), Komplement, Fraktal-DNA, Harmonische Antwort, Frage & Antwort.
+9. **LFO:** neue Formen (Zufall, Zufall weich, Exponentiell, Logarithmisch, Stufen-Zufall, Fibonacci) und Ziele für die Generatoren.
+10. **Export:** alle aktiven Generatoren als getrennte MIDI-Spuren (Drag & Drop und Speichern).
+11. **Presets:** alle neuen Zustände im Preset.
+12. **Tests + Build** nach jeder Phase.
+
+Spätere Ausbaustufen (nicht in dieser Nacht): Akkord-Erkennung am MIDI-Eingang, Step-Editor mit Velocity/Ratchet/Slide pro Step, frei verdrahtbare Modulationsmatrix mit Kurven, eigene Evolution-Engine für alle Bereiche, Stimmen mit eigenem Generator.

@@ -52,12 +52,54 @@ inline int snapToKey (int note, const Key& key, bool snap)
     return snap ? key.degreeToNote (key.nearestDegree (note)) : note;
 }
 
+// ---------------- Skalen-Modus: wie die Mutter-Skala mit deiner Skala zusammenlebt ----------------
+//  Strict    – die Struktur pur, kein Ton wird verändert.
+//  Constrain – Strukturtöne in deiner Skala bleiben, fremde fallen weg (nie verschoben).
+//              Grundton und das prägende Intervall (erster Schritt) bleiben immer.
+//  Hybrid    – fremde Strukturtöne bleiben als Akzent auf der leichten Zählzeit,
+//              davor steht jeweils der nächste Skalenton auf der schweren.
+enum class ScaleMode { Strict = 0, Constrain, Hybrid };
+
+inline const std::vector<const char*>& scaleModeNames()
+{
+    static const std::vector<const char*> n = { "Strict Mother Scale", "Constrain to Selected Scale", "Hybrid (Struktur-Akzente)" };
+    return n;
+}
+
+inline std::vector<int> applyScaleMode (const std::vector<int>& raw, const Key& key, int mode, const std::vector<int>& protect)
+{
+    std::vector<int> out;
+    auto add = [&] (int n) { if (n >= 0 && n <= 127 && (out.empty() || out.back() != n)) out.push_back (n); };
+    if (mode == (int) ScaleMode::Strict) { for (int n : raw) add (n); return out; }
+    auto isProt = [&] (int n) { return std::find (protect.begin(), protect.end(), n) != protect.end(); };
+    for (int n : raw)
+    {
+        if (key.isInScale (n) || isProt (n)) { add (n); continue; }
+        if (mode == (int) ScaleMode::Hybrid)
+        {
+            if (out.size() % 2 == 0) add (snapToKey (n, key, true));   // schwere Zählzeit: der nächste Skalenton
+            if (out.size() % 2 == 1) add (n);                           // leichte Zählzeit: der Strukturton als Akzent
+        }
+    }
+    // zu wenig übrig: mit dem nächsten Skalenton eines weggefallenen Strukturtons auffüllen
+    std::vector<int> distinct = out;
+    std::sort (distinct.begin(), distinct.end());
+    distinct.erase (std::unique (distinct.begin(), distinct.end()), distinct.end());
+    if (distinct.size() < 2)
+        for (int n : raw)
+        {
+            const int m = snapToKey (n, key, true);
+            if (std::find (out.begin(), out.end(), m) == out.end()) { out.push_back (m); break; }
+        }
+    return out;
+}
+
 struct MusterSettings
 {
     Muster muster = Muster::Stern;
     int ray = 5;            // 0..7 (Intervall)
     bool positivePole = true;
-    bool snap = false;      // in die Skala einrasten
+    int scaleMode = 0;      // ScaleMode
     int octaves = 1;        // 1..4
     int messiaen = 1;
 };
@@ -68,9 +110,9 @@ inline std::vector<int> musterSequence (int rootNote, const MusterSettings& s, c
     std::vector<int> out;
     const int dir = s.positivePole ? 1 : -1;
     const int oct = std::clamp (s.octaves, 1, 4);
+    std::vector<int> protect { rootNote };   // Grundton bleibt immer
     auto push = [&] (int n)
     {
-        n = snapToKey (n, key, s.snap);
         if (n >= 0 && n <= 127 && (out.empty() || out.back() != n)) out.push_back (n);
     };
     switch (s.muster)
@@ -80,6 +122,7 @@ inline std::vector<int> musterSequence (int rootNote, const MusterSettings& s, c
             // Intervall-Zyklus, in den Tonraum von "oct" Oktaven gefaltet (bleibt bei der Taste)
             const int iv = std::clamp (s.ray, 0, 7);
             const int len = cycleLength (iv);
+            protect.push_back (rootNote + (dir > 0 ? iv : -iv));   // das prägende Intervall
             for (int o = 0; o < oct; ++o)
                 for (int i = 0; i < std::max (len, iv == 0 ? 2 : 1); ++i)
                 {
@@ -131,6 +174,7 @@ inline std::vector<int> musterSequence (int rootNote, const MusterSettings& s, c
         {
             static const std::vector<std::vector<int>> modes { { 2, 2, 2, 2, 2, 2 }, { 1, 2, 1, 2, 1, 2, 1, 2 }, { 2, 1, 1, 2, 1, 1, 2, 1, 1 } };
             const auto& m = modes[(size_t) std::clamp (s.messiaen, 0, 2)];
+            protect.push_back (rootNote + dir * m[0]);
             int n = rootNote;
             for (int o = 0; o < oct; ++o)
                 for (int step : m) { push (n); n += dir * step; }
@@ -139,7 +183,8 @@ inline std::vector<int> musterSequence (int rootNote, const MusterSettings& s, c
         }
         default: push (rootNote); break;
     }
-    return out;
+    if (s.muster == Muster::Helix) return out;   // läuft ohnehin auf deiner Tonleiter
+    return applyScaleMode (out, key, s.scaleMode, protect);
 }
 
 // ---------------- Akkorde ----------------

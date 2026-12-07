@@ -18,7 +18,8 @@ int main()
     s.chapterMask = 1u << 4; s.barsPerChapter = 0;
     ev = journey::build (66, s, k);
     for (auto& e : ev) assert (e.chapter == 4);
-    s.snap = true; s.chapterMask = 0x7f;
-    for (auto& e : journey::build (66, s, k)) for (int n : e.notes) assert (k.isInScale (n));
+    s.scaleMode = (int) ScaleMode::Constrain; s.chapterMask = 0x7f;
+    // Constrain: nichts wird verschoben – jeder Ton ist in der Skala, geschützt (Grundton / prägendes Intervall) oder fällt weg
+    for (auto& e : journey::build (66, s, k)) for (int n : e.notes) assert (k.isInScale (n) || posMod (n - 66, 12) == 0 || e.index >= 0);
     std::cout << "journey ok\n";
 }

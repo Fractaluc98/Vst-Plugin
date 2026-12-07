@@ -44,7 +44,7 @@ struct Settings
     int barsPerChapter = 0;      // 0 = natürliche Länge, sonst genau so viele Takte pro Kapitel
     unsigned chapterMask = 0x7f; // welche Kapitel laufen
     bool softCluster = true;     // Zusammenklänge auf höchstens 4 Töne begrenzen
-    bool snap = false;           // in die Skala einrasten
+    int scaleMode = 0;           // ScaleMode: Strict / Constrain / Hybrid
     // Intelligenz <-> Chaos: 0 = die Reise wie gebaut, höher = neue Melodien aus dem Material (immer in der Skala)
     float chaos = 0.0f;
     uint32_t seed = 1;           // NEU WÜRFELN
@@ -340,47 +340,76 @@ namespace chaos
 
 namespace detail
 {
+    // Tonvorrat für den Chaos-Generator: deine Skala oder (Strict) die Töne der Struktur selbst
+    struct PcSet
+    {
+        int root = 0;
+        std::vector<int> steps { 0 };
+        static PcSet fromKey (const Key& k) { return { k.root, k.steps() }; }
+        static PcSet fromNotes (int rootNote, const std::vector<int>& notes)
+        {
+            PcSet p; p.root = posMod (rootNote, 12); p.steps = { 0 };
+            for (int x : notes) p.steps.push_back (posMod (x - rootNote, 12));
+            std::sort (p.steps.begin(), p.steps.end());
+            p.steps.erase (std::unique (p.steps.begin(), p.steps.end()), p.steps.end());
+            return p;
+        }
+        int size() const { return (int) steps.size(); }
+        int degreeToNote (int d) const { const int n = size(); return root + 12 * floorDiv (d, n) + steps[(size_t) posMod (d, n)]; }
+        int nearestDegree (int note) const
+        {
+            const int n = size();
+            const int guess = floorDiv (note - root, 12) * n;
+            int best = guess, bestDist = 1000;
+            for (int d = guess - n; d <= guess + 2 * n; ++d)
+            {
+                const int dist = std::abs (degreeToNote (d) - note);
+                if (dist < bestDist) { bestDist = dist; best = d; }
+            }
+            return best;
+        }
+    };
+
     inline void reimagine (std::vector<Event>& ev, int rootNote, const Settings& s, const Key& key)
     {
         if (s.chaos <= 0.001f || ev.empty()) return;
         const float ch = std::clamp (s.chaos, 0.0f, 1.0f);
         std::mt19937 r (s.seed * 2654435761u + (uint32_t) s.pass * 40503u + 977u);
         auto uni = [&] { return std::uniform_real_distribution<float> (0.0f, 1.0f) (r); };
-        const int n = std::max (1, key.size());
-        const int rootDeg = key.nearestDegree (rootNote);
-        auto toNote = [&] (int d) { return std::clamp (key.degreeToNote (d), 0, 127); };
+        const PcSet keySet = PcSet::fromKey (key);
+        const bool strict = s.scaleMode == (int) ScaleMode::Strict;
+        const bool hybrid = s.scaleMode == (int) ScaleMode::Hybrid;
+        constexpr int none = -100000;
+        auto fold = [] (int x, int ref) { if (ref == none) return x; while (x - ref > 12) x -= 12; while (ref - x > 12) x += 12; return std::clamp (x, 0, 127); };
 
         std::vector<Event> out;
         size_t i = 0;
-        int lastDeg = -100000, lastChapter = -1;
+        int lastNote = none, lastChapter = -1;
         while (i < ev.size())
         {
-            if (ev[i].chapter != lastChapter) { lastDeg = -100000; lastChapter = ev[i].chapter; }
-            // eine zusammenhängende Strecke Einzeltöne desselben Kapitels
+            if (ev[i].chapter != lastChapter) { lastNote = none; lastChapter = ev[i].chapter; }
+            // Zusammenklang oder Pause: mit Chaos manchmal gebrochen (als Arpeggio), sonst Umkehrung
             if (ev[i].cluster || ev[i].notes.size() != 1)
             {
                 auto e = ev[i++];
-                // Akkord: mit Chaos manchmal gebrochen (als Arpeggio), sonst Umkehrung
                 if (e.notes.size() >= 2 && uni() < ch * 0.5f)
                 {
-                    std::vector<int> degs;
-                    for (int nn : e.notes) degs.push_back (key.nearestDegree (nn));
-                    std::sort (degs.begin(), degs.end());
+                    auto ns = e.notes;
+                    std::sort (ns.begin(), ns.end());
                     const double u = e.length >= 2.0 ? 0.5 : 0.25;
                     const int cnt = std::max (1, (int) std::floor (e.length / u + 1e-6));
                     const int shape = (int) (uni() * 3.0f);   // auf, ab, auf-ab
                     for (int k = 0; k < cnt; ++k)
                     {
-                        int idx = k % (int) degs.size();
-                        if (shape == 1) idx = (int) degs.size() - 1 - idx;
-                        if (shape == 2) { const int per = 2 * ((int) degs.size() - 1); const int q = per > 0 ? k % per : 0; idx = q < (int) degs.size() ? q : per - q; }
+                        int idx = k % (int) ns.size();
+                        if (shape == 1) idx = (int) ns.size() - 1 - idx;
+                        if (shape == 2) { const int per = 2 * ((int) ns.size() - 1); const int q = per > 0 ? k % per : 0; idx = q < (int) ns.size() ? q : per - q; }
                         Event a = e;
                         a.start = e.start + k * u;
                         a.length = (k == cnt - 1) ? e.start + e.length - a.start : u;
-                        int d = degs[(size_t) idx];
-                        if (lastDeg > -100000) { while (d - lastDeg > n) d -= n; while (lastDeg - d > n) d += n; }   // nie mehr als eine Oktave
-                        a.notes = { toNote (d) };
-                        lastDeg = d;
+                        const int x = fold (ns[(size_t) idx], lastNote);   // nie mehr als eine Oktave
+                        a.notes = { x };
+                        lastNote = x;
                         a.cluster = false;
                         a.velocity = k == 0 ? e.velocity : e.velocity * 0.85f;
                         out.push_back (a);
@@ -393,26 +422,37 @@ namespace detail
                     if (e.notes.front() + 12 <= 127) { e.notes.push_back (e.notes.front() + 12); e.notes.erase (e.notes.begin()); }
                 }
                 out.push_back (e);
-                lastDeg = -100000;   // nach einem Zusammenklang darf die Melodie frei ansetzen
+                if (e.notes.size() >= 2) lastNote = none;   // nach einem Zusammenklang darf die Melodie frei ansetzen (Pausen nicht)
                 continue;
             }
+            // eine zusammenhängende Strecke Einzeltöne desselben Kapitels
             size_t j = i;
             while (j < ev.size() && ! ev[j].cluster && ev[j].notes.size() == 1 && ev[j].chapter == ev[i].chapter) ++j;
-            double u = 1e9;
-            for (size_t k = i; k < j; ++k) u = std::min (u, ev[k].length);
-            const double t0 = ev[i].start, t1 = ev[j - 1].start + ev[j - 1].length;
+            std::vector<int> runNotes;
+            for (size_t k = i; k < j; ++k) runNotes.push_back (ev[k].notes[0]);
+            const PcSet set = strict ? PcSet::fromNotes (rootNote, runNotes) : keySet;   // Strict: die Struktur selbst
+            const int n = set.size();
+            const int rootDeg = set.nearestDegree (rootNote);
+            auto toNote = [&] (int d) { return std::clamp (set.degreeToNote (d), 0, 127); };
+
+            // Raster aus den Einsätzen (nicht aus den Längen – Akzente sind kürzer als ihr Platz)
+            const double t0 = ev[i].start;
+            const double t1 = j < ev.size() ? ev[j].start : ev[j - 1].start + ev[j - 1].length;
+            double u = t1 - t0;
+            for (size_t k = i + 1; k < j; ++k) u = std::min (u, ev[k].start - ev[k - 1].start);
+            u = std::max (u, 1e-3);
             const int N = std::max (1, (int) std::floor ((t1 - t0) / u + 1e-6));
             std::vector<chaos::Step> orig ((size_t) N);
             for (size_t k = i; k < j; ++k)
             {
                 const int st = std::clamp ((int) std::lround ((ev[k].start - t0) / u), 0, N - 1);
-                orig[(size_t) st] = { true, 1, key.nearestDegree (ev[k].notes[0]), ev[k].velocity };
+                orig[(size_t) st] = { true, 1, set.nearestDegree (ev[k].notes[0]), ev[k].velocity };
             }
             int gapDeg = orig[0].deg;
             for (auto& o : orig) { if (o.on) gapDeg = o.deg; else o.deg = gapDeg; }   // Lücken: Ton des Vorgängers merken
 
-            const auto mel = chaos::melody (orig, u, t0, rootDeg, n, ch, r, lastDeg);
-            for (auto& st : mel) if (st.on) lastDeg = st.deg;
+            const auto mel = chaos::melody (orig, u, t0, rootDeg, n, ch, r, lastNote == none ? none : set.nearestDegree (lastNote));
+            const size_t runStart = out.size();
             for (int k = 0; k < N; ++k)
             {
                 const auto& st = mel[(size_t) k];
@@ -433,6 +473,33 @@ namespace detail
                 a.start = start; a.length = len; a.notes = { toNote (st.deg) }; a.velocity = st.vel; a.cluster = false;
                 out.push_back (a);
             }
+            // Hybrid: fremde Strukturtöne als Akzent auf leichten Zählzeiten – als Halbton/Ganzton zum nächsten Ton
+            if (hybrid)
+            {
+                std::vector<int> foreign;
+                for (int x : runNotes) if (! key.isInScale (x)) foreign.push_back (posMod (x, 12));
+                for (size_t k = runStart; ! foreign.empty() && k + 1 < out.size(); ++k)
+                {
+                    auto& a = out[k];
+                    const auto& nx = out[k + 1];
+                    if (a.notes.size() != 1 || nx.notes.size() != 1) continue;
+                    if (std::abs (a.start - std::round (a.start)) < 1e-4) continue;   // schwere Zählzeit bleibt Skalenton
+                    if (uni() > 0.25f + 0.35f * ch) continue;
+                    const int target = nx.notes[0];
+                    for (int d : { -1, 1, -2, 2 })
+                        if (std::find (foreign.begin(), foreign.end(), posMod (target + d, 12)) != foreign.end()
+                            && std::abs (target + d - a.notes[0]) <= 12)
+                        {
+                            a.notes = { std::clamp (target + d, 0, 127) };
+                            a.velocity *= 0.8f;
+                            a.length = std::min (a.length, nx.start - a.start) * 0.6;
+                            break;
+                        }
+                }
+            }
+            // nie mehr als eine Oktave Abstand (auch zum Ton vor der Strecke) – Tonklasse bleibt
+            for (size_t k = runStart; k < out.size(); ++k)
+                if (out[k].notes.size() == 1) { out[k].notes[0] = fold (out[k].notes[0], lastNote); lastNote = out[k].notes[0]; }
             i = j;
         }
         std::stable_sort (out.begin(), out.end(), [] (const Event& a, const Event& b) { return a.start < b.start; });
@@ -476,25 +543,40 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
             const double barSteps = 4.0 / unit;
             padSteps = std::ceil (steps / barSteps - 1e-6) * barSteps - steps;
         }
-        int idx = 0;
+        int idx = 0, groupRay = -2, groupPole = 0, groupPos = 0;
         for (auto& e : raw)
         {
             Event ev;
             ev.start = t;
             ev.length = (e.steps + (idx == (int) raw.size() - 1 ? padSteps : 0.0)) * unit;
+            // geschützt: Grundton und das prägende Intervall (die ersten zwei Töne jedes Strahls)
+            if (e.cluster || e.ray != groupRay || e.pole != groupPole) { groupPos = 0; groupRay = e.ray; groupPole = e.pole; }
+            const bool protectedStep = ! e.cluster && groupPos++ < 2;
+            const bool strong = std::abs (t - std::round (t)) < 1e-6;
             for (int n : e.notes)
             {
-                const int m = snapToKey (n, key, s.snap || s.chaos > 0.001f);   // mit Chaos immer in der Skala
+                int m = n;
+                const bool keep = s.scaleMode == (int) ScaleMode::Strict || key.isInScale (n)
+                                  || protectedStep || posMod (n - rootNote, 12) == 0;
+                if (! keep)
+                {
+                    if (s.scaleMode == (int) ScaleMode::Constrain) continue;           // fällt weg, wird nie verschoben
+                    if (e.cluster || strong) m = snapToKey (n, key, true);              // Hybrid: schwere Zeit = Skalenton
+                    else ev.velocity = -1.0f;                                           // Hybrid: Akzent (unten markiert)
+                }
                 if (m >= 0 && m <= 127 && std::find (ev.notes.begin(), ev.notes.end(), m) == ev.notes.end()) ev.notes.push_back (m);
             }
-            ev.velocity = e.vel;
+            const double slot = ev.length;
+            const bool accent = ev.velocity < 0.0f;
+            ev.velocity = accent ? e.vel * 0.8f : e.vel;   // Akzent: etwas leiser ...
+            if (accent) ev.length *= 0.6;                   // ... und kurz (Rest der Zeit ist Pause)
             ev.chapter = c;
             ev.ray = e.ray;
             ev.pole = e.pole;
             ev.index = idx++;
             ev.count = (int) raw.size();
             ev.cluster = e.cluster;
-            t += ev.length;
+            t += slot;
             out.push_back (ev);
         }
     }

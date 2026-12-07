@@ -208,7 +208,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 1);
     choice ("musterRay", "Stern-Strahl", toSA (rayNames()), 5);
     boolean ("musterPole", "Pol + (aufwärts)", true);
-    boolean ("musterSnap", "In meiner Skala", false);
+    boolean ("musterSnap", "In meiner Skala (alt)", false);   // nur noch für alte Projekte (-> musterMode)
+    choice ("musterMode", "Skalen-Modus", toSA (scaleModeNames()), 0);
     choice ("musterMessiaen", "Messiaen-Modus", toSA (messiaenNames()), 1);
     boolean ("progOn", "Akkordfolge spielen", false);
     choice ("journeyRate", "Reise-Tempo", StringArray { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "Frei (ms)" }, 1);
@@ -711,7 +712,7 @@ MusterSettings FractalKeysProcessor::currentMuster() const
     m.muster = (Muster) param ("arpMuster");
     m.ray = param ("musterRay");
     m.positivePole = flag ("musterPole");
-    m.snap = flag ("musterSnap");
+    m.scaleMode = param ("musterMode");
     m.octaves = param ("arpOct");
     m.messiaen = param ("musterMessiaen");
     return m;
@@ -734,7 +735,7 @@ psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
     for (int c = 0; c < psy::journey::numChapters; ++c)
         if (flag (("jCh" + juce::String (c)).toRawUTF8())) s.chapterMask |= 1u << c;
     s.softCluster = flag ("journeySoft");
-    s.snap = flag ("musterSnap");
+    s.scaleMode = param ("musterMode");
     s.chaos = value ("journeyChaos");
     s.seed = jSeed.load();
     return s;
@@ -2511,9 +2512,17 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
     {
         auto state = juce::ValueTree::fromXml (*xml);
         if (! state.isValid()) return;
+        // alte Projekte: "In meine Skala einrasten" an -> Constrain, sonst Strict
+        bool hasMode = false, oldSnap = false;
+        for (const auto& child : state)
+        {
+            if (child.getProperty ("id").toString() == "musterMode") hasMode = true;
+            if (child.getProperty ("id").toString() == "musterSnap") oldSnap = (float) child.getProperty ("value") > 0.5f;
+        }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
         apvts.replaceState (state);
+        if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
         {
             const auto toks = juce::StringArray::fromTokens (state.getProperty ("lfoPts").toString(), ",", "");

@@ -176,7 +176,11 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 - **Helix**: deine Skala als Spirale über mehrere Oktaven.
 - **Coltrane**: drei Dur-Akkorde im Abstand großer Terzen – typischer „Giant Steps“-Klang.
 - **Messiaen**: symmetrische Skalen (Ganzton, Halbton/Ganzton, Modus 3).
-- „In meine Skala einrasten“: falsche Töne werden auf deine Skala gezogen. Aus = frei chromatisch.
+- **Skalen-Modus** – wie die Mutter-Skala (Unisono, Chromatisch, Ganzton, Vermindert, Übermäßig, Quarten, Tritonus, Quinten; mit + / − Pol alle 12 Intervalle) mit deiner Skala zusammenlebt:
+  - **Strict Mother Scale**: die Struktur pur, kein Ton wird verändert (Ganzton auf C = C D E F# G# A#).
+  - **Constrain to Selected Scale**: nur Strukturtöne, die in deiner Skala liegen. Fremde fallen weg – sie werden nie verschoben. Grundton und das prägende Intervall (erster Schritt, z. B. C–F# beim Tritonus) bleiben immer.
+  - **Hybrid**: fremde Strukturtöne bleiben als Akzent auf der leichten Zählzeit, davor steht jeweils der nächste Skalenton auf der schweren (in c-Moll: C D Eb **E** F **F#** Ab Bb).
+  - Gilt für Stern, Torus, Coltrane, Messiaen und die Stern-Reise (inkl. Chaos-Regler). Alte Projekte: „Einrasten an“ wird zu Constrain, sonst Strict.
 
 **AKKORDE** – Quintenkreis (außen Dur, innen Moll) oder Tonnetz. Klicken = Akkord anhängen, Klick auf einen Akkord in der Leiste = entfernen. P / L / R ändern den letzten Akkord (nur ein Ton bewegt sich). „Akkordfolge spielen“ an, Taste halten: Folge läuft (mit Arp an wird sie arpeggiert). Länge pro Akkord ½ / 1 / 2 Takte. MIDI speichern / ziehen exportiert die Folge.
 
@@ -194,8 +198,8 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 - **Reise-Tempo**: 1/4 … 1/32 (zum Song-BPM) oder „Frei (ms)“.
 - **Länge pro Kapitel**: Natürlich (auf ganze Takte aufgefüllt) oder genau 1/2/4/8 Takte – passt ins Arrangement.
 - **Kapitel-Knöpfe** unten: an/aus. Nur eins an = dieses Kapitel in Schleife (z. B. „Dur & Moll“ als Pad).
-- **Oktave**, **Cluster weich** (Zusammenklänge max. 4 Töne), **In meine Skala einrasten**, Velocity Min/Max gilt auch hier.
-- **Intelligenz ↔ Chaos**: 0 = die Reise wie gebaut. Höher = aus den Tönen der Sterne entstehen neue Melodien (Motive mit Frage & Antwort, neue Rhythmen, Oktaven, gebrochene Akkorde), 100 % = ganz neu, mit Ratchets. Immer in deiner Skala, Akkordtöne auf den schweren Zählzeiten, Phrasen enden auf Grundton oder Quinte, keine Sprünge über eine Oktave. Die Länge der Kapitel bleibt gleich.
+- **Oktave**, **Cluster weich** (Zusammenklänge max. 4 Töne), **Skalen-Modus** (Strict / Constrain / Hybrid – in Hybrid sind die Akzent-Töne etwas leiser und kurz), Velocity Min/Max gilt auch hier.
+- **Intelligenz ↔ Chaos**: 0 = die Reise wie gebaut. Höher = aus den Tönen der Sterne entstehen neue Melodien (im Modus Strict aus den Tönen der jeweiligen Struktur, sonst aus deiner Skala) (Motive mit Frage & Antwort, neue Rhythmen, Oktaven, gebrochene Akkorde), 100 % = ganz neu, mit Ratchets. Akkordtöne auf den schweren Zählzeiten, Phrasen enden auf Grundton oder Quinte, keine Sprünge über eine Oktave. Die Länge der Kapitel bleibt gleich.
 - **NEU WÜRFELN**: neue Melodie bei gleicher Einstellung – das Ergebnis wird mit dem Projekt gespeichert.
 - **Entwickeln**: (mit Chaos über 0) jeder Durchlauf der Reise klingt ein Stück anders.
 - Loslassen stoppt; mit „Halten (Latch)“ läuft sie weiter. **MIDI speichern / ziehen** exportiert die ganze Reise.

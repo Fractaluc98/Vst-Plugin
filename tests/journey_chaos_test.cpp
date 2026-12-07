@@ -7,13 +7,14 @@
 using namespace psy;
 int main()
 {
+    for (int mode = 0; mode < 3; ++mode)
     for (int scale = 0; scale < 4; ++scale)
     for (int bars : { 0, 2 })
     for (float ch : { 0.15f, 0.5f, 0.85f, 1.0f })
     for (uint32_t seed = 1; seed < 40; ++seed)
     {
         Key k; k.root = 6; k.scale = scale;
-        journey::Settings s0; s0.barsPerChapter = bars; s0.snap = true;
+        journey::Settings s0; s0.barsPerChapter = bars; s0.scaleMode = mode;
         journey::Settings s = s0; s.chaos = ch; s.seed = seed;
         const auto base = journey::build (66, s0, k);
         const auto ev = journey::build (66, s, k);
@@ -34,10 +35,10 @@ int main()
             prevCh = e.chapter;
             assert (e.length > 0.0 && e.start >= prevEnd - 1e-6);   // keine Überlappung
             prevEnd = e.start + e.length;
-            for (int n : e.notes) { assert (n >= 0 && n <= 127); assert (k.isInScale (n)); }
+            for (int n : e.notes) { assert (n >= 0 && n <= 127); if (mode == (int) ScaleMode::Constrain) assert (k.isInScale (n) || posMod (n - 66, 12) == 0); }
             if (e.notes.size() == 1 && ! e.cluster)
             {
-                if (prev >= 0 && std::abs (e.notes[0] - prev) > 12) { std::cout << "Sprung " << prev << "->" << e.notes[0] << " Kapitel " << e.chapter << " bei " << e.start << " scale " << scale << " ch " << ch << " seed " << seed << std::endl; assert (false); }
+                if (prev >= 0 && std::abs (e.notes[0] - prev) > 12) { std::cout << "Sprung " << prev << "->" << e.notes[0] << " Kapitel " << e.chapter << " bei " << e.start << " scale " << scale << " ch " << ch << " seed " << seed << " mode " << mode << std::endl; assert (false); }
                 prev = e.notes[0];
             }
         }

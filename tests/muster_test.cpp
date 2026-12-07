@@ -15,7 +15,7 @@ int main()
     s.positivePole = true; s.muster = Muster::Helix; s.octaves = 2; show ("Helix", musterSequence (60, s, key));
     s.muster = Muster::Coltrane; s.octaves = 1; show ("Coltrane", musterSequence (60, s, key));
     s.muster = Muster::Messiaen; s.messiaen = 1; show ("Messiaen 2", musterSequence (60, s, key));
-    s.muster = Muster::Stern; s.ray = 5; s.snap = true; show ("Quarten eingerastet", musterSequence (60, s, key));
+    s.muster = Muster::Stern; s.ray = 5; s.scaleMode = (int) ScaleMode::Constrain; show ("Quarten eingerastet", musterSequence (60, s, key));
     Chord c { 0, false };
     assert (applyPLR (c, 'R').root == 9 && applyPLR (c, 'R').minor);
     assert (applyPLR (c, 'L').root == 4 && applyPLR (c, 'L').minor);

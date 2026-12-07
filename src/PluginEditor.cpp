@@ -1616,7 +1616,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("musterRay", "Stern-Strahl (Mutter-Skala)");
     addCombo ("musterMessiaen", "Messiaen-Modus");
     addToggle ("musterPole", U ("+ Pol (aufwärts) / aus = − Pol gespiegelt"));
-    addToggle ("musterSnap", U ("In meine Skala einrasten"));
+    addCombo ("musterMode", U ("Skalen-Modus"));
     addCombo ("journeyRate", U ("Reise-Tempo"));
     addKnob ("journeyMs", U ("Frei (ms)"));
     addCombo ("journeyBars", U ("Länge pro Kapitel"));
@@ -2280,7 +2280,7 @@ void FractalKeysEditor::resized()
         for (auto* c : std::initializer_list<juce::Component*> { &dragBox, &saveButton }) c->setVisible (false);
         showCtrl ("expLoops", false);
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
-        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterSnap", "progOn", "chordLen" };
+        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
         for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
@@ -2341,7 +2341,7 @@ void FractalKeysEditor::resized()
             for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos" }) place (p + suf, lane.removeFromLeft (76).withHeight (std::min (84, laneH - 4)));
         }
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
-        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterSnap", "progOn", "chordLen" };
+        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
         for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
@@ -2369,7 +2369,7 @@ void FractalKeysEditor::resized()
         static const char* hideGen[] = { "expLoops" };
         for (auto* id : hideGen) showCtrl (id, false);
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
-        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterSnap", "progOn", "chordLen" };
+        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
         for (auto* id : musterIds2) showCtrl (id, false);
         for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, false);
         for (auto& b : chapterButtons) b.setVisible (false);
@@ -2389,7 +2389,7 @@ void FractalKeysEditor::resized()
 
     // ---- Generator ----
     panelGen = area;
-    static const char* musterIds[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterSnap" };
+    static const char* musterIds[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode" };
     static const char* chordIdsB[] = { "progOn", "chordLen" };
     for (int i = 0; i < 3; ++i) subTabs[i].setVisible (page == 1 && i < 2);
     for (auto* id : musterIds) showCtrl (id, page == 1 && subPage == 0);
@@ -2457,7 +2457,7 @@ void FractalKeysEditor::resized()
                 left.removeFromTop (2);
                 place ("journeyEvolve", left.removeFromTop (26));
                 place ("journeySoft", left.removeFromTop (26));
-                place ("musterSnap", left.removeFromTop (26));
+                place ("musterMode", left.removeFromTop (46));
                 auto chap = a.removeFromBottom (30);
                 a.removeFromBottom (6);
                 const int cw = chap.getWidth() / 7;
@@ -2470,7 +2470,7 @@ void FractalKeysEditor::resized()
                 place ("musterMessiaen", left.removeFromTop (46));
                 left.removeFromTop (10);
                 place ("musterPole", left.removeFromTop (26));
-                place ("musterSnap", left.removeFromTop (26));
+                place ("musterMode", left.removeFromTop (46));
             }
             musterView.setBounds (a);
         }
@@ -2815,6 +2815,7 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "noteLen",     "Notenlänge: alle erzeugten Noten kürzer (links) oder länger (rechts) – siehst du direkt in der Pianoroll." },
         { "journeyChaos",  "Intelligenz ↔ Chaos: 0 = die Reise wie gebaut, Mitte = neue Melodien aus den Sternen-Tönen, 100 % = ganz neu mit Ratchets – immer in deiner Skala." },
         { "journeyEvolve", "Entwickeln: mit Chaos über 0 klingt jeder Durchlauf der Reise ein Stück anders." },
+        { "musterMode",  "Skalen-Modus: Strict = die Mutter-Skala pur · Constrain = nur Strukturtöne aus deiner Skala (fremde fallen weg, Grundton und prägendes Intervall bleiben) · Hybrid = fremde Strukturtöne als Akzent auf der leichten Zählzeit." },
         { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },

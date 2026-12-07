@@ -154,7 +154,8 @@ public:
                     r.reduced (14.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredRight);
         g.setFont (juce::FontOptions (11.0f));
         g.setColour (dimC);
-        g.drawText (ms.snap ? juce::String::fromUTF8 ("in deiner Skala eingerastet") : juce::String::fromUTF8 ("frei chromatisch"),
+        static const char* modeText[] = { "Strict Mother Scale – die Struktur pur", "Constrain – nur Strukturtöne aus deiner Skala", "Hybrid – fremde Strukturtöne als Akzent" };
+        g.drawText (juce::String::fromUTF8 (modeText[juce::jlimit (0, 2, ms.scaleMode)]),
                     r.reduced (14.0f, 8.0f).removeFromBottom (16.0f), juce::Justification::centredLeft);
     }
 

@@ -48,4 +48,13 @@ Stand: Nacht vom 6. auf den 7. Dezember 2026. Sicherungsstand vor dem Ausbau: Br
 11. **Presets:** alle neuen Zustände im Preset.
 12. **Tests + Build** nach jeder Phase.
 
-Spätere Ausbaustufen (nicht in dieser Nacht): Akkord-Erkennung am MIDI-Eingang, Step-Editor mit Velocity/Ratchet/Slide pro Step, frei verdrahtbare Modulationsmatrix mit Kurven, eigene Evolution-Engine für alle Bereiche, Stimmen mit eigenem Generator.
+## 5. Ergebnis der Nacht (7.12.2026)
+
+Umgesetzt: Punkte 1–12 oben, dazu
+- **Stimmen**: eigener MIDI-Kanal, Velocity, Mute/Solo pro Stimme, Mehrspur-Export.
+- **MIDI-Eingang**: Akkorderkennung (Dur, Moll, dim, aug, sus2/4, 7, maj7, m7, m7b5, Quinte, Umkehrungen) + Grundton-Modus Erste/Tiefste/Akkord/Letzte Taste.
+- **Stabilität**: Stresstest mit 4000 Zufalls-Einstellungen (Grenzwerte, Grundton 0 und 127, alle Skalen). Dabei gefunden und behoben: Endlosschleife im Kombi-Modus „Layer“ bei sehr hohen Tönen (Plugin wäre eingefroren), Stimmen-Motive außerhalb 0–127.
+- **Presets**: alle neuen Regler sind APVTS-Parameter und damit im Preset/Projekt; Zufalls-Seeds (Reise, Helix, Generatoren), LFO-Zeichnung, Akkordfolge und Pattern werden als Zusatzdaten gespeichert. Bewusst nicht gespeichert: die zuletzt gespielte Dialog-Phrase und die ARP-Zwischenablage (Live-Material).
+- **Evolution**: läuft dezentral – Generatoren (Evolution pro 16-Beat-Zyklus, global + pro Slot), Stern-Reise (Entwickeln), ARP (EVOLVE), Stimmen (Motiv pro Wiederholung), Dialog (Entwicklung). Eine zentrale Evolution-Engine bleibt Ausbaustufe.
+
+Spätere Ausbaustufen: Step-Editor mit Velocity/Ratchet/Slide pro Step, frei verdrahtbare Modulationsmatrix mit Kurven, eigene Evolution-Engine für alle Bereiche, Stimmen mit eigenem Generator.

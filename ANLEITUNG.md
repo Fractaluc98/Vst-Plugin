@@ -40,6 +40,8 @@ Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen 
   - *Aus* – keine Korrektur.
 - **Notenlänge** (10–200 %): macht alle erzeugten Noten kürzer oder länger – Pattern, Arp und MIDI-Export. 100 % = wie im Pattern, über 100 % überlappen die Noten (Legato/Slide bei Mono-Synths).
 - **Oktave** (−2 … +2): verschiebt alles. Ausgangspunkt automatisch: **Rolling Bass in Oktave 0** (z. B. G0), **Leads/Melodien in Oktave 3** (C3).
+- **Grundton aus** (MIDI-Eingang): welche der gehaltenen Tasten der Ausgangston für Pattern, Stern-Reise, Helix und Generatoren ist – *Erste Taste*, *Tiefste Taste*, *Akkord-Grundton* (du hältst z. B. E-G-C → Grundton C) oder *Letzte Taste*.
+- **Akkord-Anzeige**: hältst du zwei oder mehr Tasten, zeigt die Statuszeile den erkannten Akkord (z. B. Am, C/E, C7, Ddim).
 
 **Reihe 2:** Modus (Noten / Akkorde / Arp / Pattern) und **Presets**.
 
@@ -232,7 +234,7 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 ## Seite ARP (eigene Seite, wie der Arp in Serum 2)
 Der Arp ist unabhängig: Oben **ARP ON / ARP OFF** (grün = an, grau = aus) – bei OFF erzeugt der Arp keine Noten, normales Spielen geht weiter. Einschalten – er arpeggiert deine Tasten (NOTEN), Akkorde (AKKORDE), die Akkordfolge oder die **Stern-Reise** (jeder Ton/Zusammenklang der Reise wird arpeggiert). Aus = du hörst die Quelle unverändert.
 - **GLOBAL**: Bank ◀▶ (eigene Factory-Bänke: Basis, Psy/Hitech, Melodisch, Rhythmus), Launch Quant (wann der Arp startet), Latch.
-- **PATTERN**: Shape ◀▶ (Hoch, Runter, Hoch-Runter, Runter-Hoch, Zufall, Wie gespielt, Zusammenlaufend, Oktav-Pingpong), Tempo (BPM oder Hz), Oktaven, Triole, Punktiert.
+- **PATTERN**: Shape ◀▶ (Hoch, Runter, Hoch-Runter, Runter-Hoch, Zufall, Wie gespielt, Zusammenlaufend, Oktav-Pingpong, **Spiegel, Umkehrung, Fraktal, Fibonacci, Spirale, Pendel, Euklid, Wahrscheinlichkeit**), Tempo (BPM oder Hz), Oktaven, Triole, Punktiert.
 - **TRANSPOSE**: Richtung (Hoch, Runter, Hoch-Runter, Zufall), **Shift** = um wie viele Skalen-Stufen jeder neue Durchlauf verschoben wird, **Range** = nach wie vielen Durchläufen es wieder von vorn beginnt.
 - **PLAYBACK**: Thru (Originalnote klingt mit), Offset, Repeats (∞ oder Anzahl), Gate (Länge), Chance.
 - **RETRIGGER**: Launch (neue Phrase), Jede neue Note, Alle 1/2/4 Takte.
@@ -253,6 +255,7 @@ Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, son
 - **Fragmentieren**: ein kurzes Motiv herausnehmen und wiederholen.
 - **Wiederholen + variieren**: zweite Hälfte = leicht veränderte Wiederholung der ersten.
 - **Skalen-Neukombination**: Rhythmus bleibt, die Töne werden neu verteilt.
+- **Rhythmus-Werkzeuge**: Krebs komplett, Euklid-Rhythmus, Fibonacci-Rhythmus, Polymeter 3 gegen 4 / 5 gegen 4, Ghost Notes, Synkopieren, Akzente, Ratchets (Wirbel), Velocity variieren, Tonhöhe variieren, Mutieren (kleine Zufallsänderungen).
 
 ## Rhythmus & Intervalle
 - **Tempo** jetzt auch **1/2** und **1/1** (Pattern, Arp, Steps).
@@ -263,7 +266,7 @@ Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, son
 ## Seite DIALOG
 Auf der Seite DIALOG hört das Plugin zu (der Generator ist dort aus). Du musst nicht Klavier spielen können – zufällige Töne reichen.
 - **Antwort (Call & Response)**: spiel ein paar Töne, lass los – nach einer kurzen Pause antwortet das Plugin ab dem nächsten Beat. Es nimmt deine Geste (Richtung, Rhythmus, Start/Ziel, Sprünge) und baut eine saubere Phrase in der Skala.
-  - **Antwort-Art**: Variation, Gegenrichtung, Spiegel, Oktav-Antwort, Intervall-Antwort, Rhythmus-Antwort, Neue verwandte Melodie, Zufall.
+  - **Antwort-Art**: Variation, Gegenrichtung, Spiegel, Oktav-Antwort, Intervall-Antwort, Rhythmus-Antwort, Neue verwandte Melodie, Zufall, **Krebs** (rückwärts), **Komplement** (die Töne, die du nicht gespielt hast), **Fraktal-DNA** (dein Motiv in sich verschachtelt), **Harmonisch** (Terzen/Quinten über dir), **Frage & Antwort** (gleicher Anfang, Schluss auf dem Grundton).
   - **Aufräumen**: wie stark dein Spiel auf Raster und Skala gezogen wird. **Phrasen-Länge**: wie gespielt oder 1/2/4 Takte.
   - **Entwicklung**: wenig = jede Antwort bleibt nah an der letzten, viel = jedes Mal neu. **Einfrieren**: die letzte Antwort festhalten. **NEU ANTWORTEN**: neue Antwort auf deine letzte Phrase.
 - **Wege**: eine Note spielen und halten – 4 Wege entstehen (Akkord, Quart/Quint, Schritte, Sprung). Den Weg wählst du per Klick auf die Bahn oder Regler „Weg“; **Weg-Länge**, **Entfernung** (wie weit weg vom Startton), **NEUE WEGE**.
@@ -278,14 +281,16 @@ Auf der Seite DIALOG hört das Plugin zu (der Generator ist dort aus). Du musst 
 Taste halten = bis zu 5 Melodien laufen gleichzeitig, alle auf deinem Kanal. Jede Stimme baut ein Motiv (Struktur) und entwickelt es bei jeder Wiederholung ein wenig weiter.
 - **Art**: Schnelle Melodie, Spiegel von 1, Parallel zu 1 (Terz/Quarte/Quinte/Sexte/Oktave), Echo von 1, Begleitung, Puls (Grundton).
 - **Tempo** pro Stimme (1/1 … 1/32, Triolen) und **Länge** (Steps pro Loop) – verschiedene Längen = Polyrhythmus/Polymeter (z. B. 16 gegen 12).
-- **Dichte**, **Wahrscheinlichkeit**, **Chaos**, **Oktave** pro Stimme; Häkchen „Stimme n“ = an/aus.
+- **Dichte**, **Wahrscheinlichkeit**, **Chaos**, **Oktave**, **Velocity** pro Stimme; Häkchen „Stimme n“ = an/aus.
+- **Mute / Solo** pro Stimme (wie im Mixer: sobald eine Stimme Solo hat, klingen nur die Solo-Stimmen).
+- **Kanal** pro Stimme: 0 = auf dem Hauptkanal des Plugins, 1–16 = eigener MIDI-Kanal (in Cubase/Ableton eine eigene Spur mit diesem Kanal abhören → jede Stimme auf ein eigenes Instrument).
 - **NEU WÜRFELN**: alle Motive neu. **Eigene Noten hören**: deine Taste klingt mit.
-- MIDI speichern / ziehen exportiert alle aktiven Stimmen zusammen (Länge = „Wiederh.“ in Takten).
+- MIDI speichern / ziehen exportiert die aktiven Stimmen (Länge = „Wiederh.“ in Takten). **Export: 1 Spur/Stimme** an = eine Spur pro Stimme mit ihrem Kanal, aus = alles auf einer Spur.
 
 ## Seite LFO
 4 LFOs wie in Serum, unten die Matrix „Quelle → Ziel → Stärke“ mit Live-Anzeige.
-- **Form**: Sinus, Dreieck, Säge auf/ab, Rechteck, S&H (Zufall), S&H Smooth, Sample & Glide, **Eigene** (direkt in die Anzeige zeichnen).
+- **Form**: Sinus, Dreieck, Säge auf/ab, Rechteck, S&H (Zufall), S&H Smooth, Sample & Glide, **Eigene** (direkt in die Anzeige zeichnen), **Exponentiell**, **Logarithmisch**, **Fibonacci** (Stufen im goldenen Verhältnis), **Stufen-Zufall**.
 - **Tempo**: zum Song (8 Takte … 1/32, Triolen, punktiert) oder **Hz** (Häkchen).
 - **Smooth** (glättet), **Rise** (einblenden in Beats), **Delay** (wartet in Beats), **Phase**, **Retrigger** (frei zum Song oder pro Taste).
-- **Matrix** (8 Zeilen): Quelle LFO 1–4 → Ziel **MIDI CC** (Nummer wählen), **Pitchbend**, **Velocity** oder **Notenlänge**, Stärke −100 … +100 %.
+- **Matrix** (8 Zeilen): Quelle LFO 1–4 → Ziel **MIDI CC** (Nummer wählen), **Pitchbend**, **Velocity**, **Notenlänge**, **Dichte (Generatoren)** (dünnt die Generatoren aus oder füllt sie) oder **Oktave (Generatoren)** (± 1 Oktave), Stärke −100 … +100 %.
 - **Serum steuern**: Ziel „MIDI CC“, z. B. CC 21. In Serum Rechtsklick auf den Regler (z. B. Cutoff) → **MIDI Learn**, dann in FractalKeys bei der Zeile kurz die Stärke bewegen oder eine Taste spielen – Serum lernt den CC. Fertig.

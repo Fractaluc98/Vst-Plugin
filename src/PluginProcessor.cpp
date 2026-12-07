@@ -725,6 +725,7 @@ void FractalKeysProcessor::writeArpStep (int i, const psy::ArpStepDef& d)
 
 juce::String FractalKeysProcessor::arpRandomize()
 {
+    { const auto s0 = currentArpSettings(); arpUndo.push_back (std::vector<psy::ArpStepDef> (s0.steps, s0.steps + psy::kMaxArpSteps)); }
     auto& r = juce::Random::getSystemRandom();
     const int n = juce::jlimit (1, kMaxArpSteps, param ("arpSteps"));
     for (int i = 0; i < kMaxArpSteps; ++i)
@@ -736,8 +737,59 @@ juce::String FractalKeysProcessor::arpRandomize()
     return U8 ("RANDOMIZE: neues Step-Pattern über ") + juce::String (n) + U8 (" Steps.");
 }
 
+// Step-Pattern-Werkzeuge: 0 umkehren, 1 rotieren ◀, 2 rotieren ▶, 3 spiegeln, 4 humanize, 5 kopieren, 6 einfügen, 7 zurück (Undo)
+juce::String FractalKeysProcessor::arpTool (int op, int step)
+{
+    const auto s = currentArpSettings();
+    const int n = s.numSteps;
+    std::vector<psy::ArpStepDef> st (s.steps, s.steps + psy::kMaxArpSteps);
+    if (op == 7)
+    {
+        if (arpUndo.empty()) return U8 ("Nichts zum Zurücknehmen.");
+        const auto prev = arpUndo.back();
+        arpUndo.pop_back();
+        for (int i = 0; i < psy::kMaxArpSteps; ++i) writeArpStep (i, prev[(size_t) i]);
+        return U8 ("Arp-Steps: zurück.");
+    }
+    if (op == 5) { arpClipboard = st[(size_t) juce::jlimit (0, psy::kMaxArpSteps - 1, step)]; arpHasClip = true; return U8 ("Step ") + juce::String (step + 1) + U8 (" kopiert."); }
+    arpUndo.push_back (st);
+    if (arpUndo.size() > 32) arpUndo.erase (arpUndo.begin());
+    switch (op)
+    {
+        case 0: std::reverse (st.begin(), st.begin() + n); break;
+        case 1: std::rotate (st.begin(), st.begin() + 1, st.begin() + n); break;
+        case 2: std::rotate (st.begin(), st.begin() + n - 1, st.begin() + n); break;
+        case 3:
+            for (int i = 0; i < n; ++i)
+            {
+                auto& d = st[(size_t) i];
+                if (d.action == (int) psy::ArpAction::Next) d.action = (int) psy::ArpAction::Prev;
+                else if (d.action == (int) psy::ArpAction::Prev) d.action = (int) psy::ArpAction::Next;
+                else if (d.action == (int) psy::ArpAction::OctUp) d.action = (int) psy::ArpAction::OctDown;
+                else if (d.action == (int) psy::ArpAction::OctDown) d.action = (int) psy::ArpAction::OctUp;
+                d.oct = -d.oct;
+            }
+            break;
+        case 4:
+        {
+            auto& r = juce::Random::getSystemRandom();
+            for (int i = 1; i < n; ++i) st[(size_t) i].chance = juce::jlimit (0.5f, 1.0f, st[(size_t) i].chance - 0.15f * r.nextFloat());
+            break;
+        }
+        case 6:
+            if (! arpHasClip) { arpUndo.pop_back(); return U8 ("Erst einen Step kopieren."); }
+            st[(size_t) juce::jlimit (0, psy::kMaxArpSteps - 1, step)] = arpClipboard;
+            break;
+        default: break;
+    }
+    for (int i = 0; i < psy::kMaxArpSteps; ++i) writeArpStep (i, st[(size_t) i]);
+    static const char* names[] = { "umgekehrt", "nach links rotiert", "nach rechts rotiert", "gespiegelt (Richtung/Oktaven)", "humanisiert (Chance leicht variiert)", "", "eingefügt" };
+    return U8 ("Arp-Steps ") + U8 (names[juce::jlimit (0, 6, op)]) + U8 (".");
+}
+
 juce::String FractalKeysProcessor::arpEvolve()
 {
+    { const auto s0 = currentArpSettings(); arpUndo.push_back (std::vector<psy::ArpStepDef> (s0.steps, s0.steps + psy::kMaxArpSteps)); }
     auto& r = juce::Random::getSystemRandom();
     const float amt = value ("arpEvoAmt");
     const auto s = currentArpSettings();
@@ -2693,7 +2745,7 @@ std::vector<int> FractalKeysProcessor::arpPool (const std::vector<int>& notes) c
     if (ms.muster != Muster::Klassisch && ! notes.empty())
         return musterSequence (notes.front(), ms, currentKey());   // Muster beginnt auf der (ersten) gespielten Taste / dem Akkord-Grundton
     const auto mode = (ArpMode) param ("arpMode");
-    auto seq = buildArpSequence (notes, mode, param ("arpOct"));
+    auto seq = buildArpSequence (notes, mode, param ("arpOct"), (uint32_t) juce::Time::getMillisecondCounter());
     if (mode == ArpMode::Random)
     {
         std::mt19937 r ((uint32_t) seq.size() * 7919u + (uint32_t) juce::Time::getMillisecondCounter());

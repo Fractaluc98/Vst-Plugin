@@ -204,6 +204,10 @@ public:
     bool arpIsPlaying() const { return playingArpStep.load() >= 0; }
     juce::String arpRandomize();
     juce::String arpEvolve();
+    juce::String arpTool (int op, int step = 0);
+    std::vector<std::vector<psy::ArpStepDef>> arpUndo;
+    psy::ArpStepDef arpClipboard;
+    bool arpHasClip = false;
     void writeArpStep (int i, const psy::ArpStepDef& d);
 
     static juce::StringArray rateNames();

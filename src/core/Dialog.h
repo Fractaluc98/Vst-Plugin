@@ -16,13 +16,17 @@ namespace psy::dialog
 struct NoteIn  { double beat = 0.0; double length = 0.25; int note = 60; float vel = 0.8f; };
 struct NoteOut { double beat = 0.0; double length = 0.25; int note = 60; float vel = 0.8f; };
 
-enum Response { Variation = 0, Contrary, Mirror, Octave, Interval, RhythmAnswer, NewRelated, RandomType, NumResponses };
+// neue Antworttypen immer hinten anhängen (gespeicherte Projekte)
+enum Response { Variation = 0, Contrary, Mirror, Octave, Interval, RhythmAnswer, NewRelated, RandomType,
+                Retrograde, Complement, FractalDNA, Harmonic, QuestionAnswer, NumResponses };
 
 inline const std::vector<const char*>& responseNames()
 {
-    static const std::vector<const char*> n = { "Variation", "Gegenrichtung", "Spiegel (rückwärts)", "Oktav-Antwort",
+    static const std::vector<const char*> n = { "Variation", "Gegenrichtung (Umkehrung)", "Spiegel (rückwärts)", "Oktav-Antwort",
                                                 "Intervall-Antwort (Quarte/Quinte)", "Rhythmus-Antwort (neue Töne)",
-                                                "Neue verwandte Melodie", "Zufall (jedes Mal anders)" };
+                                                "Neue verwandte Melodie", "Zufall (jedes Mal anders)",
+                                                "Krebs (Töne + Rhythmus rückwärts)", "Komplement (spielt in deine Lücken)",
+                                                "Fraktal-DNA (Motiv im Motiv)", "Harmonische Antwort (Terzen dazu)", "Frage & Antwort" };
     return n;
 }
 
@@ -172,6 +176,41 @@ inline std::vector<NoteOut> respond (std::vector<NoteIn> in, const Settings& s, 
             }
             break;
         }
+        case FractalDNA:
+        {
+            // die Intervall-DNA der Phrase auf zwei Ebenen: innen (Ton für Ton) und außen (pro Motiv-Durchlauf)
+            std::vector<int> iv;
+            for (size_t i = 1; i < pitches.size(); ++i) iv.push_back (key.nearestDegree (pitches[i]) - key.nearestDegree (pitches[i - 1]));
+            if (iv.empty()) break;
+            const int k = (int) iv.size();
+            int d = key.nearestDegree (start);
+            const int base = d;
+            for (size_t i = 1; i < pitches.size(); ++i)
+            {
+                d += iv[(i - 1) % (size_t) k] + (i % (size_t) k == 0 ? iv[((i - 1) / (size_t) k) % (size_t) k] : 0);
+                d = std::clamp (d, base - 7, base + 9);
+                pitches[i] = key.degreeToNote (d);
+            }
+            break;
+        }
+        case QuestionAnswer:
+        {
+            // erste Hälfte = deine Frage, zweite Hälfte führt zurück zum Grundton (Antwort)
+            const size_t half = pitches.size() / 2;
+            int prev = pitches[half > 0 ? half - 1 : 0];
+            for (size_t i = half; i < pitches.size(); ++i)
+            {
+                const bool last = i + 1 == pitches.size();
+                const int toward = start > prev ? 1 : (start < prev ? -1 : 0);
+                pitches[i] = last ? start : nextNote (prev, start, toward, key, maxDist, false, chaos, rng);
+                prev = pitches[i];
+            }
+            break;
+        }
+        case Retrograde:
+        case Complement:
+        case Harmonic:
+            break;   // Töne bleiben – unten wird der Rhythmus bzw. die Harmonie gebaut
         default:   // Variation: 1-3 Töne leicht verändert, Ende löst auf
         {
             const int changes = 1 + (int) (rng() % 3);
@@ -212,6 +251,42 @@ inline std::vector<NoteOut> respond (std::vector<NoteIn> in, const Settings& s, 
             half.note = nextNote (res[i].note, start, 0, key, maxDist, false, chaos, rng);
             res.insert (res.begin() + (long) i + 1, half);
         }
+    }
+    if (type == Retrograde)
+    {
+        // Krebs: Töne UND Rhythmus rückwärts – eine Note endet dort, wo sie vorher begann
+        for (auto& n : res) n.beat = std::max (0.0, phraseLen - (n.beat + n.length));
+        std::sort (res.begin(), res.end(), [] (const NoteOut& a, const NoteOut& b) { return a.beat < b.beat; });
+    }
+    else if (type == Complement)
+    {
+        // Komplement: spielt genau dort, wo du nicht gespielt hast (Lücken im Raster)
+        std::vector<NoteOut> gaps;
+        int prev = start;
+        for (double t = 0.0; t < phraseLen - 1e-6 && gaps.size() < 32; t += s.grid)
+        {
+            bool covered = false;
+            for (auto& n : ph) if (t >= n.beat - 1e-6 && t < n.beat + n.length - 1e-6) { covered = true; break; }
+            if (covered) continue;
+            const int nn = nextNote (prev, start, 0, key, maxDist, false, chaos, rng);
+            gaps.push_back ({ t, s.grid * 0.9, nn + 12 * s.octave, 0.75f });
+            prev = nn;
+        }
+        if (! gaps.empty()) res = gaps;
+    }
+    else if (type == Harmonic)
+    {
+        // Harmonische Antwort: jede Note bekommt die Terz darüber (in der Skala) – zweistimmig
+        std::vector<NoteOut> two;
+        for (auto& n : res)
+        {
+            two.push_back (n);
+            auto h = n;
+            h.note = key.degreeToNote (key.nearestDegree (n.note) + 2);
+            h.vel = n.vel * 0.85f;
+            two.push_back (h);
+        }
+        res = two;
     }
     // Ende auflösen (Intelligenz): letzte Note auf Grundton/Akkordton ziehen
     if (! res.empty() && chaos < 0.6f)

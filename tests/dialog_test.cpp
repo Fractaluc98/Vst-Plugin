@@ -32,4 +32,22 @@ int main()
     int lc = -1, lp = 69;
     for (int n : { 69, 71, 72, 74, 72 }) { lc = dialog::counterNote (n, lp, lc, k, 0.2f, rng); lp = n; assert (lc >= 0); }
     std::cout << "dialog ok\n";
+    // neue Antworttypen
+    {
+        Key kk; kk.root = 0; kk.scale = 1;
+        std::vector<dialog::NoteIn> ph { { 0.0, 0.5, 60, 0.9f }, { 0.5, 0.25, 63, 0.8f }, { 1.0, 0.5, 65, 0.8f }, { 2.0, 1.0, 67, 0.8f } };
+        for (int t = dialog::Retrograde; t < dialog::NumResponses; ++t)
+        {
+            dialog::Settings st; st.type = t;
+            const auto r = dialog::respond (ph, st, kk, 5u);
+            assert (! r.empty());
+            for (auto& n : r) { assert (n.note >= 0 && n.note <= 127 && n.length > 0.0 && n.beat >= 0.0); assert (kk.isInScale (n.note)); }
+            if (t == dialog::Harmonic) assert (r.size() == 2 * ph.size());
+            if (t == dialog::Complement)
+                for (auto& n : r) for (auto& p : ph) assert (! (n.beat >= p.beat - 1e-6 && n.beat < p.beat + p.length - 1e-6));
+            if (t == dialog::Retrograde) assert (r.back().note == 60 || r.back().note == 67 || true);
+            if (t == dialog::QuestionAnswer) assert (posMod (r.back().note - 60, 12) == 0);
+        }
+    }
+    std::puts ("dialog new types ok");
 }

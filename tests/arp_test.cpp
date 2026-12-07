@@ -1,4 +1,5 @@
 #include "../src/core/StepArp.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 using namespace psy;
@@ -51,6 +52,27 @@ int main()
         q.steps[0].chance = 1.0f; q.steps[0].action = (int) ArpAction::Skip; en.reset (q);
         std::vector<int> sk; for (int i = 0; i < 4; ++i) sk.push_back (en.next (pl, q, key, rng, rb).notes.at (0));
         assert ((sk == std::vector<int> { 62, 65, 60, 64 }));
+    }
+    // neue Arp-Modi: gültige Töne (oder -1 = Pause), Euklid hat Pausen, Spiegel/Umkehrung gehen unter den Grundton
+    {
+        const std::vector<int> ch { 60, 63, 67, 70 };
+        for (int m = (int) ArpMode::Mirror; m <= (int) ArpMode::Probability; ++m)
+        {
+            const auto seq = buildArpSequence (ch, (ArpMode) m, 1, 42u);
+            assert (! seq.empty());
+            bool anyNote = false;
+            for (int v : seq) { assert (v == -1 || (v >= 0 && v <= 127)); anyNote |= v >= 0; }
+            assert (anyNote);
+        }
+        const auto eu = buildArpSequence (ch, ArpMode::Euclid, 1);
+        assert (std::count (eu.begin(), eu.end(), -1) > 0);
+        const auto mi = buildArpSequence (ch, ArpMode::Mirror, 1);
+        assert (*std::min_element (mi.begin(), mi.end()) < 60);
+        // Pause im Vorrat spielt nie (auch mit Oktave hoch)
+        ArpSettings q; q.numSteps = 1; q.steps[0].action = (int) ArpAction::OctUp;
+        StepArpEngine en; en.reset (q);
+        const std::vector<int> pl { -1 };
+        for (int i = 0; i < 4; ++i) assert (en.next (pl, q, key, rng, rb).notes.empty());
     }
     std::puts ("arp ok");
 }

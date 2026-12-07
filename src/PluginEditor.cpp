@@ -810,7 +810,8 @@ ArpStepView::StatusLayout ArpStepView::statusLayout() const
     auto r = layout().rows[RowStatus].withTrimmedLeft (4.0f).withTrimmedRight (2.0f).reduced (0.0f, 1.0f);
     S.amount = r.removeFromRight (78.0f); r.removeFromRight (4.0f);
     S.evolve = r.removeFromRight (70.0f); r.removeFromRight (4.0f);
-    S.randomize = r.removeFromRight (90.0f); r.removeFromRight (10.0f);
+    S.randomize = r.removeFromRight (90.0f); r.removeFromRight (4.0f);
+    S.tools = r.removeFromRight (84.0f); r.removeFromRight (10.0f);
     const float w = (r.getWidth() - 6.0f * 4.0f) / 7.0f;
     for (auto& c : S.chips) { c = r.removeFromLeft (w); r.removeFromLeft (4.0f); }
     return S;
@@ -907,6 +908,7 @@ void ArpStepView::paint (juce::Graphics& g)
             g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
             g.drawText (t, b, juce::Justification::centred);
         };
+        button (S.tools, juce::String::fromUTF8 ("PATTERN ▾"), cyan);
         button (S.randomize, "RANDOMIZE", magenta);
         button (S.evolve, "EVOLVE", gold);
         const float amt = proc.value ("arpEvoAmt");
@@ -1124,7 +1126,26 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
     if (row == RowStatus)
     {
         const auto S = statusLayout();
-        if (S.randomize.contains (e.position)) { const auto t = proc.arpRandomize(); if (onInfo) onInfo (t); repaint(); }
+        if (S.tools.contains (e.position))
+        {
+            juce::PopupMenu m;
+            m.addItem (1, juce::String::fromUTF8 ("Umkehren (Reverse)"));
+            m.addItem (2, juce::String::fromUTF8 ("Rotieren ◀"));
+            m.addItem (3, juce::String::fromUTF8 ("Rotieren ▶"));
+            m.addItem (4, juce::String::fromUTF8 ("Spiegeln (Richtung + Oktaven)"));
+            m.addItem (5, juce::String::fromUTF8 ("Humanize (Chance leicht variieren)"));
+            m.addSeparator();
+            m.addItem (8, juce::String::fromUTF8 ("Zurück (Undo)"), ! proc.arpUndo.empty());
+            m.addSectionHeader (juce::String::fromUTF8 ("Rechtsklick auf einen Step = kopieren / einfügen"));
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this] (int r)
+            {
+                if (r <= 0) return;
+                const auto t = proc.arpTool (r == 8 ? 7 : r - 1);
+                if (onInfo) onInfo (t);
+                repaint();
+            });
+        }
+        else if (S.randomize.contains (e.position)) { const auto t = proc.arpRandomize(); if (onInfo) onInfo (t); repaint(); }
         else if (S.evolve.contains (e.position)) { const auto t = proc.arpEvolve(); if (onInfo) onInfo (t); repaint(); }
         else if (S.amount.contains (e.position))
         {
@@ -1132,6 +1153,20 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
             setParamValue ("arpEvoAmt", juce::jlimit (0.0f, 1.0f, (e.position.x - S.amount.getX()) / S.amount.getWidth()));
             if (onInfo) onInfo (juce::String::fromUTF8 ("Evolution: wie viel EVOLVE verändert – 0 % = nichts, 100 % = fast neu. Der Rest der Struktur bleibt."));
         }
+        return;
+    }
+    if (e.mods.isPopupMenu() && row != RowNumber)
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "Step " + juce::String (col + 1) + " kopieren");
+        m.addItem (2, "In Step " + juce::String (col + 1) + juce::String::fromUTF8 (" einfügen"), proc.arpHasClip);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this, col] (int r)
+        {
+            if (r <= 0) return;
+            const auto t = proc.arpTool (r == 1 ? 5 : 6, col);
+            if (onInfo) onInfo (t);
+            repaint();
+        });
         return;
     }
     if (row == RowEnable)
@@ -1507,6 +1542,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         for (int i = 0; i < (int) names.size(); ++i)
         {
             if (i == 2 || i == 4 || i == 6 || i == 8 || i == 10) m.addSeparator();
+            if (i == (int) psy::transform::Retrograde) m.addSectionHeader (U ("Rhythmus & Variation"));
             m.addItem (i + 1, U (names[(size_t) i]));
         }
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&transformButton), [this] (int r)

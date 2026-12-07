@@ -98,7 +98,7 @@ private:
     static constexpr int numRows = 8;
     struct Layout { float colW, x0; juce::Rectangle<float> rows[numRows]; };
     // Statusleiste: 7 Anzeigen + RANDOMIZE / EVOLVE / Evolution-Anteil
-    struct StatusLayout { juce::Rectangle<float> chips[7], randomize, evolve, amount; };
+    struct StatusLayout { juce::Rectangle<float> chips[7], tools, randomize, evolve, amount; };
     StatusLayout statusLayout() const;
     Layout layout() const;
     Row rowAt (juce::Point<float>, int& col) const;

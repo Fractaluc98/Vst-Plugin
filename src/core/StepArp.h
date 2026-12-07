@@ -111,7 +111,7 @@ public:
                 case ArpAction::Chord:
                 {
                     for (int v : pool)
-                        if (std::find (notes.begin(), notes.end(), v) == notes.end()) notes.push_back (v);
+                        if (v >= 0 && std::find (notes.begin(), notes.end(), v) == notes.end()) notes.push_back (v);
                     std::sort (notes.begin(), notes.end());
                     if (notes.size() > 8) notes.resize (8);
                     break;
@@ -119,8 +119,8 @@ public:
                 case ArpAction::Rest: break;
                 case ArpAction::Tie:  ev.tie = true; break;
                 case ArpAction::Skip:   advance (1); advance (1); notes.push_back (pool[(size_t) ptr]); break;   // einen Ton überspringen
-                case ArpAction::OctUp:  advance (1); notes.push_back (pool[(size_t) ptr] + 12); break;
-                case ArpAction::OctDown: advance (1); notes.push_back (pool[(size_t) ptr] - 12); break;
+                case ArpAction::OctUp:  { advance (1); const int v = pool[(size_t) ptr]; notes.push_back (v < 0 ? -1 : v + 12); break; }
+                case ArpAction::OctDown: { advance (1); const int v = pool[(size_t) ptr]; notes.push_back (v < 0 ? -1 : v - 12); break; }
                 case ArpAction::Mirror: advance (1); notes.push_back (pool[(size_t) (size - 1 - ptr)]); break;    // Spiegelbild der Position
             }
 
@@ -131,6 +131,7 @@ public:
                 const int trans = transposeAmount (s, rng);
                 for (int v : notes)
                 {
+                    if (v < 0) continue;                 // Pause im Arp-Vorrat (Euklid / Wahrscheinlichkeit)
                     int out = v;
                     if (trans != 0)
                         out = key.degreeToNote (key.nearestDegree (v) + trans);

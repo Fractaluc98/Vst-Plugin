@@ -151,17 +151,21 @@ inline std::vector<int> buildChord (const Key& key, int rootDegree, const ChordS
 }
 
 // ---------- Arpeggiator-Reihenfolge ----------
-enum class ArpMode { Up = 0, Down, UpDown, DownUp, Random, AsPlayed, Converge, PingPongOct };
+// neue Modi immer hinten anhängen (gespeicherte Projekte)
+enum class ArpMode { Up = 0, Down, UpDown, DownUp, Random, AsPlayed, Converge, PingPongOct,
+                     Mirror, Inversion, Fractal, Fibonacci, Spiral, Pendulum, Euclid, Probability };
 
 inline const std::vector<const char*>& arpModeNames()
 {
     static const std::vector<const char*> n = { "Hoch", "Runter", "Hoch-Runter", "Runter-Hoch",
-                                                "Zufall", "Wie gespielt", "Zusammenlaufend", "Oktav-Pingpong" };
+                                                "Zufall", "Wie gespielt", "Zusammenlaufend", "Oktav-Pingpong",
+                                                "Spiegel", "Umkehrung", "Fraktal", "Fibonacci", "Spirale", "Pendel", "Euklid", "Wahrscheinlichkeit" };
     return n;
 }
 
 // notesInOrder: Noten in Anschlag-Reihenfolge (für "Wie gespielt")
-inline std::vector<int> buildArpSequence (const std::vector<int>& notesInOrder, ArpMode mode, int octaves)
+// -1 in der Folge = Pause (Euklid, Wahrscheinlichkeit)
+inline std::vector<int> buildArpSequence (const std::vector<int>& notesInOrder, ArpMode mode, int octaves, uint32_t seed = 1)
 {
     std::vector<int> base = notesInOrder;
     if (base.empty()) return {};
@@ -209,6 +213,81 @@ inline std::vector<int> buildArpSequence (const std::vector<int>& notesInOrder, 
         case ArpMode::PingPongOct:
             for (int n : up) { seq.push_back (n); if (n + 12 <= 127) seq.push_back (n + 12); }
             break;
+        case ArpMode::Mirror:
+        {
+            // hinauf, dann am tiefsten Ton gespiegelt hinunter
+            seq = up;
+            const int low = up.front();
+            for (size_t i = 1; i < up.size(); ++i) { const int m = 2 * low - up[i]; if (m >= 0) seq.push_back (m); }
+            break;
+        }
+        case ArpMode::Inversion:
+        {
+            // wie gespielt, dann jede Bewegung umgekehrt (Achse = erster Ton)
+            const auto played = expand (base);
+            seq = played;
+            const int axis = played.front();
+            for (size_t i = 1; i < played.size(); ++i) { const int m = 2 * axis - played[i]; if (m >= 0 && m <= 127) seq.push_back (m); }
+            break;
+        }
+        case ArpMode::Fractal:
+        {
+            // selbstähnlich (Lineal-Folge 0 1 0 2 0 1 0 3 …): der tiefe Ton kehrt immer wieder
+            const int k = (int) up.size();
+            for (int i = 1; i <= 2 * k + 4 && i <= 32; ++i)
+            {
+                int z = 0, v = i;
+                while (v % 2 == 0) { v /= 2; ++z; }
+                seq.push_back (up[(size_t) std::min (z, k - 1)]);
+            }
+            break;
+        }
+        case ArpMode::Fibonacci:
+        {
+            const int k = (int) up.size();
+            int a = 1, b = 1;
+            for (int i = 0; i < std::max (8, 2 * k); ++i) { seq.push_back (up[(size_t) (a % k)]); const int c = (a + b) % 1000; a = b; b = c; }
+            break;
+        }
+        case ArpMode::Spiral:
+        {
+            // 0 1 · 0 1 2 · 0 1 2 3 … – jede Runde ein Ton weiter nach oben
+            const int k = (int) up.size();
+            for (int r = 2; r <= k; ++r) for (int i = 0; i < r; ++i) seq.push_back (up[(size_t) i]);
+            if (k < 2) seq = up;
+            break;
+        }
+        case ArpMode::Pendulum:
+        {
+            // von der Mitte nach außen schwingen
+            const int k = (int) up.size(), c = k / 2;
+            seq.push_back (up[(size_t) c]);
+            for (int d = 1; d <= k; ++d)
+            {
+                if (c + d < k) seq.push_back (up[(size_t) (c + d)]);
+                if (c - d >= 0) seq.push_back (up[(size_t) (c - d)]);
+            }
+            break;
+        }
+        case ArpMode::Euclid:
+        {
+            // Töne gleichmäßig auf ein Raster verteilt, dazwischen Pausen
+            const int k = (int) up.size();
+            const int slots = std::max (k + 2, (k * 3 + 1) / 2);
+            int ni = 0;
+            for (int i = 0; i < slots; ++i)
+                seq.push_back (((i * k) % slots) < k ? up[(size_t) (ni++ % k)] : -1);
+            break;
+        }
+        case ArpMode::Probability:
+        {
+            // jede Runde andere Töne: ~70 % spielen, Rest Pause (der erste Ton immer)
+            std::mt19937 r (seed);
+            for (int rep = 0; rep < 2; ++rep)
+                for (size_t i = 0; i < up.size(); ++i)
+                    seq.push_back ((i == 0 && rep == 0) || (r() % 100) < 70 ? up[i] : -1);
+            break;
+        }
     }
     if (seq.empty()) seq = up;
     return seq;

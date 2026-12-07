@@ -2766,6 +2766,7 @@ void FractalKeysEditor::resized()
     }
     dragBox.setVisible (true);
     saveButton.setVisible (true);
+    if (page == 6 && (int) genCards.size() < FractalKeysProcessor::kNumGen) return;   // Editor wird noch aufgebaut
     if (page == 6)
     {
         auto a = area;

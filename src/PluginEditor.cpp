@@ -2943,9 +2943,10 @@ void FractalKeysEditor::layoutDock()
             const juce::String rows[3][4] = { { hz ? p + "Hz" : p + "Sync", p + "Depth", p + "Offset", p + "Phase" },
                                               { p + "Width", p + "Smooth", p + "Delay", p + "Rise" },
                                               { p + "Fall", p + "Rand", p + "Quant", "" } };
+            const int rh = std::min (92, r.getHeight() / 3);
             for (auto& row : rows)
             {
-                auto rr = r.removeFromTop (r.getHeight() / 3 > 92 ? 92 : r.getHeight() / 3);
+                auto rr = r.removeFromTop (rh);
                 for (auto& id : row)
                 {
                     auto cell = rr.removeFromLeft (kw).reduced (3, 0);
@@ -3080,7 +3081,7 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
     {
         drawPanel (g, lfoListPanel, "LFOs", lfoColour (lfoSel));
         drawPanel (g, lfoCards[lfoSel], proc.lfoName (lfoSel) + U ("  ·  Kurve"), lfoColour (lfoSel));
-        drawPanel (g, lfoKnobPanel, U ("EINSTELLUNGEN  ·  Rechtsklick auf Regler = Modulation"), lfoColour (lfoSel));
+        drawPanel (g, lfoKnobPanel, U ("REGLER"), lfoColour (lfoSel));
     }
     else if (dock == 4)
     {
@@ -3089,9 +3090,10 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
         g.setColour (dim);
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
         auto col = [&] (int x, int w, const char* t) { g.drawText (U (t), h.getX() + x, h.getY(), w, 14, juce::Justification::centredLeft); };
-        col (26, 92, "QUELLE"); col (122, 210, "ZIEL"); col (336, 84, "CC");
-        const int right = h.getWidth() - 14;
-        col (right - 300, 120, "STÄRKE"); col (right - 210, 54, "LIVE"); col (right - 156, 30, "KURVE"); col (right - 126, 30, "AN"); col (right - 96, 90, "SPRINGEN");
+        const int right = std::max (300, matrixView.getWidth() - matrixView.getScrollBarThickness() - 2);
+        auto colC = [&] (int x, int w, const char* t) { g.drawText (U (t), h.getX() + x, h.getY(), w, 14, juce::Justification::centred); };
+        col (26, 92, "QUELLE"); col (122, 210, "ZIEL"); col (336, 84, "CC"); col (424, 120, "STÄRKE");
+        colC (right - 246, 54, "LIVE"); colC (right - 193, 40, "KURVE"); colC (right - 158, 26, "AN"); colC (right - 128, 128, "SPRINGEN / ENTFERNEN");
     }
     else if (dock == 5)
     {
@@ -3124,6 +3126,16 @@ juce::String FractalKeysEditor::ctrlIdAt (juce::Point<int> screenPos, juce::Comp
                 return kv.first;
             }
         c = c->getParentComponent();
+    }
+    // Ersatz: über die Fläche suchen (falls die Treffer-Prüfung nichts liefert)
+    const auto lp = getLocalPoint (nullptr, screenPos);
+    for (auto& kv : ctrls)
+    {
+        auto* comp = kv.second.comp.get();
+        if (comp == nullptr || ! comp->isVisible() || ! comp->getBounds().contains (lp)) continue;
+        if (dock > 0 && dockRect.contains (lp) && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
+        if (compOut != nullptr) *compOut = comp;
+        return kv.first;
     }
     if (compOut != nullptr) *compOut = nullptr;
     return {};
@@ -3166,8 +3178,8 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
             if (comp == nullptr || ! comp->isVisible()) continue;
             const int n = proc.paramMods (kv.first, mi, psy::lfo::numSlots);
             if (n == 0) continue;
-            juce::Component* top = nullptr;
-            if (ctrlIdAt (localPointToGlobal (comp->getBounds().getCentre()), &top) != kv.first) continue;   // verdeckt
+            // von der aufgeklappten Leiste verdeckt?
+            if (dock > 0 && comp->getBounds().intersects (dockRect) && std::find (dockFront.begin(), dockFront.end(), comp) == dockFront.end()) continue;
             if (auto* sl = dynamic_cast<juce::Slider*> (comp))
             {
                 auto kb = sl->getBounds().toFloat();

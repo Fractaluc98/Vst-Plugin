@@ -233,6 +233,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("dlgRate", "Dialog-Tempo", rateNames(), 3);
     integer ("dlgOct", "Antwort-Oktave", -2, 2, 0);
     boolean ("dlgThru", "Eigene Noten hören", true);
+    boolean ("dlgThruCv", "Gegenstimme: eigene Noten hören", false);
     choice ("dlgExport", "Dialog-Export", toSA (psy::midiexport::dialogKindNames()), 1);
     boolean ("dlgTwoTracks", "Dialog-Export: 2 Spuren", true);
     integer ("dlgPath", "Weg", 1, 4, 1);
@@ -384,6 +385,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("progSurprise", "Akkorde: Überraschung", 0.0f, 1.0f, 0.5f);
     real ("progColor", "Akkorde: Farbig", 0.0f, 1.0f, 0.2f);
     real ("progCourage", "Akkorde: Mut", 0.0f, 1.0f, 0.2f);
+    // Akkorde: kreative Erweiterungen (Standard = Klang wie bisher)
+    real ("progTension", "Akkorde: Spannung", 0.0f, 1.0f, 0.0f);
+    choice ("progVoicing", "Akkorde: Voicing", toSA (psy::chordfx::voicingNames()), 0);
+    real ("progEvolve", "Akkorde: Evolution", 0.0f, 1.0f, 0.0f);
+    real ("progChaos", "Akkorde: Chaos", 0.0f, 1.0f, 0.0f);
+    choice ("progMelody", "Akkorde: Melodie aus Akkorden", StringArray { "Aus", "8tel", "16tel" }, 0);
     // ---- Kosmos-Reise / Varianten ----
     choice ("mrBars", "Kosmos-Reise: Kapitel-Länge", StringArray { "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 2);
     real ("mrArc", "Kosmos-Reise: Bogen", 0.0f, 1.0f, 0.6f);
@@ -3645,7 +3652,9 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     if (dialogActive())
     {
         dialogNoteOn (note, vel);
-        if (flag ("dlgThru") && param ("dlgMode") != 1)
+        const int dm = param ("dlgMode");
+        // Antwort: eigene Noten wie eingestellt; Gegenstimme: standardmäßig nur die Gegenstimme hörbar; Wege: nie
+        if ((dm == 0 && flag ("dlgThru")) || (dm == 2 && flag ("dlgThruCv")))
         {
             const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
             directOut[(size_t) note] = { out };
@@ -3738,6 +3747,9 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
 {
     if (beatTo <= beatFrom) return;
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
+    // Akkorde laufen (wenn eingeschaltet) auch zu DIALOG und STIMMEN mit – bewusstes Zusammenspiel
+    if ((dialogActive() || voicesActive()) && progressionActive())
+        runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel, flag ("progHear"));
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
@@ -3988,6 +4000,9 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         progAutoStart = progStartBeat;
         progLastIdx = -1;
         progVoicing.clear();
+        progPlay.clear();
+        progLastCycle = -1;
+        progMelPrev = -1;
         progSongStep = 0;
         progSongA = prog;
         progSongB.clear();
@@ -4035,25 +4050,58 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         idx = juce::jlimit (0, (int) prog.size() - 1, idx);
         const auto& c = prog[(size_t) idx];
         const double L = chordBeats (c);
-        if (idx != progLastIdx)
+        const int cycle = (int) std::floor (pos / total + 1e-9);
+        if (idx != progLastIdx || cycle != progLastCycle)
         {
-            progVoicing = psy::harmony::voiceLead (c, progVoicing, 57 + transpose);
-            progLastIdx = idx;
-            playingChord = idx;
-            progCurrentRoot = c.root;
-            arpSeqDirty = true;
+            if (idx != progLastIdx)
+            {
+                progVoicing = psy::harmony::voiceLead (c, progVoicing, 57 + transpose);
+                progLastIdx = idx;
+                playingChord = idx;
+                progCurrentRoot = c.root;
+                arpSeqDirty = true;
+            }
+            progLastCycle = cycle;
+            psy::chordfx::Fx fx;
+            fx.tension = value ("progTension");
+            fx.voicing = param ("progVoicing");
+            fx.evolve = value ("progEvolve");
+            fx.chaos = value ("progChaos");
+            progPlay = psy::chordfx::apply (progVoicing, posMod (c.root + transpose, 12), transpose, currentKey(), fx, cycle, idx);
         }
         if (! hear) continue;
+        const float chaos = value ("progChaos");
+        const int s16 = (int) std::llround (g * 4.0);
         const double rel = within - cStart;
         int smp = sampleFrom + (int) std::lround ((std::max (g, beatFrom) - beatFrom) * spb);
         smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
-        for (const auto& h : psy::harmony::hits (rhythm, L, (int) progVoicing.size()))
+        const auto& play = progPlay.empty() ? progVoicing : progPlay;
+        for (const auto& h : psy::harmony::hits (rhythm, L, (int) play.size()))
         {
             if (std::abs (h.start - rel) > 1e-6) continue;
-            const float v = juce::jlimit (0.05f, 1.0f, vel * h.vel);
+            float v = juce::jlimit (0.05f, 1.0f, vel * h.vel);
+            if (chaos > 0.001f)
+            {
+                // Chaos: manche Schläge fallen weg (nie der erste), Lautstärke lebt
+                const uint32_t hh = psy::chordfx::hash ((uint32_t) s16 * 2246822519u + 77u);
+                if (rel > 1e-6 && psy::chordfx::unit (hh) < chaos * 0.2f) continue;
+                v = juce::jlimit (0.05f, 1.0f, v * (1.0f - chaos * 0.25f * psy::chordfx::unit (hh >> 7)));
+            }
             const double len = std::min (h.len, L - rel) * spb;
-            if (h.voice < 0) for (int n : progVoicing) seqNoteOn (juce::jlimit (0, 127, n), v, len, smp, channel);
-            else if (h.voice < (int) progVoicing.size()) seqNoteOn (juce::jlimit (0, 127, progVoicing[(size_t) h.voice]), v, len, smp, channel);
+            if (h.voice < 0) for (int n : play) seqNoteOn (juce::jlimit (0, 127, n), v, len, smp, channel);
+            else if (h.voice < (int) play.size()) seqNoteOn (juce::jlimit (0, 127, play[(size_t) h.voice]), v, len, smp, channel);
+        }
+        // Melodie aus den Akkorden (über dem Akkord)
+        if (const int mel = param ("progMelody"); mel > 0 && (mel == 2 || s16 % 2 == 0))
+        {
+            const int step = mel == 1 ? s16 / 2 : s16;
+            const int m = psy::chordfx::melodyNote (play, progMelPrev, transpose, currentKey(), step, cycle, chaos);
+            if (m >= 0)
+            {
+                progMelPrev = m;
+                const double mlen = std::min ((mel == 1 ? 0.45 : 0.22), L - rel) * spb;
+                seqNoteOn (m, juce::jlimit (0.05f, 1.0f, vel * (step % 2 == 0 ? 0.9f : 0.72f)), mlen, smp, channel);
+            }
         }
         // Orgelpunkt / Bass unter dem Akkord, einmal pro Akkord
         if (std::abs (rel) < 1e-6 && c.bass >= 0 && ! progVoicing.empty())

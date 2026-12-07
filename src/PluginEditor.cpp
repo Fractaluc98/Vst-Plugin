@@ -2068,6 +2068,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("dlgExport", U ("MIDI-Export / Ziehen"));
     addToggle ("dlgTwoTracks", U ("2 Spuren (User / Response)"));
     addToggle ("dlgThru", U ("Eigene Noten hören"));
+    addToggle ("dlgThruCv", U ("Eigene Noten hören"));
     dlgPower.setClickingTogglesState (true);
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
     dlgPower.setColour (juce::TextButton::textColourOnId, bg);
@@ -2336,6 +2337,32 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     chordFavMenu.onClick = [this] { chordFavMenuShow(); };
     chordMoods.onClick = [this] { moodMenuShow(); };
+    // ---- Akkorde: Power am Reiter + KREATIV ----
+    chordTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "progOn", chordTabPower);
+    chordTabPower.setTooltip (U ("Akkordfolge an/aus"));
+    chordTabPower.onClick = [this] { showInfo (chordTabPower.getToggleState() ? U ("AKKORDE an – laufen auch zu KOSMOS, DIALOG und STIMMEN mit.") : U ("AKKORDE aus.")); repaint(); };
+    addAndMakeVisible (chordTabPower);
+    addKnob ("progTension", U ("Spannung"));
+    addKnob ("progEvolve", U ("Evolution"));
+    addKnob ("progChaos", U ("Chaos"));
+    addCombo ("progVoicing", U ("Voicing"));
+    addCombo ("progMelody", U ("Melodie aus Akkorden"));
+    chordFractal.setTooltip (U ("Akkordfolge aus einem mathematischen Muster (Fibonacci, Goldener Schnitt, Sierpinski …)"));
+    chordFractal.onClick = [this] { chordFractalMenu(); };
+    chordTransform.setTooltip (U ("Die aktuelle Folge verändern: rückwärts, spiegeln, Dur/Moll, Stufe hoch/tief … (gesperrte Akkorde bleiben)"));
+    chordTransform.onClick = [this] { chordTransformMenu(); };
+    for (int i = 0; i < 4; ++i)
+    {
+        chordVar[i].setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + i)));
+        chordVar[i].setTooltip (U ("Variante ") + juce::String::charToString ((juce::juce_wchar) ('A' + i))
+                                + U (": leer = aktuelle Folge speichern, sonst laden zum Vergleichen. Rechtsklick = speichern/löschen."));
+        chordVar[i].setClickingTogglesState (false);
+        chordVar[i].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff6bea6b));
+        chordVar[i].setColour (juce::TextButton::textColourOnId, bg);
+        chordVar[i].onClick = [this, i] { chordVarClick (i, juce::ModifierKeys::getCurrentModifiers().isPopupMenu()); };
+        addChildComponent (chordVar[i]);
+    }
+    for (auto* c : std::initializer_list<juce::Component*> { &chordFractal, &chordTransform }) addChildComponent (c);
     chordLabel.setFont (juce::FontOptions (11.0f));
     chordLabel.setColour (juce::Label::textColourId, dim);
     for (auto* c : std::initializer_list<juce::Component*> { &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel })
@@ -2626,33 +2653,25 @@ void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, co
     g.drawText (title, r.getX() + 21, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
 }
 
-// Eiskristall (6 Arme mit Seitenästen) – das Logo
-static void drawCrystal (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col, float thickness)
+// Fraktal-Logo: 5 sich verzweigende Ranken (selbstähnlich, wie die Ornamente) um eine goldene Mitte
+static void drawFractalLogo (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col, float thickness)
 {
-    juce::Path p;
-    for (int arm = 0; arm < 6; ++arm)
+    juce::Path lines, dots;
+    for (int arm = 0; arm < 5; ++arm)
     {
-        const float a = juce::MathConstants<float>::twoPi * (float) arm / 6.0f;
-        const juce::Point<float> dir (std::sin (a), -std::cos (a));
-        p.startNewSubPath (c);
-        p.lineTo (c + dir * radius);
-        for (int b = 1; b <= 2; ++b)
-        {
-            const float t = radius * (0.38f + 0.27f * (float) b);
-            const float len = radius * (0.42f - 0.12f * (float) b);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                const float ba = a + (float) side * 0.62f;
-                const juce::Point<float> bdir (std::sin (ba), -std::cos (ba));
-                p.startNewSubPath (c + dir * t);
-                p.lineTo (c + dir * t + bdir * len);
-            }
-        }
+        const float a = juce::MathConstants<float>::twoPi * (float) arm / 5.0f - juce::MathConstants<float>::halfPi;
+        fractal::curl (lines, dots, c + juce::Point<float> (std::cos (a), std::sin (a)) * radius * 0.16f, a, radius * 1.05f, 1.15f, 3);
     }
-    g.setColour (col.withAlpha (0.25f));
-    g.strokePath (p, juce::PathStrokeType (thickness * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (col.withAlpha (0.22f));
+    g.strokePath (lines, juce::PathStrokeType (thickness * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setColour (col);
-    g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (lines, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (fractal::gold);
+    g.fillPath (dots);
+    g.setColour (fractal::gold.withAlpha (0.35f));
+    g.fillEllipse (c.x - radius * 0.24f, c.y - radius * 0.24f, radius * 0.48f, radius * 0.48f);
+    g.setColour (fractal::gold);
+    g.fillEllipse (c.x - radius * 0.12f, c.y - radius * 0.12f, radius * 0.24f, radius * 0.24f);
 }
 
 void FractalKeysEditor::paint (juce::Graphics& g)
@@ -2700,7 +2719,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     g.setColour (line);
     g.drawHorizontalLine (header.getBottom() - 1, 0.0f, W);
 
-    drawCrystal (g, { (float) header.getX() + 30.0f, (float) header.getY() + 32.0f }, 17.0f, cyan, 1.6f);
+    drawFractalLogo (g, { (float) header.getX() + 30.0f, (float) header.getY() + 32.0f }, 18.0f, cyan, 1.3f);
     g.setColour (text);
     g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
     g.drawText ("FRACTALKEYS", header.getX() + 54, header.getY() + 12, 150, 26, juce::Justification::centredLeft);
@@ -2878,25 +2897,44 @@ void FractalKeysEditor::resized()
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (80));
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+        // Werkzeuge oben neben den Seiten: MATRIX · AKKORDE · EINSTELLUNGEN (öffnen ihr Fenster unten, nochmal klicken = zu)
+        t.removeFromLeft (18);
+        const int topOrder[] = { 3, 2, 4 };
+        const int topW[] = { 104, 112, 150 };
+        const char* topNames[] = { "MATRIX", "AKKORDE", "EINSTELLUNGEN" };
+        for (int k = 0; k < 3; ++k)
+        {
+            const int i = topOrder[k];
+            auto rb = t.removeFromLeft (topW[k]);
+            dockTabs[i].setBounds (rb);
+            if (i == 2)
+            {
+                chordTabPower.setBounds (rb.removeFromRight (26).reduced (2, 3).translated (-2, 0));
+                chordTabPower.toFront (false);
+            }
+            t.removeFromLeft (6);
+            dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
+            dockTabs[i].setButtonText (U (topNames[k]) + (i == 2 ? juce::String ("     ") : juce::String()));
+        }
     }
     area.removeFromTop (6);
 
-    // ---- Untere Leiste (immer da): ARP | LFO | AKKORDE + die 4 LFO-Griffe zum Ziehen ----
+    // ---- Untere Leiste (immer da): ARP | LFO + die 4 LFO-Griffe zum Ziehen ----
     dockBar = area.removeFromBottom (30);
     area.removeFromBottom (6);
     {
         auto b = dockBar.reduced (4, 2);
-        // Reihenfolge: ARP · LFO · MATRIX · AKKORDE · EINSTELLUNGEN   (Index = Leisten-Nummer - 1)
-        const int order[] = { 0, 1, 3, 2, 4 };
-        const int tw[] = { 96, 80, 100, 112, 140 };
-        const char* names[] = { "ARP", "LFO", "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
-        for (int k = 0; k < 5; ++k)
+        // Unten: ARP · LFO (MATRIX, AKKORDE, EINSTELLUNGEN sind oben neben den Seiten)
+        const int order[] = { 0, 1 };
+        const int tw[] = { 96, 80 };
+        const char* names[] = { "ARP", "LFO" };
+        for (int k = 0; k < 2; ++k)
         {
             const int i = order[k];
             auto r = b.removeFromLeft (tw[k]);
             dockTabs[i].setBounds (r);
             dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
-            dockTabs[i].setButtonText (juce::String (names[i]) + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
+            dockTabs[i].setButtonText (juce::String (names[k]) + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
             if (i == 0)
             {
                 arpTabPower.setBounds (r.removeFromRight (26).reduced (2, 2).translated (-2, 0));
@@ -2916,7 +2954,7 @@ void FractalKeysEditor::resized()
     dockRect = {};
     if (dock > 0)
     {
-        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 346 : dock == 4 ? 360 : dock == 5 ? 250 : 420;
+        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 346 : dock == 4 ? 360 : dock == 5 ? 250 : 532;
         dockRect = area.withTop (std::max (area.getY() + 40, area.getBottom() - dh));
     }
     layoutMain (area);
@@ -2949,7 +2987,8 @@ void FractalKeysEditor::layoutDock()
     for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets,
                                                              &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView,
                                                              &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox,
-                                                             &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel })
+                                                             &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel,
+                                                             &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3] })
         c->setVisible (false);
     for (auto& r : chordPanels) r = {};
     auto front = [this] (juce::Component* c) { if (c != nullptr && c->isVisible()) dockFront.push_back (c); };
@@ -3215,6 +3254,36 @@ void FractalKeysEditor::layoutDock()
     else
     {
         // AKKORDE: links Tasten-Akkord + Wiedergabe, Mitte die Akkordfolge (RANDOM, Pads, Folge, Regler), rechts der Quintenkreis
+        // unten: KREATIV (Spannung, Evolution, Chaos, Voicing, Melodie, Fraktal, Transformieren, Varianten A–D)
+        chordPanels[3] = area.removeFromBottom (104);
+        area.removeFromBottom (8);
+        {
+            auto r = chordPanels[3].reduced (12, 6).withTrimmedTop (16);
+            for (auto* id : { "progTension", "progEvolve", "progChaos" }) { place (id, r.removeFromLeft (84)); showCtrl (id, true); frontId (id); }
+            r.removeFromLeft (10);
+            auto col = r.removeFromLeft (210);
+            place ("progVoicing", col.withHeight (46).withY (col.getY() + 16));
+            r.removeFromLeft (8);
+            auto col2 = r.removeFromLeft (150);
+            place ("progMelody", col2.withHeight (46).withY (col2.getY() + 16));
+            for (auto* id : { "progVoicing", "progMelody" }) { showCtrl (id, true); frontId (id); }
+            r.removeFromLeft (14);
+            auto bcol = r.removeFromLeft (170);
+            chordFractal.setBounds (bcol.removeFromTop (bcol.getHeight() / 2).reduced (0, 4));
+            chordTransform.setBounds (bcol.reduced (0, 4));
+            r.removeFromLeft (14);
+            auto vr = r.removeFromLeft (4 * 40).withSizeKeepingCentre (4 * 40, 34).translated (0, 8);
+            const auto current = proc.progressionString();
+            for (int i = 0; i < 4; ++i)
+            {
+                chordVar[i].setBounds (vr.removeFromLeft (40).reduced (2, 0));
+                const auto stored = proc.apvts.state.getProperty ("progVar" + juce::String (i)).toString();
+                chordVar[i].setToggleState (stored.isNotEmpty() && stored == current, juce::dontSendNotification);
+                chordVar[i].setColour (juce::TextButton::buttonColourId, stored.isNotEmpty() ? juce::Colour (0xff2b4a37) : juce::Colour (0xff1a2236));
+            }
+            for (auto* c : std::initializer_list<juce::Component*> { &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3] })
+            { c->setVisible (true); front (c); }
+        }
         auto left = area.removeFromLeft (230);
         area.removeFromLeft (8);
         auto right = area.removeFromRight (std::min (270, area.getHeight()));
@@ -3350,6 +3419,13 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
         drawPanel (g, chordPanels[0], U ("WIEDERGABE"), green);
         drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala"), green);
         drawPanel (g, chordPanels[2], U ("QUINTENKREIS"), green);
+        if (! chordPanels[3].isEmpty())
+        {
+            drawPanel (g, chordPanels[3], U ("KREATIV  ·  wirkt nur beim Abspielen – die Folge selbst bleibt"), green);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (10.5f));
+            g.drawText (U ("VARIANTEN"), chordVar[0].getX(), chordVar[0].getY() - 18, 160, 14, juce::Justification::centredLeft);
+        }
     }
 }
 
@@ -3819,6 +3895,71 @@ void FractalKeysEditor::chordHistoryStep (int dir)
     repaint();
 }
 
+void FractalKeysEditor::chordFractalMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader (U ("Akkordfolge aus einem mathematischen Muster – immer in deiner Skala"));
+    for (int k = 0; k < psy::chordfx::NumFractals; ++k) m.addItem (1 + k, U (psy::chordfx::fractalNames()[(size_t) k]));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordFractal), [this] (int r)
+    {
+        if (r <= 0) return;
+        std::mt19937 rng ((uint32_t) juce::Time::getMillisecondCounter());
+        proc.setProgression (psy::chordfx::fractalProgression (proc.currentKey(), r - 1, proc.value ("progColor"), rng));
+        if (! proc.flag ("progOn")) if (auto* p = proc.apvts.getParameter ("progOn")) p->setValueNotifyingHost (1.0f);
+        showInfo (U ("Fraktal: ") + U (psy::chordfx::fractalNames()[(size_t) (r - 1)]) + U (" – nochmal wählen = neue Variante."));
+        resized();
+    });
+}
+
+void FractalKeysEditor::chordTransformMenu()
+{
+    if (proc.getProgression().empty()) { showInfo (U ("Noch keine Akkordfolge – zuerst RANDOM, STIMMUNG oder FRAKTAL.")); return; }
+    juce::PopupMenu m;
+    m.addSectionHeader (U ("Folge verändern (gesperrte Akkorde bleiben) – < > geht zurück"));
+    for (int k = 0; k < psy::chordfx::NumTransforms; ++k) m.addItem (1 + k, U (psy::chordfx::transformNames()[(size_t) k]));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordTransform), [this] (int r)
+    {
+        if (r <= 0) return;
+        auto p = proc.getProgression();
+        std::mt19937 rng ((uint32_t) juce::Time::getMillisecondCounter());
+        psy::chordfx::transform (p, proc.currentKey(), r - 1, proc.value ("progCourage"), proc.value ("progColor"), rng);
+        proc.setProgression (p);
+        showInfo (U ("Transformiert: ") + U (psy::chordfx::transformNames()[(size_t) (r - 1)]));
+        resized();
+    });
+}
+
+void FractalKeysEditor::chordVarClick (int slot, bool menu)
+{
+    const juce::Identifier key ("progVar" + juce::String (slot));
+    const auto stored = proc.apvts.state.getProperty (key).toString();
+    const auto name = juce::String::charToString ((juce::juce_wchar) ('A' + slot));
+    auto save = [this, key, name]
+    {
+        const auto cur = proc.progressionString();
+        if (cur.isEmpty()) { showInfo (U ("Noch keine Akkordfolge zum Speichern.")); return; }
+        proc.apvts.state.setProperty (key, cur, nullptr);
+        showInfo (U ("Variante ") + name + U (" gespeichert (wird mit dem Projekt gesichert)."));
+        resized();
+    };
+    if (menu)
+    {
+        juce::PopupMenu m;
+        m.addItem (1, U ("Aktuelle Folge als ") + name + U (" speichern"));
+        m.addItem (2, U ("Variante ") + name + U (" löschen"), stored.isNotEmpty());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordVar[slot]), [this, key, name, save] (int r)
+        {
+            if (r == 1) save();
+            if (r == 2) { proc.apvts.state.removeProperty (key, nullptr); showInfo (U ("Variante ") + name + U (" gelöscht.")); resized(); }
+        });
+        return;
+    }
+    if (stored.isEmpty()) { save(); return; }
+    proc.setProgression (FractalKeysProcessor::progressionFromString (stored));
+    showInfo (U ("Variante ") + name + U (" geladen – A/B/C/D anklicken zum Vergleichen."));
+    resized();
+}
+
 void FractalKeysEditor::moodMenuShow()
 {
     juce::PopupMenu m;
@@ -3987,6 +4128,17 @@ void FractalKeysEditor::diceVoiceParams()
 
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
+    // KOSMOS-Spieler gehört nur auf die KOSMOS-Seite: beim Seitenwechsel immer zuerst ausblenden (die KOSMOS-Seite blendet ihn wieder ein)
+    if (page != 1)
+    {
+        for (auto* id : { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing", "mzVary", "kzThru",
+                          "geoForm", "geoSym", "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" }) showCtrl (id, false);
+        kzDiceButton.setVisible (false);
+        for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
+        kzPanel = {};
+        kzInfo = {};
+        kosmosPlayerShown = false;
+    }
 
     const bool genView = (page == 0);
     static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv" };
@@ -3996,6 +4148,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
     for (auto* id : chordIds) showCtrl (id, false);
     for (auto* id : { "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
+                      "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
     for (auto* id : arpTopIds) showCtrl (id, false);
@@ -4007,7 +4160,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     panelChords = panelArp = panelPattern = {};
     for (auto& r : arpPanels) r = {};
     static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
-                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgExport", "dlgTwoTracks" };
+                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgThruCv", "dlgExport", "dlgTwoTracks" };
     for (auto* id : dlgIds) showCtrl (id, false);
     for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
     for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesView }) c->setVisible (page == 4);
@@ -4073,7 +4226,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             dlgNew.setButtonText (dm == 1 ? U ("NEUE WEGE") : U ("NEU ANTWORTEN"));
             dlgNew.setBounds (row.removeFromLeft (130).reduced (0, 1));
             row.removeFromLeft (8);
-            place ("dlgThru", row);
+            place (dm == 2 ? "dlgThruCv" : "dlgThru", row);
             r.removeFromTop (6);
             auto row2 = r.removeFromTop (46);
             place ("dlgMode", row2.removeFromLeft (190).withTrimmedRight (6));
@@ -4083,7 +4236,9 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             place ("dlgRate", row3.removeFromLeft (130).withTrimmedRight (6));
             if (dm == 0) place ("dlgLen", row3.removeFromLeft (130).withTrimmedRight (6));
             if (dm == 0) place ("dlgFreeze", row3.withTrimmedTop (20));
-            for (auto* id : { "dlgMode", "dlgRate", "dlgThru" }) showCtrl (id, true);
+            for (auto* id : { "dlgMode", "dlgRate" }) showCtrl (id, true);
+            showCtrl ("dlgThru", dm == 0);
+            showCtrl ("dlgThruCv", dm == 2);
             for (auto* id : { "dlgType", "dlgLen", "dlgFreeze" }) showCtrl (id, dm == 0);
         }
         {

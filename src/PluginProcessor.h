@@ -10,6 +10,7 @@
 #include "core/Muster.h"
 #include "core/MusterPlay.h"
 #include "core/Geometry.h"
+#include "core/ChordFx.h"
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
@@ -357,6 +358,8 @@ private:
     bool progRunning = false;
     int progLastIdx = -1, progSongStep = 0;
     std::vector<int> progVoicing;
+    std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
+    int progLastCycle = -1, progMelPrev = -1;
     std::vector<psy::Chord> progSongA, progSongB;
     std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
     std::array<uint32_t, 12> recentProg {};

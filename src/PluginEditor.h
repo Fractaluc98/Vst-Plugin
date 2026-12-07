@@ -720,7 +720,15 @@ private:
     juce::StringArray chordHist;
     int chordHistPos = -1, lastProgVersion = -1, lastPlayingChordUi = -2;
     bool chordNav = false;
-    juce::Rectangle<int> chordPanels[3];
+    juce::Rectangle<int> chordPanels[4];
+    // Akkorde: Power am Reiter + KREATIV-Leiste (Fraktal, Transformieren, Varianten A–D)
+    GlowSwitch chordTabPower { "AKK", "AKK", juce::Colour (0xff6bea6b), true };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chordTabPowerAtt;
+    juce::TextButton chordFractal { juce::String::fromUTF8 ("FRAKTAL ▾") }, chordTransform { juce::String::fromUTF8 ("TRANSFORMIEREN ▾") };
+    juce::TextButton chordVar[4];
+    void chordFractalMenu();
+    void chordTransformMenu();
+    void chordVarClick (int slot, bool menu);
     void chordFavMenuShow();
     void moodMenuShow();
     void chordHistoryStep (int dir);

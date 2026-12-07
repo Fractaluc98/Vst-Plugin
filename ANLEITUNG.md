@@ -412,3 +412,23 @@ Im KOSMOS unter **Muster → „Geometrie (Formen & Mathematik)“**. Eine Taste
 **Spiel-Regler:** Tempo · Chaos · Dichte · Länge · Gate · Oktaven · Swing · NEUES MOTIV.
 
 Die Stern-Reise klingt wieder genau wie im Original (7 Kapitel).
+
+## Neu: Bedienung, Akkorde KREATIV
+
+**Oben in der Leiste:** GENERATOR · KOSMOS · DIALOG · STIMMEN und daneben MATRIX · AKKORDE · EINSTELLUNGEN (öffnen ihr Fenster unten, nochmal klicken = zu). Unten bleiben ARP und LFO.
+
+**Ein/Aus:** ARP, AKKORDE (Power-Knopf am Reiter oben), DIALOG und STIMMEN haben eigene Power-Knöpfe. Seiten, die du nicht ansiehst, sind automatisch pausiert – **außer den Akkorden**: sind sie an, laufen sie bewusst auf KOSMOS, DIALOG und STIMMEN mit (Zusammenspiel). „Akkorde hören“ aus = sie geben nur den Akkord vor.
+
+**Gegenstimme (DIALOG):** du hörst nur die Gegenstimme. Deine eigenen Noten nur mit „Eigene Noten hören“ (Standard aus).
+
+**AKKORDE · KREATIV** (wirkt nur beim Abspielen, die Folge selbst bleibt; alles auf 0 = Klang wie bisher):
+- **Spannung:** 0 wie gebaut · Mitte verträumt (9, 7, 11) · rechts dissonant (b9, #11, Cluster)
+- **Evolution:** ab der 2. Runde verändert sich jede Wiederholung leicht (Umkehrungen, Verdopplung, ausdünnen)
+- **Chaos:** kontrollierte Zufälligkeit (Mittelstimme weicht aus, Schläge fallen weg, Lautstärke lebt)
+- **Voicing:** Offen (Drop 2), Weit, Umkehrung höher/tiefer, Wandernd
+- **Melodie aus Akkorden:** 8tel oder 16tel – auf schweren Zeiten Akkordtöne, dazwischen Durchgangstöne
+- **Rhythmus** (links): neu Arpeggio auf/ab (16tel), Arpeggio 8tel, Stabs 3-3-2
+- **FRAKTAL ▾:** Folge aus Fibonacci, Goldenem Schnitt, Selbstähnlichkeit, Sierpinski, Stern-Polygon, Terz-Spirale
+- **TRANSFORMIEREN ▾:** rückwärts, spiegeln, Dur↔Moll, Stufe höher/tiefer, Ersatzakkorde, verdoppeln + variieren (gesperrte bleiben, < > geht zurück)
+- **Varianten A–D:** leerer Knopf = aktuelle Folge speichern, sonst laden und vergleichen; Rechtsklick = speichern/löschen. Wird im Projekt gespeichert.
+- **Stimmführung:** war schon eingebaut – jeder Akkordwechsel bewegt die Stimmen so wenig wie möglich.

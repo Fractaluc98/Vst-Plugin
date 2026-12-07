@@ -360,10 +360,11 @@ inline std::vector<int> voiceLead (const Chord& c, const std::vector<int>& prev,
 }
 
 // ---------------- Akkord-Rhythmus ----------------
-enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, NumRhythms };
+enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, NumRhythms };
 inline const std::vector<const char*>& rhythmNames()
 {
-    static const std::vector<const char*> n = { "Gehalten (Fläche)", "Psy-Stabs (Offbeat)", "Trance-Gate (16tel)", "Pumpen", "Gebrochen (auf und ab)" };
+    static const std::vector<const char*> n = { "Gehalten (Fläche)", "Psy-Stabs (Offbeat)", "Trance-Gate (16tel)", "Pumpen", "Gebrochen (auf und ab)",
+                                                "Arpeggio aufwärts (16tel)", "Arpeggio abwärts (16tel)", "Arpeggio 8tel", "Stabs 3-3-2" };
     return n;
 }
 struct Hit { double start; double len; int voice; float vel; };   // voice -1 = alle Töne
@@ -396,6 +397,26 @@ inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices)
                 const int v = n == 1 ? 0 : (q < n ? q : per - q);
                 out.push_back ({ i * 0.25, 0.22, v, i % 4 == 0 ? 0.95f : 0.72f });
             }
+            break;
+        }
+        case ArpUp:
+        case ArpDown:
+        case Arp8:
+        {
+            const int n = std::max (1, voices);
+            const int stepLen = rhythm == Arp8 ? 2 : 1;
+            for (int i = 0, k = 0; i < sixteenths; i += stepLen, ++k)
+            {
+                const int v = rhythm == ArpDown ? n - 1 - (k % n) : k % n;
+                out.push_back ({ i * 0.25, 0.22 * stepLen, v, i % 4 == 0 ? 0.95f : 0.75f });
+            }
+            break;
+        }
+        case Stabs332:
+        {
+            static const int pos[] = { 0, 3, 6 };   // 3+3+2 im 8tel-Raster pro Takt-Hälfte (16tel: 0, 3, 6 von 8)
+            for (int i = 0; i < sixteenths; ++i)
+                for (int p : pos) if (i % 8 == p) out.push_back ({ i * 0.25, 0.2, -1, p == 0 ? 1.0f : 0.82f });
             break;
         }
         default:

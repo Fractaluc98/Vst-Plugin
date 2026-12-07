@@ -16,6 +16,7 @@
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
 #include "core/Helix.h"
+#include "core/Generators.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -90,6 +91,19 @@ public:
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
     bool journeyActive() const;
+    // ---- MULTI-GENERATOR-ENGINE ----
+    static constexpr int kNumGen = 4;
+    bool generatorsActive() const;
+    psy::gen::Intelligence currentIntelligence() const;
+    psy::gen::Slot generatorSlot (int k) const;
+    std::vector<std::vector<psy::gen::Event>> renderGenerators (int rootNote, int pass) const;
+    struct GenView { std::vector<std::vector<psy::gen::Event>> events; int root = -1; };
+    GenView getGenView() const { const juce::SpinLock::ScopedLockType sl (gLock); return gView; }
+    std::atomic<double> gPlayPos { -1.0 };
+    std::atomic<uint32_t> gSeed { 1 };
+    void generatorsDice();
+    int generatorUiHash() const { return generatorHash(); }
+    juce::File writeGeneratorsMidiFile() const;
     // ---- HELIX ----
     bool helixActive() const;
     psy::helix::Settings currentHelixSettings() const;
@@ -166,7 +180,8 @@ public:
     juce::File writeMidiFile() const;
     juce::File writeDialogMidiFile() const;
     juce::File writeHelixMidiFile() const;
-    juce::File writeTracksFile (const std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks, const juce::String& fileStem) const;
+    juce::File writeTracksFile (const std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks, const juce::String& fileStem,
+                               const std::vector<int>& channels = {}) const;
 
     // Notfall: alle Noten aus (GUI-Knopf PANIC)
     void panic() { panicRequest = true; }
@@ -250,6 +265,24 @@ private:
     size_t jNext = 0;
     bool jRunning = false;
     int jRootNote = 60, jPass = 0;
+    // Generatoren (Audio-Thread)
+    std::vector<std::vector<psy::gen::Event>> gEvents = std::vector<std::vector<psy::gen::Event>> (kNumGen);
+    std::array<size_t, kNumGen> gNext {};
+    double gCycleStart = 0.0;
+    bool gRunning = false, lastGenMaster = false;
+    int gRoot = -1, gPass = 0, gHash = 0;
+    struct GenOff { int ch; int note; int64_t time; };
+    std::vector<GenOff> genOffs;
+    std::array<std::array<bool, 128>, 16> genSounding {};
+    mutable juce::SpinLock gLock;
+    GenView gView;
+    void runGenerators (double beatFrom, double beatTo, int sampleFrom, double spb, bool hostPlaying);
+    void genNoteOn (int ch, int note, float vel, double lengthSamples, int sample);
+    void emitGenOffs (int fromSample, int toSample);
+    void genAllOff (int sample);
+    int generatorHash() const;
+    void publishGenView (int root);
+    std::vector<std::atomic<float>*> genParamPtrs;
     // Helix (Audio-Thread)
     std::vector<psy::helix::Event> hEvents;
     double hStart = 0.0;

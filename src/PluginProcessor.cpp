@@ -210,6 +210,49 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genGlide", "Glide", 0.0f, 1.0f, 0.0f);
     boolean ("genFlat", "Flat (nur Grundton)", false);
     choice ("arpMuster", "Arp-Muster", toSA (musterNames()), 1);
+    // ---- Multi-Generator-Engine (Seite GENERATOREN) ----
+    boolean ("genMaster", "Generatoren: Master", false);
+    real ("gIntel", "Generatoren: Intelligenz", 0.0f, 1.0f, 0.7f);
+    real ("gCrea", "Generatoren: Global Kreativität", 0.0f, 1.0f, 0.5f);
+    real ("gChaos", "Generatoren: Global Chaos", 0.0f, 1.0f, 0.5f);
+    real ("gEvo", "Generatoren: Global Evolution", 0.0f, 1.0f, 0.5f);
+    real ("gDens", "Generatoren: Global Dichte", 0.0f, 1.0f, 0.5f);
+    real ("gTension", "Generatoren: Spannung", 0.0f, 1.0f, 0.3f);
+    choice ("gSpace", "Generatoren: Tonraum", toSA (psy::gen::spaceNames()), 0);
+    boolean ("gAuto", "Generatoren: spielen mit Song (ohne Taste)", false);
+    boolean ("gThru", "Generatoren: eigene Taste hören", false);
+    boolean ("gTracks", "Generatoren-Export: eine Spur pro Generator", true);
+    for (int k = 1; k <= kNumGen; ++k)
+    {
+        const juce::String p = "g" + juce::String (k);
+        static const int defType[] = { 0, 1, 6, 5 };
+        static const int defOut[] = { 0, 1, 2, 3 };
+        auto id = [&] (const char* suf) { return (p + suf).toStdString(); };
+        auto nm = [&] (const char* suf) { return ("Gen " + juce::String (k) + " " + suf).toStdString(); };
+        boolean (id ("On").c_str(), nm ("an").c_str(), k == 1);
+        boolean (id ("Mute").c_str(), nm ("Mute").c_str(), false);
+        boolean (id ("Solo").c_str(), nm ("Solo").c_str(), false);
+        choice (id ("Type").c_str(), nm ("Generator").c_str(), toSA (psy::gen::typeNames()), defType[k - 1]);
+        choice (id ("Out").c_str(), nm ("Output").c_str(), toSA (psy::gen::outputNames()), defOut[k - 1]);
+        choice (id ("Rate").c_str(), nm ("Tempo").c_str(), toSA (psy::gen::rateNames()), k == 1 ? 4 : k == 2 ? 3 : k == 3 ? 5 : 2);
+        choice (id ("Mult").c_str(), nm ("Multiplikator").c_str(), toSA (psy::gen::multNames()), 2);
+        real (id ("Hz").c_str(), nm ("Hz").c_str(), 0.25f, 32.0f, 8.0f);
+        integer (id ("Oct").c_str(), nm ("Oktave").c_str(), -3, 3, k == 4 ? -1 : 0);
+        real (id ("Vel").c_str(), nm ("Velocity").c_str(), 0.05f, 1.0f, 0.85f);
+        real (id ("Dens").c_str(), nm ("Dichte").c_str(), 0.0f, 1.0f, 0.75f);
+        real (id ("Prob").c_str(), nm ("Chance").c_str(), 0.0f, 1.0f, 1.0f);
+        real (id ("Crea").c_str(), nm ("Kreativität").c_str(), 0.0f, 1.0f, 0.5f);
+        real (id ("Chaos").c_str(), nm ("Chaos").c_str(), 0.0f, 1.0f, 0.3f);
+        real (id ("Evo").c_str(), nm ("Evolution").c_str(), 0.0f, 1.0f, 0.3f);
+        integer (id ("Int").c_str(), nm ("Intervall-Bereich").c_str(), 1, 7, 4);
+        integer (id ("Ch").c_str(), nm ("MIDI-Kanal").c_str(), 1, 16, 1);
+        integer (id ("Off").c_str(), nm ("Startversatz (16tel)").c_str(), 0, 15, 0);
+        real (id ("Phase").c_str(), nm ("Phase").c_str(), 0.0f, 1.0f, 0.0f);
+        real (id ("Gate").c_str(), nm ("Gate").c_str(), 0.05f, 1.0f, 0.6f);
+        real (id ("Swing").c_str(), nm ("Swing").c_str(), 0.0f, 0.5f, 0.0f);
+        real (id ("Hum").c_str(), nm ("Humanize").c_str(), 0.0f, 1.0f, 0.0f);
+        choice (id ("Comb").c_str(), nm ("Kombination").c_str(), toSA (psy::gen::combineNames()), 0);
+    }
     // ---- Helix ----
     choice ("helixMode", "Helix-Modus", toSA (psy::helix::modeNames()), 0);
     choice ("helixDir", "Helix: Richtung", toSA (psy::helix::directionNames()), 0);
@@ -272,6 +315,16 @@ FractalKeysProcessor::FractalKeysProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "FractalKeys", createLayout())
 {
+    // Generator-Parameter für die schnelle Änderungs-Erkennung (kein String-Vergleich im Audio-Thread)
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            const auto pid = rp->getParameterID();
+            const bool slotParam = pid.length() >= 3 && pid[0] == 'g' && juce::CharacterFunctions::isDigit (pid[1]);
+            if ((slotParam || pid == "gIntel" || pid == "gCrea" || pid == "gChaos" || pid == "gEvo" || pid == "gDens"
+                 || pid == "gTension" || pid == "gSpace" || pid == "root" || pid == "scale") && ! pid.endsWith ("Ch"))
+                genParamPtrs.push_back (apvts.getRawParameterValue (pid));
+        }
     // LFO-Startwerte: eigene Form = kleine Treppe (wie ein Psy-Gate), Anzeigen auf 0
     for (int a = 0; a < psy::lfo::numLfos; ++a)
     {
@@ -813,6 +866,211 @@ MusterSettings FractalKeysProcessor::currentMuster() const
 bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") && progLen.load() > 0; }
 
 bool FractalKeysProcessor::journeyActive() const { return param ("arpMuster") == (int) psy::Muster::Reise; }
+// ================= MULTI-GENERATOR-ENGINE =================
+bool FractalKeysProcessor::generatorsActive() const { return flag ("genMaster"); }
+
+psy::gen::Intelligence FractalKeysProcessor::currentIntelligence() const
+{
+    psy::gen::Intelligence g;
+    g.intelligence = value ("gIntel");
+    g.creativity = value ("gCrea");
+    g.chaos = value ("gChaos");
+    g.evolution = value ("gEvo");
+    g.density = value ("gDens");
+    g.tension = value ("gTension");
+    g.space = param ("gSpace");
+    return g;
+}
+
+psy::gen::Slot FractalKeysProcessor::generatorSlot (int k) const
+{
+    const juce::String p = "g" + juce::String (k + 1);
+    auto f = [&] (const char* suf) { return apvts.getRawParameterValue (p + suf)->load(); };
+    auto i = [&] (const char* suf) { return (int) std::lround (f (suf)); };
+    psy::gen::Slot s;
+    s.on = f ("On") > 0.5f;
+    s.type = i ("Type");
+    s.output = i ("Out");
+    const int rate = i ("Rate");
+    s.stepBeats = rate == 14 ? juce::jlimit (1.0 / 256.0, 8.0, lastBpm.load() / 60.0 / (double) f ("Hz"))   // frei in Hz
+                             : psy::gen::rateBeats (rate);
+    s.stepBeats /= psy::gen::multFactor (i ("Mult"));                                                       // 2x = doppelt so schnell
+    s.octave = i ("Oct");
+    s.velocity = f ("Vel");
+    s.density = f ("Dens");
+    s.prob = f ("Prob");
+    s.creativity = f ("Crea");
+    s.chaos = f ("Chaos");
+    s.evolution = f ("Evo");
+    s.intervalRange = i ("Int");
+    s.offsetBeats = 0.25 * i ("Off");
+    s.phase = f ("Phase");
+    s.gate = f ("Gate");
+    s.swing = f ("Swing");
+    s.humanize = f ("Hum");
+    s.combine = i ("Comb");
+    s.seed = gSeed.load() + 7919u * (uint32_t) k;
+    return s;
+}
+
+std::vector<std::vector<psy::gen::Event>> FractalKeysProcessor::renderGenerators (int rootNote, int pass) const
+{
+    std::vector<psy::gen::Slot> slots;
+    std::vector<bool> mute, solo;
+    for (int k = 0; k < kNumGen; ++k)
+    {
+        auto s = generatorSlot (k);
+        s.pass = pass;
+        slots.push_back (s);
+        mute.push_back (flag (("g" + juce::String (k + 1) + "Mute").toRawUTF8()));
+        solo.push_back (flag (("g" + juce::String (k + 1) + "Solo").toRawUTF8()));
+    }
+    return psy::gen::renderAll (rootNote, slots, mute, solo, currentIntelligence(), currentKey());
+}
+
+int FractalKeysProcessor::generatorHash() const
+{
+    // jede Regler-Änderung -> neu rendern (auch während der Wiedergabe); Tempo in Hz hängt am BPM
+    uint32_t h = 2166136261u;
+    for (auto* v : genParamPtrs) { h ^= (uint32_t) std::lround (v->load() * 1000.0f); h *= 16777619u; }
+    h ^= (uint32_t) std::lround (lastBpm.load() * 10.0);
+    return (int) (h ^ gSeed.load());
+}
+
+void FractalKeysProcessor::genNoteOn (int ch, int note, float vel, double lengthSamples, int sample)
+{
+    ch = juce::jlimit (1, 16, ch);
+    if (note < 0 || note > 127) return;
+    auto& snd = genSounding[(size_t) ch - 1][(size_t) note];
+    if (snd)
+    {
+        outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (ch, note) });
+        genOffs.erase (std::remove_if (genOffs.begin(), genOffs.end(), [ch, note] (const GenOff& o) { return o.ch == ch && o.note == note; }), genOffs.end());
+    }
+    outEvents.push_back ({ sample, 1, juce::MidiMessage::noteOn (ch, note, juce::jlimit (0.01f, 1.0f, vel)) });
+    snd = true;
+    genOffs.push_back ({ ch, note, sampleClock + sample + std::max<int64_t> (1, (int64_t) lengthSamples) });
+}
+
+void FractalKeysProcessor::emitGenOffs (int fromSample, int toSample)
+{
+    for (auto it = genOffs.begin(); it != genOffs.end();)
+    {
+        const int64_t rel = it->time - sampleClock;
+        if (rel < toSample)
+        {
+            const int sm = (int) juce::jlimit<int64_t> (fromSample, std::max (fromSample, toSample - 1), rel);
+            outEvents.push_back ({ sm, 0, juce::MidiMessage::noteOff (it->ch, it->note) });
+            genSounding[(size_t) it->ch - 1][(size_t) it->note] = false;
+            it = genOffs.erase (it);
+        }
+        else ++it;
+    }
+}
+
+void FractalKeysProcessor::genAllOff (int sample)
+{
+    for (int c = 0; c < 16; ++c)
+        for (int n = 0; n < 128; ++n)
+            if (genSounding[(size_t) c][(size_t) n]) { outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (c + 1, n) }); genSounding[(size_t) c][(size_t) n] = false; }
+    genOffs.clear();
+    gRunning = false;
+}
+
+void FractalKeysProcessor::runGenerators (double beatFrom, double beatTo, int sampleFrom, double spb, bool hostPlaying)
+{
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    emitGenOffs (sampleFrom, sampleTo);
+    const auto& keys = activeKeys();
+    int root = -1;
+    if (! keys.empty()) root = keys.front().inNote;
+    else if (flag ("gAuto") && hostPlaying) root = 60 + currentKey().root + (baseOctave() - 3) * 12;
+    if (root < 0) { gRunning = false; gPlayPos = -1.0; return; }
+
+    constexpr double cycle = 16.0;
+    auto rebuild = [this] (int r, int pass)
+    {
+        gEvents = renderGenerators (r, pass);
+        gHash = generatorHash();
+        for (auto& nx : gNext) nx = 0;
+        publishGenView (r);
+    };
+    if (! gRunning || root != gRoot)
+    {
+        gRoot = root;
+        gPass = 0;
+        rebuild (root, 0);
+        gRunning = true;
+        // DAW-Sync: Zyklus am 4-Takt-Raster des Songs; Free Running: ab dem Tastendruck
+        gCycleStart = hostPlaying ? std::floor (beatFrom / cycle + 1e-9) * cycle : beatFrom;
+        for (int k = 0; k < kNumGen; ++k)
+        {
+            gNext[(size_t) k] = 0;
+            while (gNext[(size_t) k] < gEvents[(size_t) k].size() && gCycleStart + gEvents[(size_t) k][gNext[(size_t) k]].start < beatFrom - 1e-9) ++gNext[(size_t) k];
+        }
+    }
+    else if (generatorHash() != gHash)
+    {
+        // Regler während der Wiedergabe geändert: neu rendern, Position bleibt
+        rebuild (root, gPass);
+        for (int k = 0; k < kNumGen; ++k)
+            while (gNext[(size_t) k] < gEvents[(size_t) k].size() && gCycleStart + gEvents[(size_t) k][gNext[(size_t) k]].start < beatFrom - 1e-9) ++gNext[(size_t) k];
+    }
+    if (gCycleStart > beatTo + cycle || gCycleStart + 2.0 * cycle < beatFrom)
+    {
+        // Sprung im Song (Loop/Locator): ab der neuen Position weiter, ohne nachzuholen
+        gCycleStart = std::floor (beatFrom / cycle) * cycle;
+        for (int k = 0; k < kNumGen; ++k)
+        {
+            gNext[(size_t) k] = 0;
+            while (gNext[(size_t) k] < gEvents[(size_t) k].size() && gCycleStart + gEvents[(size_t) k][gNext[(size_t) k]].start < beatFrom - 1e-9) ++gNext[(size_t) k];
+        }
+    }
+
+    int guard = 0;
+    while (guard++ < 8)
+    {
+        bool cycleDone = true;
+        for (int k = 0; k < kNumGen; ++k)
+        {
+            const juce::String p = "g" + juce::String (k + 1);
+            const int ch = (int) std::lround (apvts.getRawParameterValue (p + "Ch")->load());
+            auto& ev = gEvents[(size_t) k];
+            auto& nx = gNext[(size_t) k];
+            while (nx < ev.size())
+            {
+                const auto& e = ev[nx];
+                const double at = gCycleStart + e.start;
+                if (at >= beatTo) break;
+                int smp = sampleFrom + (int) std::lround ((std::max (at, beatFrom) - beatFrom) * spb);
+                smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+                for (int note : e.notes) genNoteOn (ch, note, e.vel, e.length * spb, smp);
+                ++nx;
+            }
+            if (nx < ev.size()) cycleDone = false;
+        }
+        if (! cycleDone || gCycleStart + cycle > beatTo) break;
+        gCycleStart += cycle;          // nächster Durchlauf: Evolution
+        rebuild (root, ++gPass);
+    }
+    gPlayPos = std::fmod (std::max (0.0, beatFrom - gCycleStart), cycle);
+}
+
+void FractalKeysProcessor::publishGenView (int root)
+{
+    GenView v;
+    v.events = gEvents;
+    v.root = root;
+    const juce::SpinLock::ScopedLockType sl (gLock);
+    gView = std::move (v);
+}
+
+void FractalKeysProcessor::generatorsDice()
+{
+    gSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    apvts.state.setProperty ("gSeed", (int) gSeed.load(), nullptr);
+}
+
 bool FractalKeysProcessor::helixActive() const
 {
     return param ("arpMuster") == (int) psy::Muster::Helix && param ("helixMode") != psy::helix::Spiral;
@@ -932,6 +1190,7 @@ void FractalKeysProcessor::publishHelixView()
 void FractalKeysProcessor::helixDice()
 {
     hSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    apvts.state.setProperty ("hSeed", (int) hSeed.load(), nullptr);   // Preset/Projekt merkt sich die Helix
 }
 
 psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
@@ -1750,6 +2009,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const bool arpExport = param ("mode") < 2 && (flag ("arpOn") || progressionActive());
     double unitBeats = stepBeats;
     const bool dialogExport = dialogActive();
+    if (generatorsActive())
+        return writeGeneratorsMidiFile();
     if (voicesActive())
     {
         notes = renderVoices (16.0 * loops / 4.0 * 1.0 + 0.0);   // so viele Takte wie "Wiederh."
@@ -1831,10 +2092,9 @@ juce::File FractalKeysProcessor::writeMidiFile() const
 
 // Standard-MIDI-File mit einer oder mehreren Spuren (Tempo + Takt aus der DAW in der ersten Spur)
 juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<juce::String, std::vector<NoteEvent>>>& tracks,
-                                                 const juce::String& fileStem) const
+                                                 const juce::String& fileStem, const std::vector<int>& channels) const
 {
     const int ppq = 960;
-    const int ch = param ("channel");
     std::vector<NoteEvent> all;
     for (auto& t : tracks) all.insert (all.end(), t.second.begin(), t.second.end());
     const double endTick = psy::midiexport::barLength (all) * ppq;
@@ -1842,8 +2102,10 @@ juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<ju
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ppq);
     bool first = true;
-    for (auto& t : tracks)
+    for (size_t ti = 0; ti < tracks.size(); ++ti)
     {
+        const auto& t = tracks[ti];
+        const int ch = ti < channels.size() ? juce::jlimit (1, 16, channels[ti]) : param ("channel");   // MIDI-Kanal pro Spur
         juce::MidiMessageSequence seq;
         auto name = juce::MidiMessage::textMetaEvent (3, t.first);
         name.setTimeStamp (0.0);
@@ -1882,6 +2144,30 @@ juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<ju
     if (auto out = f.createOutputStream())
         file.writeTo (*out);
     return f;
+}
+
+// Generatoren: alle aktiven (hörbaren) Slots, ein Zyklus (4 Takte); auf Wunsch eine Spur pro Generator mit eigenem Kanal
+juce::File FractalKeysProcessor::writeGeneratorsMidiFile() const
+{
+    const auto all = renderGenerators (60 + currentKey().root + (baseOctave() - 3) * 12, 0);
+    std::vector<std::pair<juce::String, std::vector<NoteEvent>>> tracks;
+    std::vector<int> chans;
+    std::vector<NoteEvent> merged;
+    for (int k = 0; k < kNumGen; ++k)
+    {
+        std::vector<NoteEvent> notes;
+        for (auto& e : all[(size_t) k])
+            for (int x : e.notes) notes.push_back ({ e.start, e.length, x, e.vel });
+        if (notes.empty()) continue;
+        const auto s = generatorSlot (k);
+        tracks.push_back ({ "G" + juce::String (k + 1) + " " + juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]) + " (" + psy::gen::outputNames()[(size_t) s.output] + ")", notes });
+        chans.push_back (param (("g" + juce::String (k + 1) + "Ch").toRawUTF8()));
+        merged.insert (merged.end(), notes.begin(), notes.end());
+    }
+    if (tracks.empty()) tracks.push_back ({ "Generatoren", {} });
+    if (! flag ("gTracks") && tracks.size() > 1)
+        return writeTracksFile ({ { "Generatoren", merged } }, "FractalKeys Generatoren");
+    return writeTracksFile (tracks, juce::String ("FractalKeys Generatoren ") + juce::String ((int) tracks.size()) + " Spuren", chans);
 }
 
 // Dialog (Call & Response): ORIGINAL / RESPONSE / COMPLETE – als 1 oder 2 Spuren (Standard-MIDI-File Typ 1)
@@ -2134,6 +2420,7 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
     }
     pendingOffs.clear();
     pendingOns.clear();
+    genAllOff (sample);
 }
 
 std::vector<int> FractalKeysProcessor::notesForArp() const
@@ -2191,6 +2478,17 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     arpSeqDirty = true;
 
     if (wasEmpty) { lfoTrigBeat = dlgNowBeat; lfoRetrig = true; }
+    if (generatorsActive())
+    {
+        // Generatoren: die Taste ist Grundton/Ausgangspunkt (optional hörbar)
+        if (flag ("gThru"))
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+        }
+        return;
+    }
     if (dialogActive())
     {
         dialogNoteOn (note, vel);
@@ -2265,6 +2563,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                                      bool hostPlaying, int mode, int channel)
 {
     if (beatTo <= beatFrom) return;
+    if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
@@ -2624,6 +2923,14 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         outEvents.clear();
     }
 
+    const bool genNow = flag ("genMaster");
+    if (genNow != lastGenMaster)
+    {
+        genAllOff (0);                 // Generatoren an/aus: klingende Generator-Noten sauber beenden
+        lastGenMaster = genNow;
+    }
+    // Generatoren laufen auch ohne Block-Aufruf der Sequenzer weiter aus: Note-Offs nicht vergessen
+    if (! genNow && ! genOffs.empty()) emitGenOffs (0, std::max (1, buffer.getNumSamples()));
     const bool arpOnNow = flag ("arpOn");
     if (mode != lastMode || channel != lastChannel || arpOnNow != lastArpOn)
     {
@@ -2660,6 +2967,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         for (int n = 0; n < 128; ++n)
             if (seqSounding[(size_t) n]) { outEvents.push_back ({ 0, 0, juce::MidiMessage::noteOff (channel, n) }); seqSounding[(size_t) n] = false; }
         pendingOffs.clear(); pendingOns.clear();
+        genAllOff (0);
         playingStep = -1;
     }
     wasHostPlaying = hostPlaying;
@@ -2819,7 +3127,8 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
         {
             auto& a = outActive[(size_t) c][(size_t) n];
             if (a == 0) continue;
-            const int owners = (c == ch) ? (refCount[(size_t) n] > 0 ? 1 : 0) + (seqSounding[(size_t) n] ? 1 : 0) : 0;
+            const int owners = ((c == ch) ? (refCount[(size_t) n] > 0 ? 1 : 0) + (seqSounding[(size_t) n] ? 1 : 0) : 0)
+                               + (genSounding[(size_t) c][(size_t) n] ? 1 : 0);
             if (owners == 0)
             {
                 midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), last);
@@ -2875,6 +3184,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         apvts.replaceState (state);
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
+        if (state.hasProperty ("gSeed")) gSeed = (uint32_t) (int) state.getProperty ("gSeed");
+        if (state.hasProperty ("hSeed")) hSeed = (uint32_t) (int) state.getProperty ("hSeed");
         {
             const auto toks = juce::StringArray::fromTokens (state.getProperty ("lfoPts").toString(), ",", "");
             for (int a = 0; a < psy::lfo::numLfos; ++a)

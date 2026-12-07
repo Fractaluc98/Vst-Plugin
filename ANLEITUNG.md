@@ -192,6 +192,18 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 - **EXPERTE ▸** klappt die Profi-Knöpfe auf: Blöcke tauschen / teilen / zusammenfügen, Nur Töne (Lead) bzw. Nur Rhythmus / Nur Töne / Variieren.
 - Auf der Seite **ARP & AKKORDE** läuft der Generator nicht: eine Taste spielt das Muster (Unterseite MUSTER) bzw. die Akkordfolge (Unterseite AKKORDE). Zurück auf GENERATOR ist alles wie vorher.
 
+## Seite GENERATOREN (Multi-Generator-Engine)
+Bis zu **4 Generatoren laufen gleichzeitig**, jeder mit eigenem Tempo, Output-Modus und MIDI-Kanal.
+- **MASTER ON** schaltet die Engine ein (grün). Dann ist eine gehaltene Taste der **Grundton** – die Generatoren entwickeln daraus Melodien, Arpeggios, Rhythmen und Akkorde. Mit „Mit Song spielen“ laufen sie auch ohne Taste, sobald der Song läuft. MASTER OFF = das Plugin arbeitet wie vorher.
+- **Generatoren**: Golden Spiral (Fibonacci-Intervalle und -Rhythmen, Spirale kehrt zum Motiv zurück) · Mirror Star (Motiv, Spiegel, Krebs, Krebs-Spiegel) · Fractal Branches (Motiv verzweigt sich über Generationen) · Concentric Circles (3 Kreise mit 3/4/5 Schritten = Polyrhythmus) · Triad Generator (Dur/Moll, Septakkord, Quarten, Quinten, offen, erweitert) · Dual Helix (zwei Stränge, gegenläufig, Abstand atmet) · Torus (Weg über das Tonnetz, Nachbar-Dreiklänge) · Stern (Mutter-Skala, ± Pol).
+- **Output**: Melody (ein Ton pro Schritt) · Arpeggio (Strukturtöne gebrochen) · Rhythm (Ton bleibt, Struktur = Timing/Akzente) · Harmony (Akkorde aus der Struktur).
+- **Tempo** pro Generator: 1/1 … 1/64, Triolen, punktiert, frei in Hz; **Faktor** 0.25x … 4x. Änderbar während der Wiedergabe. Läuft der Song, sitzen die Generatoren im 4-Takt-Raster (DAW-Sync), sonst ab dem Tastendruck (Free Running).
+- **Zeile pro Generator**: ON (grün) · G1–G4 (gelb = Details unten) · M = Mute · S = Solo · Oktave · Dichte · Chance · MIDI-Kanal.
+- **Details** (unten, für den gelb markierten): Kombination (Independent · Follow = folgt dem Generator davor · Response = spielt in dessen Pausen · Evolution = entwickelt dessen Motiv weiter · Layer = eigene Oktav-Ebene), Velocity, Kreativität, Chaos, Evolution, Intervall-Bereich, Gate, Swing, Humanize, Startversatz, Phase, Hz.
+- **Musical Intelligence** (oben): Tonraum (Strict Scale = nur Skalentöne · Mother Scale = chromatische Strukturen · Hybrid = Skala + chromatische Nachbartöne auf leichten Zeiten), Intelligenz (hoch = Akkordtöne auf schweren Zeiten), Spannung, und globale Kreativität/Chaos/Evolution/Dichte – Mitte = neutral, sie verschieben die Werte der Generatoren nur.
+- Rechts: die **echten Noten** jedes Generators für 4 Takte, Playhead weiß; Spur anklicken = auswählen. Jeder Durchlauf entwickelt sich weiter (Evolution).
+- **MIDI-Export / Ziehen**: alle hörbaren Generatoren, auf Wunsch eine Spur pro Generator mit eigenem MIDI-Kanal.
+
 ## HELIX (STERN & AKKORDE → MUSTER / STERN → Muster „Helix“)
 Eine gehaltene Taste ist der Grundton – die Helix spielt **auch ohne ARP** (in NOTEN/AKKORDE; mit ARP an liefert sie die Töne für den Arp).
 - **Helix-Modus**: **Spirale** (wie bisher: Tonleiter für den ARP) · **Pitch Helix** (jeder Schritt kann ein neuer Skalenton sein) · **Rhythmic Helix** (Ton bleibt, Rhythmus wandert) · **Dual Helix** (Stimme A hinauf, Stimme B gespiegelt hinunter).

@@ -215,7 +215,7 @@ private:
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[3];
-    juce::TextButton pageButtons[6];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
+    juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     int page = 0;
     juce::Rectangle<int> tabBar;
     void setPage (int p);
@@ -276,6 +276,16 @@ private:
     juce::TextButton chapterButtons[7];
     juce::TextButton jDiceButton { juce::String::fromUTF8 ("NEU WÜRFELN") };
     juce::TextButton hDiceButton { juce::String::fromUTF8 ("HELIX WÜRFELN") };
+    // ---- Seite GENERATOREN ----
+    GenRollView genRoll { proc };
+    juce::TextButton genMasterBtn { "MASTER" }, genDiceBtn { juce::String::fromUTF8 ("NEU WÜRFELN") };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> genMasterAtt;
+    juce::TextButton gOnBtn[4], gMuteBtn[4], gSoloBtn[4], gEditBtn[4];
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gBtnAtts;
+    int genSel = 0;
+    juce::Rectangle<int> genPanels[3];
+    void setGenSelection (int k);
+    static const std::vector<juce::String>& genCtrlIds();
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;
     juce::TextButton flatButton { "FLAT" };

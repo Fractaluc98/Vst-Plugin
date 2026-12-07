@@ -1333,17 +1333,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     };
     addAndMakeVisible (arpButton);
 
-    const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP", "DIALOG", "STIMMEN", "LFO" };
-    for (int i = 0; i < 6; ++i)
+    const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };
+    for (int i = 0; i < 7; ++i)
     {
         pageButtons[i].setButtonText (pageNames[i]);
         pageButtons[i].setClickingTogglesState (false);
-        pageButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? gold : i == 1 ? cyan : i == 2 ? magenta : i == 3 ? green : i == 4 ? juce::Colour (0xffff8a5c) : juce::Colour (0xff5b8cff));
+        pageButtons[i].setColour (juce::TextButton::buttonOnColourId, i == 0 ? gold : i == 1 ? cyan : i == 2 ? magenta : i == 3 ? green : i == 4 ? juce::Colour (0xffff8a5c) : i == 5 ? juce::Colour (0xff5b8cff) : juce::Colour (0xff4fe3c1));
         pageButtons[i].setColour (juce::TextButton::textColourOnId, bg);
         pageButtons[i].onClick = [this, i] { setPage (i); };
         addAndMakeVisible (pageButtons[i]);
     }
-    page = juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("page", 0));
+    page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
 
     // Akkorde
     addCombo ("chordType", "Akkord");
@@ -1807,6 +1807,77 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     hDiceButton.setTooltip (U ("Neue Helix-Melodie würfeln (gleiche Einstellungen)"));
     hDiceButton.onClick = [this] { proc.helixDice(); showInfo (U ("Helix neu gewürfelt – gilt ab sofort, auch beim MIDI-Export.")); musterView.repaint(); };
     addChildComponent (hDiceButton);
+
+    // ---- Seite GENERATOREN ----
+    addCombo ("gSpace", U ("Tonraum"));
+    addKnob ("gIntel", U ("Intelligenz"));
+    addKnob ("gCrea", U ("Kreativität"));
+    addKnob ("gChaos", U ("Chaos"));
+    addKnob ("gEvo", U ("Evolution"));
+    addKnob ("gDens", U ("Dichte"));
+    addKnob ("gTension", U ("Spannung"));
+    addToggle ("gAuto", U ("Mit Song spielen (ohne Taste)"));
+    addToggle ("gThru", U ("Eigene Taste hören"));
+    addToggle ("gTracks", U ("Export: 1 Spur pro Generator"));
+    genMasterBtn.setClickingTogglesState (true);
+    genMasterBtn.setColour (juce::TextButton::buttonOnColourId, StepCol::on);
+    genMasterBtn.setColour (juce::TextButton::textColourOnId, bg);
+    genMasterBtn.setColour (juce::TextButton::buttonColourId, StepCol::off);
+    genMasterBtn.setColour (juce::TextButton::textColourOffId, dim);
+    genMasterBtn.onStateChange = [this] { const auto t = genMasterBtn.getToggleState() ? U ("MASTER ON") : U ("MASTER OFF"); if (genMasterBtn.getButtonText() != t) genMasterBtn.setButtonText (t); };
+    genMasterAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "genMaster", genMasterBtn);
+    genMasterBtn.setButtonText (genMasterBtn.getToggleState() ? U ("MASTER ON") : U ("MASTER OFF"));
+    genMasterBtn.onClick = [this] { showInfo (genMasterBtn.getToggleState() ? U ("Generatoren AN – eine gehaltene Taste ist der Grundton, alle aktiven Generatoren spielen gleichzeitig.") : U ("Generatoren AUS – das Plugin arbeitet wieder wie vorher.")); resized(); };
+    addChildComponent (genMasterBtn);
+    genDiceBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f6b5c));
+    genDiceBtn.onClick = [this] { proc.generatorsDice(); showInfo (U ("Alle Generatoren neu gewürfelt (Einstellungen bleiben).")); genRoll.repaint(); };
+    addChildComponent (genDiceBtn);
+    addChildComponent (genRoll);
+    genRoll.onSelect = [this] (int k) { setGenSelection (k); };
+    for (int k = 0; k < 4; ++k)
+    {
+        const juce::String p = "g" + juce::String (k + 1);
+        addCombo (p + "Type", "G" + juce::String (k + 1) + U (" Generator"));
+        addCombo (p + "Out", U ("Output"));
+        addCombo (p + "Rate", U ("Tempo"));
+        addCombo (p + "Mult", U ("Faktor"));
+        addCombo (p + "Comb", U ("Kombination"));
+        addKnob (p + "Oct", U ("Oktave"));
+        addKnob (p + "Dens", U ("Dichte"));
+        addKnob (p + "Prob", U ("Chance"));
+        addKnob (p + "Ch", U ("Kanal"));
+        addKnob (p + "Vel", U ("Velocity"));
+        addKnob (p + "Crea", U ("Kreativität"));
+        addKnob (p + "Chaos", U ("Chaos"));
+        addKnob (p + "Evo", U ("Evolution"));
+        addKnob (p + "Int", U ("Intervall"));
+        addKnob (p + "Gate", U ("Gate"));
+        addKnob (p + "Swing", U ("Swing"));
+        addKnob (p + "Hum", U ("Humanize"));
+        addKnob (p + "Off", U ("Start (16tel)"));
+        addKnob (p + "Phase", U ("Phase"));
+        addKnob (p + "Hz", U ("Hz (frei)"));
+        struct B { juce::TextButton* b; const char* text; const char* suf; juce::Colour on; };
+        for (auto bd : { B { &gOnBtn[k], "ON", "On", StepCol::on }, B { &gMuteBtn[k], "M", "Mute", juce::Colour (0xffff9f43) },
+                         B { &gSoloBtn[k], "S", "Solo", juce::Colour (0xff5b8cff) } })
+        {
+            bd.b->setButtonText (bd.text);
+            bd.b->setClickingTogglesState (true);
+            bd.b->setColour (juce::TextButton::buttonOnColourId, bd.on);
+            bd.b->setColour (juce::TextButton::textColourOnId, bg);
+            bd.b->setColour (juce::TextButton::buttonColourId, StepCol::off);
+            bd.b->setColour (juce::TextButton::textColourOffId, dim);
+            gBtnAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + bd.suf, *bd.b));
+            addChildComponent (*bd.b);
+        }
+        gEditBtn[k].setButtonText ("G" + juce::String (k + 1));
+        gEditBtn[k].setColour (juce::TextButton::buttonOnColourId, StepCol::playing);   // gelb = ausgewählt
+        gEditBtn[k].setColour (juce::TextButton::textColourOnId, bg);
+        gEditBtn[k].setTooltip (U ("Details dieses Generators unten anzeigen"));
+        gEditBtn[k].onClick = [this, k] { setGenSelection (k); };
+        addChildComponent (gEditBtn[k]);
+    }
+    setGenSelection (juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("genSel", 0)));
     addToggle ("journeyEvolve", U ("Entwickeln (jeder Durchlauf neu)"));
     jDiceButton.setTooltip (U ("Neue Melodie aus der Reise würfeln (wirkt, sobald Chaos über 0 steht)"));
     jDiceButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff5a3d8a));
@@ -1991,7 +2062,7 @@ void FractalKeysEditor::stepParam (const char* id, int dir)
 
 void FractalKeysEditor::setPage (int p)
 {
-    page = juce::jlimit (0, 5, p);
+    page = juce::jlimit (0, 6, p);
     proc.apvts.state.setProperty ("page", page, nullptr);
     auto setP = [this] (const char* id, float v)
     {
@@ -2000,7 +2071,9 @@ void FractalKeysEditor::setPage (int p)
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
     setP ("dlgOn", page == 3 ? 1.0f : 0.0f);   // Dialog läuft auf seiner Seite
     setP ("voicesOn", page == 4 ? 1.0f : 0.0f);
-    if (page == 5)
+    if (page == 6)
+        showInfo (U ("GENERATOREN: bis zu 4 Generatoren gleichzeitig. MASTER einschalten, Taste halten = Grundton. Spur anklicken = Details unten."));
+    else if (page == 5)
         showInfo (U ("LFO: 4 LFOs, unten in der Matrix auf ein Ziel legen. Für Serum: Ziel „MIDI CC“, CC-Nummer wählen und in Serum per Rechtsklick → MIDI Learn zuweisen."));
     else if (page == 4)
     {
@@ -2127,7 +2200,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         g.setColour (bg.withAlpha (0.7f));
         g.fillRoundedRectangle (tabBar.toFloat(), 6.0f);
         auto active = pageButtons[page].getBounds().toFloat();
-        const auto pc = page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : page == 3 ? green : page == 4 ? juce::Colour (0xffff8a5c) : juce::Colour (0xff5b8cff);
+        const auto pc = page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : page == 3 ? green : page == 4 ? juce::Colour (0xffff8a5c) : page == 5 ? juce::Colour (0xff5b8cff) : juce::Colour (0xff4fe3c1);
         g.setColour (pc.withAlpha (0.25f));
         g.fillRoundedRectangle (active.expanded (3.0f, 2.0f), 7.0f);
         g.setColour (pc);
@@ -2139,6 +2212,12 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     if (! panelArp.isEmpty())    drawPanel (g, panelArp, U ("ARP  ·  Richtung, Tempo, Länge"), cyan);
     if (! panelPattern.isEmpty()) drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
     const bool genView = (page == 0);
+    if (page == 6)
+    {
+        drawPanel (g, genPanels[0], U ("MASTER  ·  MUSICAL INTELLIGENCE"), juce::Colour (0xff4fe3c1));
+        drawPanel (g, genPanels[1], U ("GENERATOREN  ·  jeder mit eigenem Tempo, Output und MIDI-Kanal"), juce::Colour (0xff4fe3c1));
+        drawPanel (g, genPanels[2], "G" + juce::String (genSel + 1) + U ("  ·  DETAILS"), juce::Colour (0xffffd23f));
+    }
     if (page == 5)
     {
         for (int i = 0; i < 4; ++i) drawPanel (g, lfoCards[i], "LFO " + juce::String (i + 1), juce::Colour (0xff5b8cff));
@@ -2229,19 +2308,12 @@ void FractalKeysEditor::resized()
     tabBar = area.removeFromTop (34);
     {
         auto t = tabBar.reduced (0, 3);
-        pageButtons[0].setBounds (t.removeFromLeft (170));
-        t.removeFromLeft (6);
-        pageButtons[1].setBounds (t.removeFromLeft (200));
-        t.removeFromLeft (6);
-        pageButtons[2].setBounds (t.removeFromLeft (120));
-        t.removeFromLeft (6);
-        pageButtons[3].setBounds (t.removeFromLeft (130));
-        t.removeFromLeft (6);
-        pageButtons[4].setBounds (t.removeFromLeft (130));
-        t.removeFromLeft (6);
-        pageButtons[5].setBounds (t.removeFromLeft (90));
+        const int pw[] = { 150, 180, 92, 108, 112, 70, 150 };
+        for (int i = 0; i < 7; ++i) { pageButtons[i].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
         panicButton.setBounds (t.removeFromRight (80));
-        for (int i = 0; i < 6; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+        for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
+        // Generatoren laufen: Tab zeigt es an (grün = aktiv)
+        pageButtons[6].setButtonText (proc.flag ("genMaster") ? U ("GENERATOREN ●") : U ("GENERATOREN"));
     }
     area.removeFromTop (6);
 
@@ -2270,6 +2342,10 @@ void FractalKeysEditor::resized()
     for (int i = 1; i <= 4; ++i)
         for (auto* suf : { "Shape", "Rate", "Hz", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" })
             showCtrl ("lfo" + juce::String (i) + suf, false);
+    for (const auto& id : genCtrlIds()) showCtrl (id, false);
+    for (int k = 0; k < 4; ++k) for (auto* b : { &gOnBtn[k], &gMuteBtn[k], &gSoloBtn[k], &gEditBtn[k] }) b->setVisible (page == 6);
+    for (auto* c : std::initializer_list<juce::Component*> { &genRoll, &genMasterBtn, &genDiceBtn }) c->setVisible (page == 6);
+    for (auto& r : genPanels) r = {};
     for (auto& sc : lfoScopes) sc->setVisible (page == 5);
     for (auto& mr : matrixRows) mr->setVisible (page == 5);
     for (auto& r : lfoCards) r = {};
@@ -2336,7 +2412,7 @@ void FractalKeysEditor::resized()
             showCtrl ("dlgTwoTracks", dm == 0 && proc.param ("dlgExport") == 2);
         }
     }
-    else if (page == 4 || page == 5)
+    else if (page == 4 || page == 5 || page == 6)
     {
     }
     else if (page == 1)
@@ -2495,6 +2571,72 @@ void FractalKeysEditor::resized()
     }
     dragBox.setVisible (true);
     saveButton.setVisible (true);
+    if (page == 6)
+    {
+        auto a = area;
+        // Master
+        genPanels[0] = a.removeFromTop (112);
+        a.removeFromTop (6);
+        {
+            auto r = genPanels[0].reduced (10).withTrimmedTop (20);
+            auto col = r.removeFromLeft (120);
+            genMasterBtn.setBounds (col.removeFromTop (34).reduced (0, 2));
+            col.removeFromTop (4);
+            genDiceBtn.setBounds (col.removeFromTop (28).reduced (0, 2));
+            r.removeFromLeft (10);
+            place ("gSpace", r.removeFromLeft (170).withHeight (46).withTrimmedRight (8));
+            for (auto* id : { "gIntel", "gCrea", "gChaos", "gEvo", "gDens", "gTension" }) { place (id, r.removeFromLeft (70)); showCtrl (id, true); }
+            auto tg = r.removeFromLeft (200).withTrimmedLeft (8);
+            for (auto* id : { "gAuto", "gThru", "gTracks" }) { place (id, tg.removeFromTop (24)); showCtrl (id, true); }
+            showCtrl ("gSpace", true);
+            auto right = r.withTrimmedLeft (6);
+            dragBox.setBounds (right.removeFromTop (48));
+            right.removeFromTop (2);
+            saveButton.setBounds (right.removeFromTop (24));
+        }
+        // Detailansicht des ausgewählten Generators (unten)
+        genPanels[2] = a.removeFromBottom (112);
+        a.removeFromBottom (6);
+        {
+            auto r = genPanels[2].reduced (10).withTrimmedTop (20);
+            const juce::String p = "g" + juce::String (genSel + 1);
+            place (p + "Comb", r.removeFromLeft (220).withHeight (46).withTrimmedRight (8));
+            showCtrl (p + "Comb", true);
+            for (auto* suf : { "Vel", "Crea", "Chaos", "Evo", "Int", "Gate", "Swing", "Hum", "Off", "Phase", "Hz" })
+            {
+                place (p + suf, r.removeFromLeft (70));
+                showCtrl (p + suf, true);
+            }
+        }
+        // Generator-Zeilen + Spuren-Ansicht
+        genPanels[1] = a;
+        auto r = a.reduced (10).withTrimmedTop (20);
+        auto rows = r.removeFromLeft (r.getWidth() * 68 / 100);
+        r.removeFromLeft (8);
+        genRoll.setBounds (r);
+        genRoll.selected = genSel;
+        const int rh = rows.getHeight() / 4;
+        for (int k = 0; k < 4; ++k)
+        {
+            auto row = rows.removeFromTop (rh).reduced (0, 2);
+            const juce::String p = "g" + juce::String (k + 1);
+            auto btns = row.removeFromLeft (84);
+            auto b1 = btns.removeFromTop (btns.getHeight() / 2).reduced (1);
+            gOnBtn[k].setBounds (b1.removeFromLeft (40));
+            gEditBtn[k].setBounds (b1.withTrimmedLeft (2));
+            gMuteBtn[k].setBounds (btns.removeFromLeft (40).reduced (1));
+            gSoloBtn[k].setBounds (btns.withTrimmedLeft (2).reduced (1));
+            row.removeFromLeft (6);
+            const int ch = std::min (row.getHeight(), 46);
+            place (p + "Type", row.removeFromLeft (140).withHeight (ch).withTrimmedRight (4));
+            place (p + "Out", row.removeFromLeft (92).withHeight (ch).withTrimmedRight (4));
+            place (p + "Rate", row.removeFromLeft (76).withHeight (ch).withTrimmedRight (4));
+            place (p + "Mult", row.removeFromLeft (62).withHeight (ch).withTrimmedRight (4));
+            for (auto* suf : { "Type", "Out", "Rate", "Mult" }) showCtrl (p + suf, true);
+            for (auto* suf : { "Oct", "Dens", "Prob", "Ch" }) { place (p + suf, row.removeFromLeft (row.getWidth() / 4 + 1)); showCtrl (p + suf, true); }
+        }
+        return;
+    }
     if (page == 4)
     {
         panelGen = area;
@@ -3214,4 +3356,28 @@ void FractalKeysEditor::timerCallback()
     const int hash = gs.rangeOctaves * 31 + gs.lowestOctave * 7 + (int) gs.tone * 3 + (int) gs.rhythm * 1009
                    + proc.baseOctave() * 131 + proc.currentKey().scale * 17 + proc.currentKey().root * 4001;
     if (hash != lastGenHash) { lastGenHash = hash; stepView.repaint(); }
+}
+
+
+void FractalKeysEditor::setGenSelection (int k)
+{
+    genSel = juce::jlimit (0, 3, k);
+    proc.apvts.state.setProperty ("genSel", genSel, nullptr);
+    for (int i = 0; i < 4; ++i) gEditBtn[i].setToggleState (i == genSel, juce::dontSendNotification);
+    genRoll.selected = genSel;
+    if (page == 6) { resized(); repaint(); }
+}
+
+const std::vector<juce::String>& FractalKeysEditor::genCtrlIds()
+{
+    static const std::vector<juce::String> ids = []
+    {
+        std::vector<juce::String> v { "gSpace", "gIntel", "gCrea", "gChaos", "gEvo", "gDens", "gTension", "gAuto", "gThru", "gTracks" };
+        for (int k = 1; k <= 4; ++k)
+            for (auto* suf : { "Type", "Out", "Rate", "Mult", "Comb", "Oct", "Dens", "Prob", "Ch", "Vel", "Crea", "Chaos", "Evo", "Int",
+                               "Gate", "Swing", "Hum", "Off", "Phase", "Hz" })
+                v.push_back ("g" + juce::String (k) + suf);
+        return v;
+    }();
+    return ids;
 }

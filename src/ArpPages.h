@@ -1285,3 +1285,87 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> srcAtt, tgtAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ccAtt, amtAtt;
 };
+
+// ============================================================================
+//  GENERATOREN – Übersicht: jede Spur zeigt die echten Noten des Generators (4 Takte), Playhead, Auswahl gelb
+// ============================================================================
+class GenRollView : public juce::Component
+{
+public:
+    explicit GenRollView (FractalKeysProcessor& p) : proc (p) {}
+    std::function<void (int)> onSelect;
+    int selected = 0;
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int lane = juce::jlimit (0, FractalKeysProcessor::kNumGen - 1, (int) (e.position.y / ((float) getHeight() / (float) FractalKeysProcessor::kNumGen)));
+        if (onSelect) onSelect (lane);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace ArpLook;
+        const auto full = getLocalBounds().toFloat();
+        g.setColour (space0);
+        g.fillRoundedRectangle (full, 6.0f);
+        // Daten: live (während gespielt wird) oder Vorschau aus den aktuellen Einstellungen
+        auto gv = proc.getGenView();
+        const int hash = proc.generatorUiHash();
+        if (gv.events.empty() || proc.gPlayPos.load() < 0.0)
+        {
+            if (hash != cachedHash) { cached = proc.renderGenerators (60 + proc.currentKey().root + (proc.baseOctave() - 3) * 12, 0); cachedHash = hash; }
+            gv.events = cached;
+        }
+        static const juce::Colour laneCol[] = { juce::Colour (0xff4fe3c1), juce::Colour (0xffb9a8ff), juce::Colour (0xffffc857), juce::Colour (0xff8fe3ff) };
+        const int L = FractalKeysProcessor::kNumGen;
+        const float lh = full.getHeight() / (float) L;
+        const double cycle = 16.0;
+        for (int b = 0; b <= 16; ++b)
+        {
+            const float x = full.getX() + (float) (b / cycle) * full.getWidth();
+            g.setColour (b % 4 == 0 ? juce::Colour (0x33ffffff) : juce::Colour (0x12ffffff));
+            g.drawVerticalLine ((int) x, full.getY(), full.getBottom());
+        }
+        for (int k = 0; k < L && k < (int) gv.events.size(); ++k)
+        {
+            auto lane = juce::Rectangle<float> (full.getX(), full.getY() + lh * (float) k, full.getWidth(), lh).reduced (2.0f, 2.0f);
+            const juce::String p = "g" + juce::String (k + 1);
+            const bool on = proc.flag ((p + "On").toRawUTF8());
+            if (k == selected) { g.setColour (juce::Colour (0xffffd23f).withAlpha (0.10f)); g.fillRoundedRectangle (lane, 4.0f); g.setColour (juce::Colour (0xffffd23f)); g.drawRoundedRectangle (lane, 4.0f, 1.2f); }
+            else { g.setColour (juce::Colour (0x18ffffff)); g.drawRoundedRectangle (lane, 4.0f, 0.8f); }
+            const auto& ev = gv.events[(size_t) k];
+            int lo = 127, hi = 0;
+            for (auto& e : ev) for (int x : e.notes) { lo = std::min (lo, x); hi = std::max (hi, x); }
+            if (lo > hi) { lo = 60; hi = 72; }
+            const float rowH = (lane.getHeight() - 4.0f) / (float) std::max (6, hi - lo + 1);
+            const auto col = laneCol[k % 4].withAlpha (on ? 1.0f : 0.25f);
+            for (auto& e : ev)
+                for (int x : e.notes)
+                {
+                    const float nx = lane.getX() + (float) (e.start / cycle) * lane.getWidth();
+                    const float nw = std::max (2.0f, (float) (e.length / cycle) * lane.getWidth());
+                    const float ny = lane.getBottom() - 2.0f - (float) (x - lo + 1) * rowH;
+                    g.setColour (col);
+                    g.fillRoundedRectangle (nx, ny, std::min (nw, lane.getRight() - nx), std::max (2.0f, rowH - 0.5f), 1.5f);
+                }
+            g.setColour (textC.withAlpha (on ? 0.85f : 0.4f));
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            const auto s = proc.generatorSlot (k);
+            g.drawText ("G" + juce::String (k + 1) + "  " + juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) juce::jlimit (0, psy::gen::NumTypes - 1, s.type)])
+                        + "  ·  " + psy::gen::outputNames()[(size_t) juce::jlimit (0, 3, s.output)] + "  ·  " + juce::String ((int) ev.size()) + " Ereignisse",
+                        lane.reduced (6.0f, 2.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
+        }
+        const double pos = proc.gPlayPos.load();
+        if (pos >= 0.0)
+        {
+            const float x = full.getX() + (float) (pos / cycle) * full.getWidth();
+            g.setColour (juce::Colours::white.withAlpha (0.8f));
+            g.drawVerticalLine ((int) x, full.getY(), full.getBottom());
+        }
+    }
+
+private:
+    FractalKeysProcessor& proc;
+    std::vector<std::vector<psy::gen::Event>> cached;
+    int cachedHash = 0;
+};

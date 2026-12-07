@@ -62,13 +62,16 @@ int main (int argc, char** argv)
         proc.playingChord = 1;
         proc.playingArpStep = 2;
         proc.lastOutputNote = 66 + 5;
-        proc.apvts.state.setProperty ("page", sh.sub == 9 ? 2 : sh.sub >= 14 ? 6 : sh.sub == 13 ? 5 : sh.sub == 12 ? 4 : sh.sub >= 10 ? 3 : 1, nullptr);
-        if (sh.sub >= 14)
+        // Seiten: 1 KOSMOS, 3 DIALOG, 4 STIMMEN; untere Leiste: 9 = ARP, 13 = LFO, 1 = AKKORDE, 15 = GENERATOR + LFO-Ringe
+        proc.apvts.state.setProperty ("page", sh.sub == 12 ? 4 : (sh.sub == 10 || sh.sub == 11) ? 3 : sh.sub == 15 ? 0 : 1, nullptr);
+        proc.apvts.state.setProperty ("dock", sh.sub == 9 ? 1 : sh.sub == 13 ? 2 : sh.sub == 1 ? 3 : 0, nullptr);
+        if (sh.sub == 0 || sh.sub == 14) setFloat (proc, "arpOn", 0.0f);
+        if (sh.sub == 14) { proc.setParamIndex ("arpMuster", 2); proc.setParamIndex ("mzDir", 4); proc.setParamIndex ("mzRhy", 1); }
+        if (sh.sub == 13 || sh.sub == 14 || sh.sub == 15)
         {
-            setFloat (proc, "genMaster", 1.0f);
-            for (int k : { 1, 3, 6, 8 }) setFloat (proc, ("g" + std::to_string (k + 1) + "On").c_str(), 1.0f);
-            proc.genStop (8);
-            proc.apvts.state.setProperty ("genDetail", sh.sub == 15 ? 1 : -1, nullptr);
+            proc.assignLfoToParam (0, sh.sub == 15 ? "noteLen" : "mzChaos");
+            proc.assignLfoToParam (1, "journeyChaos");
+            proc.modOffset[0] = 0.25f;
         }
         if (sh.sub == 13)
         {

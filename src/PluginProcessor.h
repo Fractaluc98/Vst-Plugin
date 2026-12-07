@@ -8,6 +8,7 @@
 #include "core/BassStyles.h"
 #include "core/FractalucBassPresets.h"
 #include "core/Muster.h"
+#include "core/MusterPlay.h"
 #include "core/Journey.h"
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
@@ -127,6 +128,10 @@ public:
     juce::File writeGeneratorsMidiFile() const;
     // ---- HELIX ----
     bool helixActive() const;
+    bool kosmosActive() const;
+    void kosmosDice();
+    static juce::StringArray kosmosRateNames();
+    static double kosmosRateBeats (int index);
     psy::helix::Settings currentHelixSettings() const;
     std::vector<psy::helix::Event> renderHelix() const;
     int helixPreviewRoot() const { return 60 + currentKey().root + (baseOctave() - 3) * 12; }
@@ -218,6 +223,16 @@ public:
     int  param (const char* id) const;
     bool flag (const char* id) const;
     float value (const char* id) const;
+    float modulated (const char* id) const;
+    // LFO -> beliebiger Regler (per Maus hingezogen)
+    int assignLfoToParam (int lfo, const juce::String& paramId);
+    void refreshParamMods();
+    juce::String modParamName (int slot) const;
+    bool paramModInfo (const juce::String& paramId, float& depth, float& now) const;
+    std::array<std::atomic<std::atomic<float>*>, 8> modRaw {};
+    std::array<std::atomic<juce::RangedAudioParameter*>, 8> modParam {};
+    std::array<std::atomic<float>, 8> modOffset {};
+    std::atomic<bool> anyParamMod { false };
     void setParamIndex (const char* id, int index);
 
     psy::ArpSettings currentArpSettings() const;
@@ -321,6 +336,16 @@ private:
     mutable juce::SpinLock hLock;
     HelixView hView;
     void runHelix (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    // KOSMOS-Spieler (Audio-Thread)
+    std::vector<psy::kosmos::Step> kzSteps;
+    double kzStart = 0.0;
+    int64_t kzIdx = 0;
+    int kzCycle = 0, kzHash = 0;
+    bool kzRunning = false;
+    std::atomic<uint32_t> kzSeed { 1u };
+    void runKosmos (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    std::vector<int> kosmosPool (const std::vector<HeldKey>& keys) const;
+    int kosmosHash (const std::vector<int>& pool) const;
     int helixHash() const;
     void publishHelixView();
     float jLastChaos = 0.0f;

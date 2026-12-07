@@ -1394,7 +1394,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     arpTabPower.setTooltip (U ("Arp an/aus"));
     arpTabPower.onClick = [this] { showInfo (arpTabPower.getToggleState() ? U ("ARP an.") : U ("ARP aus.")); arpView.repaint(); };
 
-    const char* pageNames[] = { "GENERATOR", "STERN  &  AKKORDE", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };
+    const char* pageNames[] = { "GENERATOR", "KOSMOS", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };
     for (int i = 0; i < 7; ++i)
     {
         pageButtons[i].setButtonText (pageNames[i]);
@@ -1405,6 +1405,39 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addAndMakeVisible (pageButtons[i]);
     }
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
+    if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
+    if (page == 6) page = 0;                         // Generatoren-Seite entfernt
+    dock = juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("dock", 0));
+    if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
+    // Untere Leiste
+    {
+        const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green };
+        for (int i = 0; i < 3; ++i)
+        {
+            dockTabs[i].setClickingTogglesState (false);
+            dockTabs[i].setColour (juce::TextButton::buttonOnColourId, dc[i]);
+            dockTabs[i].setColour (juce::TextButton::textColourOnId, bg);
+            dockTabs[i].onClick = [this, i] { setDock (i + 1); };
+            addAndMakeVisible (dockTabs[i]);
+        }
+        dockBg.painter = [this] (juce::Graphics& g) { paintDock (g); };
+        addChildComponent (dockBg);
+        for (int i = 0; i < 4; ++i)
+        {
+            auto& h = lfoHandles[i];
+            h.index = i;
+            h.setTooltip (U ("Anklicken = LFO bearbeiten · mit der Maus auf einen beliebigen Regler ziehen = modulieren"));
+            h.onSelect = [this, i] { lfoSel = i; if (dock != 2) setDock (2); else { resized(); repaint(); } };
+            h.onDragMove = [this, i] (juce::Point<int> sp)
+            {
+                lfoDrag = i; lfoDragPos = sp;
+                ctrlIdAt (sp, &lfoDragTarget);
+                repaint();
+            };
+            h.onDrop = [this, i] (juce::Point<int> sp) { dropLfo (i, sp); };
+            addAndMakeVisible (h);
+        }
+    }
 
     // Akkorde
     addCombo ("chordType", "Akkord");
@@ -1847,7 +1880,23 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("musterMessiaen", "Messiaen-Modus");
     addToggle ("musterPole", U ("+ Pol (aufwärts) / aus = − Pol gespiegelt"));
     addCombo ("musterMode", U ("Skalen-Modus"));
-    addCombo ("journeyRate", U ("Reise-Tempo"));
+    addKnob ("journeyRate", U ("Reise-Tempo"));
+    // KOSMOS-Spieler
+    addKnob ("mzRate", U ("Tempo"));
+    addCombo ("mzDir", U ("Richtung"));
+    addCombo ("mzFig", U ("Figur"));
+    addCombo ("mzRhy", U ("Rhythmus"));
+    addKnob ("mzChaos", U ("Chaos"));
+    addKnob ("mzEvo", U ("Entwicklung"));
+    addKnob ("mzDens", U ("Dichte"));
+    addKnob ("mzLen", U ("Länge"));
+    addKnob ("mzGate", U ("Gate"));
+    addKnob ("mzOct", U ("Oktaven"));
+    addKnob ("mzSwing", U ("Swing"));
+    kzDiceButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f6b5c));
+    kzDiceButton.setTooltip (U ("Neues Motiv aus derselben Struktur würfeln"));
+    kzDiceButton.onClick = [this] { proc.kosmosDice(); showInfo (U ("Neues Motiv – gleiche Struktur, gleiche Regler.")); };
+    addChildComponent (kzDiceButton);
     addKnob ("journeyMs", U ("Frei (ms)"));
     addCombo ("journeyBars", U ("Länge pro Kapitel"));
     addKnob ("journeyOct", U ("Oktave"));
@@ -2078,7 +2127,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     stepView.onInfo = [this] (const juce::String& t) { showInfo (t); };
     addAndMakeVisible (dragBox);
 
-    setSize (1120, 800);
+    setSize (1120, 836);
     startTimerHz (30);
 }
 
@@ -2201,7 +2250,10 @@ void FractalKeysEditor::stepParam (const char* id, int dir)
 
 void FractalKeysEditor::setPage (int p)
 {
-    page = juce::jlimit (0, 6, p);
+    if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
+    if (p == 5) { if (dock != 2) setDock (2); return; }
+    if (p == 6) p = 0;
+    page = juce::jlimit (0, 4, p);
     proc.apvts.state.setProperty ("page", page, nullptr);
     auto setP = [this] (const char* id, float v)
     {
@@ -2210,11 +2262,8 @@ void FractalKeysEditor::setPage (int p)
     const int mode = juce::roundToInt (proc.apvts.getRawParameterValue ("mode")->load());
     setP ("dlgOn", page == 3 ? 1.0f : 0.0f);   // Dialog läuft auf seiner Seite
     setP ("voicesOn", page == 4 ? 1.0f : 0.0f);
-    if (page == 6)
-        showInfo (U ("GENERATOREN: bis zu 4 Generatoren gleichzeitig. MASTER einschalten, Taste halten = Grundton. Spur anklicken = Details unten."));
-    else if (page == 5)
-        showInfo (U ("LFO: 4 LFOs, unten in der Matrix auf ein Ziel legen. Für Serum: Ziel „MIDI CC“, CC-Nummer wählen und in Serum per Rechtsklick → MIDI Learn zuweisen."));
-    else if (page == 4)
+    setP ("kosmosOn", page == 1 ? 1.0f : 0.0f);
+    if (page == 4)
     {
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
         showInfo (U ("STIMMEN: Taste halten – bis zu 5 Melodien laufen gleichzeitig, jede mit eigenem Tempo und eigener Länge."));
@@ -2224,13 +2273,10 @@ void FractalKeysEditor::setPage (int p)
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
         showInfo (U ("DIALOG: spiel einfach ein paar Töne – nach einer kurzen Pause antwortet das Plugin. Modus oben: Antwort, Wege oder Gegenstimme."));
     }
-    else if (page >= 1)
+    else if (page == 1)
     {
-        // Auf STERN & AKKORDE und ARP läuft der Generator nicht – eine Taste spielt Muster, Akkordfolge bzw. den Arp
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
-        if (page == 1 && subPage == 0 && proc.param ("arpMuster") == 0) setP ("arpMuster", 1.0f);
-        showInfo (page == 1 ? U ("STERN & AKKORDE: Taste spielen – du hörst die Stern-Reise, das Muster bzw. die Akkordfolge. ARP-Seite: Arp extra dazuschalten.")
-                            : U ("ARP: oben einschalten. Er arpeggiert deine Tasten, Akkorde, die Akkordfolge oder die Stern-Reise."));
+        showInfo (U ("KOSMOS: eine Taste halten – das Muster spielt sich selbst. Unten: Tempo, Richtung, Figur, Rhythmus, Chaos, Entwicklung."));
     }
     else if (modeBeforeArp == 2)
     {
@@ -2402,14 +2448,18 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         drawPanel (g, panelGen, U ("ARP  ·  STEPS"), magenta);
     }
     else
-        drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("STERN & AKKORDE"), genView ? gold : cyan);
+    {
+        drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("KOSMOS  ·  Strukturen, die sich selbst spielen"), genView ? gold : cyan);
+        if (! kzPanel.isEmpty())
+        {
+            drawPanel (g, kzPanel, proc.flag ("arpOn") ? U ("KOSMOS-SPIELER  ·  ARP ist an – der Arp spielt das Muster (ARP aus = Spieler)")
+                                                     : U ("KOSMOS-SPIELER  ·  eine Taste genügt"), cyan);
+        }
+    }
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
-    if (page == 2)
-        g.drawText (U ("Aktion/Tempo: klicken (⌥ = für alle Steps) oder Mausrad · Chance: Balken ziehen/malen · Oktave: hoch/runter ziehen · Nummer klicken = Anzahl Steps"),
-                    arpView.getX(), arpView.getBottom() + 2, arpView.getWidth(), 16, juce::Justification::centredLeft);
-    else if (genView)
+    if (genView)
     g.drawText (U ("Klick: Note · Rahmen/Taste links: Auswahl · Rand ziehen: Länge (über die nächste = Glide) · ⌥ kopieren · Entf löschen · R: Roll · Cmd+Z: Undo"),
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth() - 380, 16, juce::Justification::centredLeft);
 
@@ -2472,142 +2522,84 @@ void FractalKeysEditor::resized()
     tabBar = area.removeFromTop (34);
     {
         auto t = tabBar.reduced (0, 3);
-        const int pw[] = { 150, 180, 112, 108, 112, 70, 150 };
-        for (int i = 0; i < 7; ++i) { pageButtons[i].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
-        // Power-Knopf direkt im ARP-Reiter (rechts), Text etwas nach links
-        {
-            auto pb = pageButtons[2].getBounds();
-            arpTabPower.setBounds (pb.removeFromRight (26).reduced (2, 2).translated (-3, 0));
-            if (arpTabPower.getParentComponent() == nullptr) addAndMakeVisible (arpTabPower);
-            arpTabPower.toFront (false);
-        }
+        // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
+        const int order[] = { 0, 1, 3, 4 };
+        const int pw[] = { 150, 150, 112, 112 };
+        for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
+        for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (80));
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == page, juce::dontSendNotification);
-        // Generatoren laufen: Tab zeigt es an (grün = aktiv)
-        pageButtons[6].setButtonText (proc.flag ("genMaster") ? U ("GENERATOREN ●") : U ("GENERATOREN"));
     }
     area.removeFromTop (6);
 
-    const bool genView = (page == 0);
-    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv" };
-    static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
-                                       "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
-                                       "arpRepeats", "arpOffset", "arpSteps" };
-    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
-    for (auto* id : chordIds) showCtrl (id, page == 1);
-    for (auto* id : arpTopIds) showCtrl (id, false);
-    for (auto* id : patIds)   showCtrl (id, genView);
-    stepsSwitch.setVisible (page == 2);
-    arpMoreButton.setVisible (page == 2);
-    for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
-        c->setVisible (page == 2);
-    panelChords = panelArp = panelPattern = {};
-    for (auto& r : arpPanels) r = {};
-    static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
-                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgExport", "dlgTwoTracks" };
-    for (auto* id : dlgIds) showCtrl (id, false);
-    for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
-    for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesNew, &voicesView }) c->setVisible (page == 4);
-    for (int v = 1; v <= 5; ++v)
-        for (auto* suf : { "On", "Type", "Rate", "Iv", "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch", "Mute", "Solo" })
-            showCtrl ("v" + juce::String (v) + suf, false);
-    showCtrl ("voicesThru", false);
-    showCtrl ("vTracks", false);
-    for (int i = 1; i <= 4; ++i)
-        for (auto* suf : { "Shape", "Rate", "Hz", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" })
-            showCtrl ("lfo" + juce::String (i) + suf, false);
-    for (const auto& id : genCtrlIds()) showCtrl (id, false);
-    for (int k = 0; k < 4; ++k) for (auto* b : { &gOnBtn[k], &gMuteBtn[k], &gSoloBtn[k], &gEditBtn[k] }) b->setVisible (false);
-    for (auto* c : std::initializer_list<juce::Component*> { &genMasterBtn, &genDiceBtn, &genGlobalBtn, &abBtn, &abNewBtn, &abPrevBtn, &abNextBtn,
-                                                             &abAcceptBtn, &abDiscardBtn, &abOrigBtn, &abLabel }) c->setVisible (page == 6);
-    genRoll.setVisible (page == 6 && genDetail >= 0);
-    for (auto& c : genCards) c->setVisible (page == 6 && genDetail < 0);
-    for (auto* c : std::initializer_list<juce::Component*> { &genBackBtn, &gMuteDetail, &gSoloDetail }) c->setVisible (page == 6 && genDetail >= 0);
-    for (auto& r : genPanels) r = {};
-    for (auto& sc : lfoScopes) sc->setVisible (page == 5);
-    for (auto& mr : matrixRows) mr->setVisible (page == 5);
+    // ---- Untere Leiste (immer da): ARP | LFO | AKKORDE + die 4 LFO-Griffe zum Ziehen ----
+    dockBar = area.removeFromBottom (30);
+    area.removeFromBottom (6);
+    {
+        auto b = dockBar.reduced (4, 2);
+        const int tw[] = { 104, 92, 124 };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto r = b.removeFromLeft (tw[i]);
+            dockTabs[i].setBounds (r);
+            dockTabs[i].setToggleState (dock == i + 1, juce::dontSendNotification);
+            dockTabs[i].setButtonText (juce::String (i == 0 ? "ARP" : i == 1 ? "LFO" : "AKKORDE") + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
+            if (i == 0)
+            {
+                arpTabPower.setBounds (r.removeFromRight (26).reduced (2, 2).translated (-2, 0));
+                if (arpTabPower.getParentComponent() == nullptr) addAndMakeVisible (arpTabPower);
+                arpTabPower.toFront (false);
+            }
+            b.removeFromLeft (6);
+        }
+        auto hz = b.removeFromRight (4 * 92);
+        for (int i = 0; i < 4; ++i)
+        {
+            lfoHandles[i].setBounds (hz.removeFromLeft (92).reduced (3, 0));
+            lfoHandles[i].selected = (dock == 2 && lfoSel == i);
+        }
+    }
+    dockRect = {};
+    if (dock > 0)
+    {
+        const int dh = dock == 1 ? (arpMore ? 356 : 312) : dock == 2 ? 300 : 300;
+        dockRect = area.withTop (std::max (area.getY() + 40, area.getBottom() - dh));
+    }
+    layoutMain (area);
+    layoutDock();
+}
+
+void FractalKeysEditor::setDock (int d)
+{
+    dock = (dock == d) ? 0 : juce::jlimit (0, 3, d);
+    proc.apvts.state.setProperty ("dock", dock, nullptr);
+    if (dock == 1) showInfo (U ("ARP: Power-Knopf am Reiter. Arpeggiert deine Tasten, Akkorde, die Akkordfolge oder das KOSMOS-Muster."));
+    if (dock == 2) showInfo (U ("LFO: einen der 4 LFO-Griffe (unten rechts) mit der Maus auf einen beliebigen Regler ziehen = modulieren. Anklicken = LFO bearbeiten."));
+    if (dock == 3) showInfo (U ("AKKORDE: Akkord-Art für deine Tasten, rechts eine Akkordfolge bauen (Kreis anklicken) und „Akkordfolge spielen“."));
+    resized();
+    repaint();
+}
+
+void FractalKeysEditor::layoutDock()
+{
+    dockFront.clear();
+    dockBg.setVisible (dock > 0);
+    arpPanels[0] = arpPanels[1] = arpPanels[2] = arpPanels[3] = arpPanels[4] = {};
+    panelArpSeq = {};
     for (auto& r : lfoCards) r = {};
     matrixPanel = {};
-    for (auto& r : dlgPanels) r = {};
-
-    if (genView)
+    auto front = [this] (juce::Component* c) { if (c != nullptr && c->isVisible()) dockFront.push_back (c); };
+    auto frontId = [this, &front] (const juce::String& id)
     {
-        // Pattern live: schmale Leiste über dem Generator
-        panelPattern = area.removeFromTop (112);
-        auto r = panelPattern.reduced (12, 8).withTrimmedTop (20);
-        auto toggles = r.removeFromLeft (560);
-        place ("patAuto", toggles.removeFromLeft (180).withTrimmedTop (22));
-        place ("patRetrig", toggles.removeFromLeft (180).withTrimmedTop (22));
-        place ("liveEvolve", toggles.removeFromLeft (180).withTrimmedTop (22));
-        place ("patRate", r.removeFromLeft (80));
-        place ("patOct", r.removeFromLeft (80));
-        place ("swing", r.removeFromLeft (80));
-    }
-    else if (page == 3)
-    {
-        auto top = area.removeFromTop (178);
-        dlgPanels[0] = top.removeFromLeft (top.getWidth() / 2 - 3);
-        top.removeFromLeft (6);
-        dlgPanels[1] = top;
-        const int dm = proc.param ("dlgMode");
-        {
-            auto r = dlgPanels[0].reduced (12).withTrimmedTop (22);
-            auto row = r.removeFromTop (28);
-            dlgPower.setBounds (row.removeFromLeft (90).reduced (0, 1));
-            row.removeFromLeft (8);
-            dlgNew.setButtonText (dm == 1 ? U ("NEUE WEGE") : U ("NEU ANTWORTEN"));
-            dlgNew.setBounds (row.removeFromLeft (130).reduced (0, 1));
-            row.removeFromLeft (8);
-            place ("dlgThru", row);
-            r.removeFromTop (6);
-            auto row2 = r.removeFromTop (46);
-            place ("dlgMode", row2.removeFromLeft (190).withTrimmedRight (6));
-            if (dm == 0) place ("dlgType", row2.removeFromLeft (200).withTrimmedRight (6));
-            r.removeFromTop (6);
-            auto row3 = r.removeFromTop (46);
-            place ("dlgRate", row3.removeFromLeft (130).withTrimmedRight (6));
-            if (dm == 0) place ("dlgLen", row3.removeFromLeft (130).withTrimmedRight (6));
-            if (dm == 0) place ("dlgFreeze", row3.withTrimmedTop (20));
-            for (auto* id : { "dlgMode", "dlgRate", "dlgThru" }) showCtrl (id, true);
-            for (auto* id : { "dlgType", "dlgLen", "dlgFreeze" }) showCtrl (id, dm == 0);
-        }
-        {
-            auto r = dlgPanels[1].reduced (12).withTrimmedTop (22);
-            auto row = r.removeFromTop (84);
-            std::vector<const char*> ks { "dlgChaos" };
-            if (dm == 0) { ks.push_back ("dlgClean"); ks.push_back ("dlgEvolve"); }
-            if (dm == 1) { ks.push_back ("dlgPath"); ks.push_back ("dlgPathLen"); ks.push_back ("dlgDist"); }
-            ks.push_back ("dlgOct");
-            for (auto* id : ks) { place (id, row.removeFromLeft (92)); showCtrl (id, true); }
-            // Export der Antwort-Seite: nur du / nur Antwort / beides (1 oder 2 Spuren) – gilt auch fürs Ziehen
-            auto ex = r.removeFromTop (46);
-            if (dm == 0)
-            {
-                place ("dlgExport", ex.removeFromLeft (230).withTrimmedRight (8));
-                place ("dlgTwoTracks", ex.withTrimmedTop (18).withHeight (26));
-            }
-            showCtrl ("dlgExport", dm == 0);
-            showCtrl ("dlgTwoTracks", dm == 0 && proc.param ("dlgExport") == 2);
-        }
-    }
-    else if (page == 4 || page == 5 || page == 6)
-    {
-    }
-    else if (page == 1)
-    {
-        panelChords = area.removeFromTop (110);
-        auto r = panelChords.reduced (12).withTrimmedTop (22);
-        auto left = r.removeFromLeft (200);
-        place ("chordType", left.removeFromTop (46));
-        r.removeFromLeft (10);
-        auto tg = r.removeFromLeft (200);
-        tg.removeFromTop (10);
-        place ("chordSpread", tg.removeFromTop (26));
-        place ("chordBass", tg.removeFromTop (26));
-        place ("chordInv", r.removeFromLeft (92).withHeight (84));
-        juce::ignoreUnused (r);
-    }
-    else
+        auto it = ctrls.find (id);
+        if (it == ctrls.end()) return;
+        front (it->second.comp.get());
+        front (it->second.label.get());
+    };
+    if (dock == 0) { repaint(); return; }
+    dockBg.setBounds (dockRect);
+    auto area = dockRect.reduced (8, 6).withTrimmedTop (4);
+    if (dock == 1)
     {
         // ARP wie in Serum: GLOBAL | PATTERN | TRANSPOSE | PLAYBACK (+ RETRIGGER unter "MEHR")
         auto top = area.removeFromTop (arpMore ? 178 : 132);
@@ -2682,13 +2674,339 @@ void FractalKeysEditor::resized()
         }
         // sichtbar: Wichtiges immer, Profi-Regler nur mit MEHR
         static const char* basicIds[] = { "latch", "arpMode", "arpOct", "arpShift", "arpRange", "arpGate", "arpChance" };
-        static const char* moreIds[]  = { "arpLaunchQ", "arpHzMode", "arpTrip", "arpDot", "arpTrans", "arpThru", "arpOffset", "arpRepeats", "arpRetrig", "swing" };
+        static const char* moreIds[]  = { "arpLaunchQ", "arpHzMode", "arpTrip", "arpDot", "arpTrans", "arpThru", "arpOffset", "arpRepeats", "arpRetrig" };
+        if (arpMore) showCtrl ("swing", true);
         for (auto* id : basicIds) showCtrl (id, true);
         for (auto* id : moreIds) showCtrl (id, arpMore);
         showCtrl ("arpRate", ! hz);
         showCtrl ("arpHz", hz);
         showCtrl ("arpOn", false);
         showCtrl ("arpSteps", true);
+    
+        // Steps-Sequenzer darunter
+        area.removeFromTop (6);
+        panelArpSeq = area;
+        auto a = panelArpSeq.reduced (12, 8).withTrimmedTop (22);
+        stepsSwitch.setBounds (panelArpSeq.getX() + 150, panelArpSeq.getY() + 5, 118, 24);
+        auto stepsCol = a.removeFromRight (84);
+        a.removeFromRight (8);
+        arpView.setBounds (a.withTrimmedBottom (16));
+        place ("arpSteps", stepsCol.removeFromTop (84));
+        arpView.setVisible (true);
+        stepsSwitch.setVisible (true);
+        arpMoreButton.setVisible (true);
+        for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
+            c->setVisible (true);
+        for (auto* id : { "arpMode", "latch", "arpRate", "arpHz", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig", "arpLaunchQ", "arpTrip",
+                          "arpDot", "arpHzMode", "arpShift", "arpRange", "arpChance", "arpRepeats", "arpOffset", "arpSteps", "swing" })
+            if (juce::String (id) != "swing" || arpMore) frontId (id);
+        for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower,
+                                                                 &arpMoreButton, &stepsSwitch, &arpView })
+            front (c);
+    }
+    else if (dock == 2)
+    {
+        // Serum-Stil: ein LFO groß (Griffe unten wählen ihn aus), daneben die Matrix
+        const int i = lfoSel;
+        lfoCards[i] = area.removeFromLeft (area.getWidth() * 47 / 100);
+        area.removeFromLeft (8);
+        matrixPanel = area;
+        const juce::String p = "lfo" + juce::String (i + 1);
+        auto r = lfoCards[i].reduced (10).withTrimmedTop (20);
+        auto ctl = r.removeFromRight (190);
+        r.removeFromRight (8);
+        auto knobs = r.removeFromBottom (84);
+        r.removeFromBottom (4);
+        lfoScopes[(size_t) i]->setBounds (r);
+        lfoScopes[(size_t) i]->setVisible (true);
+        front (lfoScopes[(size_t) i].get());
+        const int kw = knobs.getWidth() / 4;
+        for (auto* suf : { "Smooth", "Rise", "Delay", "Phase" }) place (p + suf, knobs.removeFromLeft (kw));
+        place (p + "Shape", ctl.removeFromTop (46));
+        ctl.removeFromTop (4);
+        const bool hz = proc.lfoSettings (i).hz;
+        auto rr = ctl.removeFromTop (hz ? 84 : 46);
+        place (p + "HzMode", rr.removeFromRight (56).withTrimmedTop (18));
+        place (hz ? p + "Hz" : p + "Rate", rr.withTrimmedRight (4));
+        ctl.removeFromTop (4);
+        place (p + "Retrig", ctl.removeFromTop (46));
+        for (auto* suf : { "Shape", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" }) { showCtrl (p + suf, true); frontId (p + suf); }
+        showCtrl (p + "Rate", ! hz);
+        showCtrl (p + "Hz", hz);
+        frontId (p + (hz ? "Hz" : "Rate"));
+        auto m = matrixPanel.reduced (10, 8).withTrimmedTop (20);
+        const int rh = std::min (30, m.getHeight() / 8);
+        for (auto& mr : matrixRows) { mr->setBounds (m.removeFromTop (rh)); mr->setVisible (true); front (mr.get()); }
+    }
+    else
+    {
+        panelChords = area.removeFromLeft (230);
+        area.removeFromLeft (8);
+        panelArpSeq = area;
+        auto r = panelChords.reduced (12).withTrimmedTop (22);
+        place ("chordType", r.removeFromTop (46));
+        r.removeFromTop (6);
+        place ("chordSpread", r.removeFromTop (26));
+        place ("chordBass", r.removeFromTop (26));
+        place ("chordInv", r.removeFromTop (84).withWidth (92));
+        for (auto* id : { "chordType", "chordSpread", "chordBass", "chordInv" }) { showCtrl (id, true); frontId (id); }
+        auto a = panelArpSeq.reduced (12, 8).withTrimmedTop (22);
+        chordWheel.setBounds (a.removeFromLeft (std::min (a.getHeight(), 300)));
+        a.removeFromLeft (12);
+        auto row2 = a.removeFromBottom (48);
+        a.removeFromBottom (6);
+        auto row = a.removeFromBottom (32);
+        a.removeFromBottom (6);
+        progStrip.setBounds (a);
+        for (int i = 0; i < 3; ++i) { plrButtons[i].setBounds (row.removeFromLeft (44).reduced (0, 2)); row.removeFromLeft (4); }
+        row.removeFromLeft (8);
+        progBack.setBounds (row.removeFromLeft (120).reduced (0, 2));
+        row.removeFromLeft (4);
+        progClear.setBounds (row.removeFromLeft (70).reduced (0, 2));
+        row.removeFromLeft (4);
+        wheelToggle.setBounds (row.removeFromLeft (110).reduced (0, 2));
+        place ("progOn", row2.removeFromLeft (280).withTrimmedTop (20));
+        place ("chordLen", row2.removeFromLeft (150));
+        for (auto* id : { "progOn", "chordLen" }) { showCtrl (id, true); frontId (id); }
+        for (auto* c : std::initializer_list<juce::Component*> { &chordWheel, &progStrip, &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle })
+        { c->setVisible (true); front (c); }
+    }
+    dockBg.toFront (false);
+    for (auto* c : dockFront) c->toFront (false);
+    repaint();
+}
+
+void FractalKeysEditor::paintDock (juce::Graphics& g)
+{
+    g.addTransform (juce::AffineTransform::translation ((float) -dockRect.getX(), (float) -dockRect.getY()));
+    const auto accent = dock == 1 ? magenta : dock == 2 ? juce::Colour (0xff5b8cff) : green;
+    g.setColour (bg);
+    g.fillRect (dockRect);
+    g.setColour (accent.withAlpha (0.6f));
+    g.fillRect (dockRect.getX(), dockRect.getY(), dockRect.getWidth(), 2);
+    if (dock == 1)
+    {
+        const char* t[] = { "GLOBAL", "PATTERN", "TRANSPOSE", "PLAYBACK", "RETRIGGER" };
+        for (int i = 0; i < 5; ++i) if (! arpPanels[i].isEmpty()) drawPanel (g, arpPanels[i], t[i], magenta);
+        drawPanel (g, panelArpSeq, U ("ARP  ·  STEPS"), magenta);
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText (U ("Aktion/Tempo: klicken (⌥ = alle Steps) oder Mausrad · Chance: Balken ziehen · Oktave: hoch/runter ziehen · Nummer klicken = Anzahl Steps"),
+                    arpView.getX(), arpView.getBottom() + 1, arpView.getWidth(), 14, juce::Justification::centredLeft);
+    }
+    else if (dock == 2)
+    {
+        drawPanel (g, lfoCards[lfoSel], "LFO " + juce::String (lfoSel + 1) + U ("  ·  Griff unten auf einen Regler ziehen = modulieren"), juce::Colour (0xff5b8cff));
+        drawPanel (g, matrixPanel, U ("MATRIX  ·  Quelle → Ziel → Stärke"), juce::Colour (0xff5b8cff));
+    }
+    else
+    {
+        drawPanel (g, panelChords, "AKKORDE", green);
+        drawPanel (g, panelArpSeq, U ("AKKORDFOLGE  ·  Kreis anklicken = Akkord anhängen"), green);
+    }
+}
+
+juce::String FractalKeysEditor::ctrlIdAt (juce::Point<int> screenPos, juce::Component** compOut)
+{
+    auto* c = getComponentAt (getLocalPoint (nullptr, screenPos));
+    while (c != nullptr && c != this)
+    {
+        for (auto& kv : ctrls)
+            if (kv.second.comp.get() == c || kv.second.label.get() == c)
+            {
+                if (compOut != nullptr) *compOut = kv.second.comp.get();
+                return kv.first;
+            }
+        c = c->getParentComponent();
+    }
+    if (compOut != nullptr) *compOut = nullptr;
+    return {};
+}
+
+void FractalKeysEditor::dropLfo (int lfo, juce::Point<int> screenPos)
+{
+    lfoDrag = -1;
+    lfoDragTarget = nullptr;
+    const auto id = ctrlIdAt (screenPos);
+    if (id.isEmpty())
+        showInfo (U ("LFO zum Modulieren direkt auf einen Regler (Knopf, Auswahl, Schalter) ziehen und loslassen."));
+    else
+    {
+        const int slot = proc.assignLfoToParam (lfo, id);
+        if (slot < 0) showInfo (U ("Matrix ist voll (8 Plätze) – unten im LFO-Fenster einen Platz auf „Aus“ stellen."));
+        else
+        {
+            auto* prm = proc.apvts.getParameter (id);
+            showInfo ("LFO " + juce::String (lfo + 1) + U (" → ") + (prm != nullptr ? prm->getName (40) : id)
+                      + U ("  (Matrix-Platz ") + juce::String (slot + 1) + U (", Stärke im LFO-Fenster)"));
+        }
+    }
+    for (auto& mr : matrixRows) { mr->resized(); mr->repaint(); }
+    repaint();
+}
+
+void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
+{
+    const juce::Colour lc (0xff5b8cff);
+    // Modulations-Ringe auf allen Reglern, auf die ein LFO gezogen wurde
+    if (proc.anyParamMod.load())
+    {
+        for (auto& kv : ctrls)
+        {
+            auto* comp = kv.second.comp.get();
+            if (comp == nullptr || ! comp->isShowing()) continue;
+            float depth = 0.0f, now = 0.0f;
+            if (! proc.paramModInfo (kv.first, depth, now)) continue;
+            juce::Component* top = nullptr;
+            if (ctrlIdAt (localPointToGlobal (comp->getBounds().getCentre()), &top) != kv.first) continue;   // verdeckt
+            if (auto* sl = dynamic_cast<juce::Slider*> (comp))
+            {
+                auto kb = sl->getBounds().toFloat();
+                kb.removeFromBottom (16.0f);
+                const float rad = std::min (kb.getWidth(), kb.getHeight()) * 0.5f - 1.0f;
+                const auto ctr = kb.getCentre();
+                const auto rp = sl->getRotaryParameters();
+                const float v0 = (float) sl->valueToProportionOfLength (sl->getValue());
+                auto ang = [&] (float v) { v = juce::jlimit (0.0f, 1.0f, v); return rp.startAngleRadians + v * (rp.endAngleRadians - rp.startAngleRadians); };
+                juce::Path arc;
+                arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, ang (std::min (v0, v0 + depth)), ang (std::max (v0, v0 + depth)), true);
+                g.setColour (lc.withAlpha (0.85f));
+                g.strokePath (arc, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                const float a = ang (v0 + now);
+                g.setColour (juce::Colour (0xff4fe3c1));
+                g.fillEllipse (ctr.x + rad * std::sin (a) - 3.5f, ctr.y - rad * std::cos (a) - 3.5f, 7.0f, 7.0f);
+            }
+            else
+            {
+                auto b = comp->getBounds().toFloat().expanded (2.0f);
+                g.setColour (lc.withAlpha (0.4f + 0.4f * std::abs (now)));
+                g.drawRoundedRectangle (b, 5.0f, 2.0f);
+            }
+        }
+    }
+    // gerade gezogener LFO: Linie zum Ziel
+    if (lfoDrag >= 0)
+    {
+        const auto from = lfoHandles[lfoDrag].getBounds().getCentre().toFloat();
+        const auto to = getLocalPoint (nullptr, lfoDragPos).toFloat();
+        g.setColour (lc);
+        g.drawLine ({ from, to }, 2.0f);
+        g.fillEllipse (to.x - 5.0f, to.y - 5.0f, 10.0f, 10.0f);
+        if (lfoDragTarget != nullptr)
+        {
+            g.setColour (juce::Colour (0xff4fe3c1));
+            g.drawRoundedRectangle (lfoDragTarget->getBounds().toFloat().expanded (3.0f), 6.0f, 2.0f);
+        }
+    }
+}
+
+void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
+{
+
+    const bool genView = (page == 0);
+    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv" };
+    static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
+                                       "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
+                                       "arpRepeats", "arpOffset", "arpSteps" };
+    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
+    for (auto* id : chordIds) showCtrl (id, false);
+    for (auto* id : arpTopIds) showCtrl (id, false);
+    for (auto* id : patIds)   showCtrl (id, genView);
+    stepsSwitch.setVisible (false);
+    arpMoreButton.setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
+        c->setVisible (false);
+    panelChords = panelArp = panelPattern = {};
+    for (auto& r : arpPanels) r = {};
+    static const char* dlgIds[] = { "dlgMode", "dlgType", "dlgLen", "dlgRate", "dlgClean", "dlgChaos", "dlgEvolve", "dlgOct",
+                                    "dlgPath", "dlgPathLen", "dlgDist", "dlgFreeze", "dlgThru", "dlgExport", "dlgTwoTracks" };
+    for (auto* id : dlgIds) showCtrl (id, false);
+    for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
+    for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesNew, &voicesView }) c->setVisible (page == 4);
+    for (int v = 1; v <= 5; ++v)
+        for (auto* suf : { "On", "Type", "Rate", "Iv", "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch", "Mute", "Solo" })
+            showCtrl ("v" + juce::String (v) + suf, false);
+    showCtrl ("voicesThru", false);
+    showCtrl ("vTracks", false);
+    for (int i = 1; i <= 4; ++i)
+        for (auto* suf : { "Shape", "Rate", "Hz", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" })
+            showCtrl ("lfo" + juce::String (i) + suf, false);
+    for (const auto& id : genCtrlIds()) showCtrl (id, false);
+    for (int k = 0; k < 4; ++k) for (auto* b : { &gOnBtn[k], &gMuteBtn[k], &gSoloBtn[k], &gEditBtn[k] }) b->setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &genMasterBtn, &genDiceBtn, &genGlobalBtn, &abBtn, &abNewBtn, &abPrevBtn, &abNextBtn,
+                                                             &abAcceptBtn, &abDiscardBtn, &abOrigBtn, &abLabel }) c->setVisible (false);
+    genRoll.setVisible (false);
+    for (auto& c : genCards) c->setVisible (false);
+    for (auto* c : std::initializer_list<juce::Component*> { &genBackBtn, &gMuteDetail, &gSoloDetail }) c->setVisible (false);
+    for (auto& r : genPanels) r = {};
+    for (auto& sc : lfoScopes) sc->setVisible (false);
+    for (auto& mr : matrixRows) mr->setVisible (false);
+    for (auto& r : lfoCards) r = {};
+    matrixPanel = {};
+    for (auto& r : dlgPanels) r = {};
+
+    if (genView)
+    {
+        // Pattern live: schmale Leiste über dem Generator
+        panelPattern = area.removeFromTop (112);
+        auto r = panelPattern.reduced (12, 8).withTrimmedTop (20);
+        auto toggles = r.removeFromLeft (560);
+        place ("patAuto", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("patRetrig", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("liveEvolve", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("patRate", r.removeFromLeft (80));
+        place ("patOct", r.removeFromLeft (80));
+        place ("swing", r.removeFromLeft (80));
+    }
+    else if (page == 3)
+    {
+        auto top = area.removeFromTop (178);
+        dlgPanels[0] = top.removeFromLeft (top.getWidth() / 2 - 3);
+        top.removeFromLeft (6);
+        dlgPanels[1] = top;
+        const int dm = proc.param ("dlgMode");
+        {
+            auto r = dlgPanels[0].reduced (12).withTrimmedTop (22);
+            auto row = r.removeFromTop (28);
+            dlgPower.setBounds (row.removeFromLeft (90).reduced (0, 1));
+            row.removeFromLeft (8);
+            dlgNew.setButtonText (dm == 1 ? U ("NEUE WEGE") : U ("NEU ANTWORTEN"));
+            dlgNew.setBounds (row.removeFromLeft (130).reduced (0, 1));
+            row.removeFromLeft (8);
+            place ("dlgThru", row);
+            r.removeFromTop (6);
+            auto row2 = r.removeFromTop (46);
+            place ("dlgMode", row2.removeFromLeft (190).withTrimmedRight (6));
+            if (dm == 0) place ("dlgType", row2.removeFromLeft (200).withTrimmedRight (6));
+            r.removeFromTop (6);
+            auto row3 = r.removeFromTop (46);
+            place ("dlgRate", row3.removeFromLeft (130).withTrimmedRight (6));
+            if (dm == 0) place ("dlgLen", row3.removeFromLeft (130).withTrimmedRight (6));
+            if (dm == 0) place ("dlgFreeze", row3.withTrimmedTop (20));
+            for (auto* id : { "dlgMode", "dlgRate", "dlgThru" }) showCtrl (id, true);
+            for (auto* id : { "dlgType", "dlgLen", "dlgFreeze" }) showCtrl (id, dm == 0);
+        }
+        {
+            auto r = dlgPanels[1].reduced (12).withTrimmedTop (22);
+            auto row = r.removeFromTop (84);
+            std::vector<const char*> ks { "dlgChaos" };
+            if (dm == 0) { ks.push_back ("dlgClean"); ks.push_back ("dlgEvolve"); }
+            if (dm == 1) { ks.push_back ("dlgPath"); ks.push_back ("dlgPathLen"); ks.push_back ("dlgDist"); }
+            ks.push_back ("dlgOct");
+            for (auto* id : ks) { place (id, row.removeFromLeft (92)); showCtrl (id, true); }
+            // Export der Antwort-Seite: nur du / nur Antwort / beides (1 oder 2 Spuren) – gilt auch fürs Ziehen
+            auto ex = r.removeFromTop (46);
+            if (dm == 0)
+            {
+                place ("dlgExport", ex.removeFromLeft (230).withTrimmedRight (8));
+                place ("dlgTwoTracks", ex.withTrimmedTop (18).withHeight (26));
+            }
+            showCtrl ("dlgExport", dm == 0);
+            showCtrl ("dlgTwoTracks", dm == 0 && proc.param ("dlgExport") == 2);
+        }
+    }
+    else if (page == 4 || page == 1)
+    {
     }
     area.removeFromTop (8);
 
@@ -2706,164 +3024,9 @@ void FractalKeysEditor::resized()
     libFolderButton.setVisible (bassView);
     rhythmButton.setVisible (genView && ! leadView);
     varyButton.setVisible (genView && ! leadView);
-    arpView.setVisible (page == 2);
-    if (page == 5)
-    {
-        auto a = area;
-        auto top = a.removeFromTop (a.getHeight() - 8 * 30 - 34 - 8);
-        const int cw = (top.getWidth() - 18) / 4;
-        for (int i = 0; i < 4; ++i)
-        {
-            lfoCards[i] = top.removeFromLeft (cw);
-            if (i < 3) top.removeFromLeft (6);
-            const juce::String p = "lfo" + juce::String (i + 1);
-            auto r = lfoCards[i].reduced (10).withTrimmedTop (20);
-            lfoScopes[(size_t) i]->setBounds (r.removeFromTop (std::max (60, r.getHeight() - 46 - 26 - 2 * 76 - 8)));
-            r.removeFromTop (4);
-            auto row = r.removeFromTop (46);
-            place (p + "Shape", row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (3));
-            const bool hz = proc.lfoSettings (i).hz;
-            place (hz ? p + "Hz" : p + "Rate", hz ? row.withWidth (70).withHeight (76) : row.withTrimmedLeft (3));
-            auto row2 = r.removeFromTop (26);
-            place (p + "HzMode", row2.removeFromLeft (60));
-            auto row3 = r.removeFromTop (46);
-            place (p + "Retrig", row3.withTrimmedRight (row3.getWidth() / 3));
-            juce::ignoreUnused (row2);
-            auto knobs = r.removeFromTop (76);
-            const int kw = knobs.getWidth() / 4;
-            for (auto* suf : { "Smooth", "Rise", "Delay", "Phase" }) place (p + suf, knobs.removeFromLeft (kw));
-            for (auto* suf : { "Shape", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" }) showCtrl (p + suf, true);
-            showCtrl (p + "Rate", ! hz);
-            showCtrl (p + "Hz", hz);
-        }
-        a.removeFromTop (8);
-        matrixPanel = a;
-        auto m = matrixPanel.reduced (10).withTrimmedTop (22);
-        const int rh = std::min (30, m.getHeight() / 8);
-        for (auto& mr : matrixRows) mr->setBounds (m.removeFromTop (rh));
-        for (auto* c : std::initializer_list<juce::Component*> { &dragBox, &saveButton }) c->setVisible (false);
-        showCtrl ("expLoops", false);
-        for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
-        static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };
-        for (auto* id : musterIds2) showCtrl (id, false);
-        for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
-                          "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
-                          "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
-        for (auto& b : chapterButtons) b.setVisible (false);
-        jDiceButton.setVisible (false);
-    hDiceButton.setVisible (false);
-        hDiceButton.setVisible (false);
-        musterView.setVisible (false); chordWheel.setVisible (false); progStrip.setVisible (false); dialogView.setVisible (false);
-        for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
-        static const char* allGenIds[] = { "genRhythm", "genComplex", "genPhrase", "genLength", "genStructure", "genTone", "genRoll",
-                                           "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
-                                           "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
-                                           "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
-        for (auto* id : allGenIds) showCtrl (id, false);
-        statusLabel.setBounds (tabBar.getRight() - 300, tabBar.getY() + 6, 290, 22);
-        return;
-    }
+    arpView.setVisible (false);
     dragBox.setVisible (true);
     saveButton.setVisible (true);
-    if (page == 6 && (int) genCards.size() < FractalKeysProcessor::kNumGen) return;   // Editor wird noch aufgebaut
-    if (page == 6)
-    {
-        auto a = area;
-        // ---- Kopfleiste: Master, Würfeln, Tonraum, Global, A/B-Vergleich, Export ----
-        genPanels[0] = a.removeFromTop (74);
-        a.removeFromTop (6);
-        {
-            auto r = genPanels[0].reduced (10, 4).withTrimmedTop (18);
-            const int rh = r.getHeight() / 2;
-            auto c1 = r.removeFromLeft (112);
-            genMasterBtn.setBounds (c1.removeFromTop (rh).reduced (0, 1));
-            genDiceBtn.setBounds (c1.reduced (0, 1));
-            r.removeFromLeft (8);
-            place ("gSpace", r.removeFromLeft (140).withTrimmedRight (4));
-            showCtrl ("gSpace", true);
-            r.removeFromLeft (6);
-            auto tg = r.removeFromLeft (180);
-            place ("gAuto", tg.removeFromTop (rh));
-            place ("gThru", tg);
-            showCtrl ("gAuto", true); showCtrl ("gThru", true);
-            r.removeFromLeft (6);
-            auto gl = r.removeFromLeft (82);
-            genGlobalBtn.setBounds (gl.removeFromTop (rh).reduced (0, 1));
-            r.removeFromLeft (8);
-            // Export rechts
-            auto right = r.removeFromRight (150);
-            dragBox.setBounds (right.removeFromTop (rh + 6));
-            saveButton.setBounds (right.withTrimmedTop (1));
-            r.removeFromRight (8);
-            // A/B-Vergleich
-            auto ab1 = r.removeFromTop (rh).reduced (0, 1);
-            abBtn.setBounds (ab1.removeFromLeft (34)); ab1.removeFromLeft (4);
-            abNewBtn.setBounds (ab1.removeFromLeft (124)); ab1.removeFromLeft (4);
-            abPrevBtn.setBounds (ab1.removeFromLeft (24)); ab1.removeFromLeft (2);
-            abNextBtn.setBounds (ab1.removeFromLeft (24)); ab1.removeFromLeft (6);
-            abLabel.setBounds (ab1);
-            auto ab2 = r.reduced (0, 1);
-            abAcceptBtn.setBounds (ab2.removeFromLeft (104)); ab2.removeFromLeft (4);
-            abDiscardBtn.setBounds (ab2.removeFromLeft (96)); ab2.removeFromLeft (4);
-            abOrigBtn.setBounds (ab2.removeFromLeft (86));
-            abBtn.setButtonText (proc.abOnB ? "B" : "A");
-            abLabel.setText (proc.abStatus(), juce::dontSendNotification);
-        }
-        genPanels[1] = a;
-        if (genDetail < 0)
-        {
-            // ---- Übersicht: 13 Karten (5 / 5 / 3) + Hinweis ----
-            auto r = a.reduced (8).withTrimmedTop (18);
-            const int cols = 5, rows = 3;
-            const int cw = (r.getWidth() - (cols - 1) * 6) / cols, ch = (r.getHeight() - (rows - 1) * 6) / rows;
-            for (int i = 0; i < FractalKeysProcessor::kNumGen; ++i)
-            {
-                const int cx = i % cols, cy = i / cols;
-                genCards[(size_t) i]->setBounds (r.getX() + cx * (cw + 6), r.getY() + cy * (ch + 6), cw, ch);
-            }
-            genPanels[2] = { r.getX() + 3 * (cw + 6), r.getY() + 2 * (ch + 6), 2 * cw + 6, ch };   // Erklär-Feld
-            refreshGenCards();
-        }
-        else
-        {
-            // ---- Detailansicht eines Generators ----
-            const int k = genDetail;
-            const juce::String p = "g" + juce::String (k + 1);
-            auto r = a.reduced (10).withTrimmedTop (20);
-            auto top = r.removeFromTop (28);
-            genBackBtn.setBounds (top.removeFromLeft (140).reduced (0, 1));
-            top.removeFromLeft (8);
-            gMuteDetail.setBounds (top.removeFromLeft (64).reduced (0, 1));
-            top.removeFromLeft (4);
-            gSoloDetail.setBounds (top.removeFromLeft (64).reduced (0, 1));
-            r.removeFromTop (6);
-            auto ctrl = r.removeFromBottom (2 * 84 + 52);
-            r.removeFromBottom (6);
-            genRoll.only = k;
-            genRoll.selected = k;
-            genRoll.setBounds (r);
-            auto combos = ctrl.removeFromTop (48);
-            for (auto* suf : { "Out", "Rate", "Mult", "Comb", "EvoDiv" })
-            {
-                place (p + suf, combos.removeFromLeft (combos.getWidth() > 900 ? 180 : 150).withTrimmedRight (8));
-                showCtrl (p + suf, true);
-            }
-            auto row1 = ctrl.removeFromTop (84);
-            for (auto* suf : { "Chaos", "Intel", "Evo", "Dens", "Prob", "Oct", "Vel", "Crea", "Int", "Ch" })
-            {
-                place (p + suf, row1.removeFromLeft (row1.getWidth() / 10 + 2));
-                showCtrl (p + suf, true);
-            }
-            auto row2 = ctrl.removeFromTop (84);
-            for (auto* suf : { "Gate", "Swing", "Hum", "Off", "Phase", "Hz" })
-            {
-                place (p + suf, row2.removeFromLeft (100));
-                showCtrl (p + suf, true);
-            }
-        }
-        return;
-    }
     if (page == 4)
     {
         panelGen = area;
@@ -2972,31 +3135,26 @@ void FractalKeysEditor::resized()
     panelGen = area;
     static const char* musterIds[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode" };
     static const char* chordIdsB[] = { "progOn", "chordLen" };
-    for (int i = 0; i < 3; ++i) subTabs[i].setVisible (page == 1 && i < 2);
-    for (auto* id : musterIds) showCtrl (id, page == 1 && subPage == 0);
+    for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
+    for (auto* id : musterIds) showCtrl (id, page == 1);
     for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
                           "helixMode", "helixDir", "helixRate", "helixRateB", "helixOct", "helixInt", "helixProb", "helixRep", "helixDens",
                           "helixGate", "helixSwing", "helixVel", "helixRProb", "helixOctA", "helixOctB", "helixIntB", "helixTwoTracks" }) showCtrl (id, false);
     for (auto& b : chapterButtons) b.setVisible (false);
     jDiceButton.setVisible (false);
     hDiceButton.setVisible (false);
-    for (auto* id : chordIdsB) showCtrl (id, page == 1 && subPage == 1);
-    musterView.setVisible (page == 1 && subPage == 0);
-    chordWheel.setVisible (page == 1 && subPage == 1);
-    progStrip.setVisible (page == 1 && subPage == 1);
-    for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (page == 1 && subPage == 1);
+    for (auto* id : chordIdsB) showCtrl (id, false);
+    musterView.setVisible (page == 1);
+    chordWheel.setVisible (false);
+    progStrip.setVisible (false);
+    for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
+    static const char* kzIds[] = { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing" };
+    for (auto* id : kzIds) showCtrl (id, false);
+    kzDiceButton.setVisible (false);
+    kzPanel = {};
+    kosmosPlayerShown = false;
     if (! genView)
     {
-        if (page == 1)
-        {
-            auto tabs = panelGen.withTrimmedLeft (200).withHeight (34).reduced (0, 5).withWidth (420);
-            const int tw = tabs.getWidth() / 2;
-            for (int i = 0; i < 2; ++i)
-            {
-                subTabs[i].setBounds (tabs.removeFromLeft (tw).reduced (3, 0));
-                subTabs[i].setToggleState (i == subPage, juce::dontSendNotification);
-            }
-        }
         auto a = panelGen.reduced (12).withTrimmedTop (28);
         statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
         auto side = a.removeFromRight (150);
@@ -3013,11 +3171,29 @@ void FractalKeysEditor::resized()
                                            "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
         for (auto* id : allGenIds) showCtrl (id, false);
 
-        if (page == 1 && subPage == 0)
+        if (page == 1)
         {
             const bool reise = proc.journeyActive();
             const bool helix = proc.param ("arpMuster") == (int) psy::Muster::Helix;
             const int hm = proc.param ("helixMode");
+            // KOSMOS-SPIELER: eigene Regler für alle Muster außer Reise / Helix-Modi mit eigenem Motor
+            if (! reise && ! (helix && hm != psy::helix::Spiral))
+            {
+                kosmosPlayerShown = true;
+                kzPanel = a.removeFromBottom (166);
+                a.removeFromBottom (8);
+                auto k = kzPanel.reduced (10, 6).withTrimmedTop (20);
+                auto row1 = k.removeFromTop (46);
+                kzDiceButton.setBounds (row1.removeFromRight (130).withTrimmedTop (16).reduced (0, 1));
+                row1.removeFromRight (10);
+                const int cw = row1.getWidth() / 3;
+                for (auto* id : { "mzDir", "mzFig", "mzRhy" }) { place (id, row1.removeFromLeft (cw).withTrimmedRight (8)); showCtrl (id, true); }
+                k.removeFromTop (6);
+                const char* knobs[] = { "mzRate", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing" };
+                const int kw = k.getWidth() / 8;
+                for (auto* id : knobs) { place (id, k.removeFromLeft (kw).reduced (4, 0)); showCtrl (id, true); }
+                kzDiceButton.setVisible (true);
+            }
             for (auto* id : { "musterRay", "musterMessiaen" }) showCtrl (id, ! reise && ! helix);
             showCtrl ("musterPole", ! reise);
             for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, reise);
@@ -3029,18 +3205,18 @@ void FractalKeysEditor::resized()
             left.removeFromTop (6);
             if (reise)
             {
-                place ("journeyRate", left.removeFromTop (46));
-                left.removeFromTop (6);
                 place ("journeyBars", left.removeFromTop (46));
                 left.removeFromTop (6);
                 auto kn = left.removeFromTop (84);
-                place ("journeyMs", kn.removeFromLeft (92));
-                place ("journeyOct", kn.removeFromLeft (92));
+                place ("journeyRate", kn.removeFromLeft (92));
+                if (proc.param ("journeyRate") >= 6) place ("journeyMs", kn.removeFromLeft (92));
+                else { showCtrl ("journeyMs", false); place ("journeyOct", kn.removeFromLeft (92)); }
                 left.removeFromTop (4);
                 auto kc = left.removeFromTop (84);
                 place ("journeyChaos", kc.removeFromLeft (92));
-                kc.removeFromLeft (8);
-                jDiceButton.setBounds (kc.withSizeKeepingCentre (kc.getWidth(), 32));
+                if (proc.param ("journeyRate") >= 6) place ("journeyOct", kc.removeFromLeft (92));
+                left.removeFromTop (4);
+                jDiceButton.setBounds (left.removeFromTop (30).reduced (0, 1));
                 left.removeFromTop (2);
                 place ("journeyEvolve", left.removeFromTop (26));
                 place ("journeySoft", left.removeFromTop (26));
@@ -3088,34 +3264,6 @@ void FractalKeysEditor::resized()
                 place ("musterMode", left.removeFromTop (46));
             }
             musterView.setBounds (a);
-        }
-        else if (page == 1)
-        {
-            const int wheelSize = std::min (a.getHeight(), a.getWidth() / 2);
-            chordWheel.setBounds (a.removeFromLeft (wheelSize));
-            a.removeFromLeft (10);
-            progStrip.setBounds (a.removeFromTop (150));
-            a.removeFromTop (10);
-            auto row = a.removeFromTop (32);
-            for (int i = 0; i < 3; ++i) { plrButtons[i].setBounds (row.removeFromLeft (44).reduced (0, 2)); row.removeFromLeft (4); }
-            row.removeFromLeft (8);
-            progBack.setBounds (row.removeFromLeft (120).reduced (0, 2));
-            row.removeFromLeft (4);
-            progClear.setBounds (row.removeFromLeft (70).reduced (0, 2));
-            row.removeFromLeft (4);
-            wheelToggle.setBounds (row.removeFromLeft (110).reduced (0, 2));
-            a.removeFromTop (10);
-            auto row2 = a.removeFromTop (48);
-            place ("progOn", row2.removeFromLeft (280).withTrimmedTop (20));
-            place ("chordLen", row2.removeFromLeft (150));
-        }
-        else
-        {
-            stepsSwitch.setBounds (panelGen.getX() + 150, panelGen.getY() + 5, 118, 24);
-            auto stepsCol = a.removeFromRight (84);
-            a.removeFromRight (8);
-            arpView.setBounds (a.withTrimmedBottom (20));
-            place ("arpSteps", stepsCol.removeFromTop (84));
         }
         return;
     }
@@ -3566,7 +3714,19 @@ void FractalKeysEditor::timerCallback()
     if (musterView.isVisible()) musterView.tick();
     if (dialogView.isVisible()) dialogView.tick();
     if (voicesView.isVisible()) voicesView.tick();
-    if (page == 5) { for (auto& sc : lfoScopes) sc->repaint(); for (auto& mr : matrixRows) mr->repaint(); }
+    if (dock == 2) { for (auto& sc : lfoScopes) sc->repaint(); for (auto& mr : matrixRows) mr->repaint(); }
+    for (int i = 0; i < 4; ++i)
+    {
+        const float lv = proc.lfoValUi[(size_t) i].load();
+        if (std::abs (lv - lfoHandles[i].level) > 0.01f) { lfoHandles[i].level = lv; lfoHandles[i].repaint(); }
+    }
+    if (proc.anyParamMod.load())
+        for (auto& kv : ctrls)
+        {
+            float d = 0.0f, n = 0.0f;
+            if (kv.second.comp != nullptr && kv.second.comp->isShowing() && proc.paramModInfo (kv.first, d, n))
+                repaint (kv.second.comp->getBounds().expanded (6));
+        }
     if (chordWheel.isVisible()) { chordWheel.tick(); if (arpTick % 3 == 0) progStrip.repaint(); }
     for (int i = 0; i < 3; ++i)
         if (modeButtons[i].getToggleState() != (i == mode))

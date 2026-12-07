@@ -30,6 +30,33 @@ Falls es trotzdem hakt: in Cubase unter *Studio-Einstellungen → VST → Plug-i
 
 Tipp: Mit **Vorhören** oben rechts hat FractalKeys einen eingebauten einfachen Sound, damit du auch ohne zweite Spur etwas hörst.
 
+## Aufbau (neu): Seiten oben, Leiste unten
+Oben: **GENERATOR · KOSMOS · DIALOG · STIMMEN**.
+Unten auf **jeder** Seite (wie in Serum): **ARP ▴ · LFO ▴ · AKKORDE ▴** – anklicken klappt auf, nochmal klicken klappt zu.
+Rechts unten liegen die vier **LFO-Griffe** (LFO 1–4).
+
+### LFO auf jeden Regler ziehen
+LFO-Griff mit der Maus packen und auf einen beliebigen Regler ziehen (Knopf, Auswahl, Schalter) – loslassen.
+Der Regler bekommt einen blauen Ring: der Bogen zeigt die Stärke, der Punkt die aktuelle Bewegung.
+Stärke ändern oder Verbindung lösen: LFO-Leiste aufklappen → Matrix (Quelle „Aus“ = gelöst).
+Griff nur anklicken = diesen LFO bearbeiten (Form, Tempo, Smooth, Rise, Delay, Phase).
+
+### KOSMOS (früher „Stern & Akkorde“)
+Eine Taste halten – das Muster spielt sich selbst, ganz ohne ARP.
+Muster: Klassisch (gehaltene Töne; eine Taste = Terzen deiner Skala), Stern, Torus, Helix, Coltrane, Messiaen, Stern-Reise.
+KOSMOS-SPIELER (unten auf der Seite):
+- **Richtung**: Hoch, Runter (von oben), Hoch-Runter, Runter-Hoch, Spirale aus der Mitte, Pendel, Zufallsweg
+- **Figur**: Linear, Terzsprünge, 3er-/4er-Gruppen, Fraktal (Muster im Muster), Spiegel, Echo (Ton + Oktave)
+- **Rhythmus**: Gerade, Psy-Rolling (Platz für die Kick), Galopp, Offbeat, Euklid 3/8, 5/8, 7/16, Zufall
+- **Tempo** (1/64 bis 1/1), **Chaos** (jede Wiederholung anders), **Entwicklung** (das Motiv wird transponiert, gespiegelt, rotiert und kehrt zurück), **Dichte**, **Länge**, **Gate**, **Oktaven**, **Swing**
+- **NEUES MOTIV**: gleiche Regler, neue Melodie
+Ist der ARP an, spielt stattdessen der Arp das Muster. Stern-Reise und Helix haben ihre eigenen Regler (Reise-Tempo ist jetzt ein Knopf).
+
+### AKKORDE (untere Leiste)
+Akkord-Art, Spread, Bass, Umkehrung – rechts Akkordfolge bauen (Kreis anklicken) und „Akkordfolge spielen“.
+
+Die Seite GENERATOREN ist vorerst entfernt.
+
 ## Oben: Tonart, Notenlänge, Oktave
 
 **Reihe 1:**

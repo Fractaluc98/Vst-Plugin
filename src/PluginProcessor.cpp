@@ -14,6 +14,17 @@ juce::StringArray FractalKeysProcessor::rateNames()
     return { "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32", "1/32 T", "1/2", "1/1" };
 }
 
+juce::StringArray FractalKeysProcessor::kosmosRateNames()
+{
+    return { "1/64", "1/32", "1/32 T", "1/16", "1/16 T", "1/8", "1/8 T", "1/4", "1/2", "1/1" };
+}
+
+double FractalKeysProcessor::kosmosRateBeats (int index)
+{
+    static const double b[] = { 1.0 / 16.0, 0.125, 1.0 / 12.0, 0.25, 1.0 / 6.0, 0.5, 1.0 / 3.0, 1.0, 2.0, 4.0 };
+    return b[juce::jlimit (0, 9, index)];
+}
+
 double FractalKeysProcessor::rateToBeats (int index)
 {
     static const double beats[] = { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0, 2.0, 4.0 };
@@ -283,6 +294,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("helixOctB", "Helix: Oktave B", -2, 2, 0);
     integer ("helixIntB", "Helix: Intervall B", 1, 7, 2);
     boolean ("helixTwoTracks", "Helix-Export: 2 Spuren", true);
+    // ---- KOSMOS-Spieler: Muster spielen ohne ARP ----
+    boolean ("kosmosOn", "KOSMOS-Seite aktiv", false);
+    choice ("mzRate", "Kosmos: Tempo", kosmosRateNames(), 3);
+    choice ("mzDir", "Kosmos: Richtung", toSA (psy::kosmos::directionNames()), 0);
+    choice ("mzFig", "Kosmos: Figur", toSA (psy::kosmos::figureNames()), 0);
+    choice ("mzRhy", "Kosmos: Rhythmus", toSA (psy::kosmos::rhythmNames()), 0);
+    integer ("mzLen", "Kosmos: Länge", 3, 32, 16);
+    integer ("mzOct", "Kosmos: Oktaven", 1, 4, 2);
+    real ("mzChaos", "Kosmos: Chaos", 0.0f, 1.0f, 0.15f);
+    real ("mzEvo", "Kosmos: Entwicklung", 0.0f, 1.0f, 0.5f);
+    real ("mzDens", "Kosmos: Dichte", 0.0f, 1.0f, 1.0f);
+    real ("mzGate", "Kosmos: Gate", 0.05f, 1.0f, 0.6f);
+    real ("mzSwing", "Kosmos: Swing", 0.0f, 0.5f, 0.0f);
     choice ("musterRay", "Stern-Strahl", toSA (rayNames()), 5);
     boolean ("musterPole", "Pol + (aufwärts)", true);
     boolean ("musterSnap", "In meiner Skala (alt)", false);   // nur noch für alte Projekte (-> musterMode)
@@ -368,9 +392,92 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
     pendingOffs.reserve (256);
 }
 
-int   FractalKeysProcessor::param (const char* id) const { return (int) std::lround (apvts.getRawParameterValue (id)->load()); }
-bool  FractalKeysProcessor::flag (const char* id) const  { return apvts.getRawParameterValue (id)->load() > 0.5f; }
-float FractalKeysProcessor::value (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
+// Werte lesen – mit LFO-Modulation, wenn ein LFO auf diesen Regler gezogen wurde
+float FractalKeysProcessor::modulated (const char* id) const
+{
+    auto* raw = apvts.getRawParameterValue (id);
+    float v = raw->load();
+    if (! anyParamMod.load (std::memory_order_relaxed)) return v;
+    for (size_t j = 0; j < modRaw.size(); ++j)
+    {
+        if (modRaw[j].load (std::memory_order_relaxed) != raw) continue;
+        const float off = modOffset[j].load (std::memory_order_relaxed);
+        if (off == 0.0f) continue;
+        if (auto* prm = modParam[j].load (std::memory_order_relaxed))
+        {
+            const auto& rg = prm->getNormalisableRange();
+            v = rg.convertFrom0to1 (juce::jlimit (0.0f, 1.0f, rg.convertTo0to1 (v) + off));
+        }
+    }
+    return v;
+}
+int   FractalKeysProcessor::param (const char* id) const { return (int) std::lround (modulated (id)); }
+bool  FractalKeysProcessor::flag (const char* id) const  { return modulated (id) > 0.5f; }
+float FractalKeysProcessor::value (const char* id) const { return modulated (id); }
+
+// LFO per Maus auf einen Regler gezogen: freien Matrix-Platz belegen
+int FractalKeysProcessor::assignLfoToParam (int lfo, const juce::String& paramId)
+{
+    auto* target = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (paramId));
+    if (target == nullptr || (paramId.length() > 1 && paramId[0] == 'm' && juce::CharacterFunctions::isDigit (paramId[1]))) return -1;
+    int slot = -1;
+    for (int j = 0; j < psy::lfo::numSlots && slot < 0; ++j)   // gleiche Verbindung gibt es schon?
+        if (param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == lfo + 1 && param (("m" + juce::String (j + 1) + "Tgt").toRawUTF8()) == 6
+            && apvts.state.getProperty ("m" + juce::String (j + 1) + "Param").toString() == paramId) slot = j;
+    for (int j = 0; j < psy::lfo::numSlots && slot < 0; ++j)
+        if (param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == 0) slot = j;
+    if (slot < 0) return -1;
+    const juce::String pre = "m" + juce::String (slot + 1);
+    auto set = [this] (const juce::String& id, float v)
+    {
+        if (auto* prm = apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    };
+    apvts.state.setProperty (pre + "Param", paramId, nullptr);
+    refreshParamMods();
+    set (pre + "Tgt", 6.0f);
+    set (pre + "Amt", 0.35f);
+    set (pre + "Src", (float) (lfo + 1));
+    return slot;
+}
+
+void FractalKeysProcessor::refreshParamMods()
+{
+    bool any = false;
+    for (int j = 0; j < psy::lfo::numSlots; ++j)
+    {
+        const auto id = apvts.state.getProperty ("m" + juce::String (j + 1) + "Param").toString();
+        auto* prm = id.isEmpty() ? nullptr : dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (id));
+        modParam[(size_t) j] = prm;
+        modRaw[(size_t) j] = prm != nullptr ? apvts.getRawParameterValue (id) : nullptr;
+        any = any || prm != nullptr;
+    }
+    anyParamMod = any;
+}
+
+juce::String FractalKeysProcessor::modParamName (int slot) const
+{
+    if (auto* prm = modParam[(size_t) juce::jlimit (0, psy::lfo::numSlots - 1, slot)].load()) return prm->getName (40);
+    return juce::String::fromUTF8 ("(LFO auf einen Regler ziehen)");
+}
+
+// Modulation eines Reglers fürs Zeichnen (Ring um den Knopf): Summe der Stärken, aktueller Versatz
+bool FractalKeysProcessor::paramModInfo (const juce::String& paramId, float& depth, float& now) const
+{
+    auto* raw = apvts.getRawParameterValue (paramId);
+    if (raw == nullptr) return false;
+    bool found = false;
+    depth = 0.0f; now = 0.0f;
+    for (int j = 0; j < psy::lfo::numSlots; ++j)
+    {
+        if (modRaw[(size_t) j].load() != raw) continue;
+        const juce::String pre = "m" + juce::String (j + 1);
+        if (apvts.getRawParameterValue (pre + "Src")->load() < 0.5f || std::lround (apvts.getRawParameterValue (pre + "Tgt")->load()) != 6) continue;
+        found = true;
+        depth += apvts.getRawParameterValue (pre + "Amt")->load();
+        now += modOffset[(size_t) j].load();
+    }
+    return found;
+}
 
 Key FractalKeysProcessor::currentKey() const
 {
@@ -933,7 +1040,7 @@ bool FractalKeysProcessor::progressionActive() const { return flag ("progOn") &&
 
 bool FractalKeysProcessor::journeyActive() const { return param ("arpMuster") == (int) psy::Muster::Reise; }
 // ================= MULTI-GENERATOR-ENGINE =================
-bool FractalKeysProcessor::generatorsActive() const { return flag ("genMaster"); }
+bool FractalKeysProcessor::generatorsActive() const { return false; }   // Generatoren-Seite vorerst entfernt (Engine bleibt für später)
 
 psy::gen::Intelligence FractalKeysProcessor::currentIntelligence() const
 {
@@ -1326,6 +1433,104 @@ void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleF
         else seqNoteOn (e.note, v, e.length * spb, smp, channel);
         hPlaying = (int) hNext;
         ++hNext;
+    }
+}
+
+// ================= KOSMOS-SPIELER =================
+bool FractalKeysProcessor::kosmosActive() const
+{
+    return flag ("kosmosOn") && ! journeyActive() && ! helixActive();
+}
+
+std::vector<int> FractalKeysProcessor::kosmosPool (const std::vector<HeldKey>& keys) const
+{
+    const int root = inputRootNote (keys);
+    if (root < 0) return {};
+    auto ms = currentMuster();
+    ms.octaves = param ("mzOct");
+    const auto key = currentKey();
+    if (ms.muster != Muster::Klassisch) return musterSequence (root, ms, key);
+    // Klassisch: gehaltene Töne – bei nur einer Taste wird daraus eine Terzschichtung in deiner Skala
+    std::vector<int> pool;
+    for (auto& k : keys) pool.push_back (k.inNote);
+    std::sort (pool.begin(), pool.end());
+    pool.erase (std::unique (pool.begin(), pool.end()), pool.end());
+    if (pool.size() < 3)
+    {
+        const int d0 = key.nearestDegree (root);
+        for (int k = 0; k < 4 * ms.octaves; ++k) pool.push_back (key.degreeToNote (d0 + 2 * k));
+        if (keys.size() == 1) pool.front() = root;
+    }
+    else
+        for (int o = 1; o < ms.octaves; ++o)
+            for (auto& k : keys) pool.push_back (k.inNote + 12 * o);
+    for (auto& n : pool) n = juce::jlimit (0, 127, n);
+    return pool;
+}
+
+int FractalKeysProcessor::kosmosHash (const std::vector<int>& pool) const
+{
+    int h = 23;
+    for (int n : pool) h = h * 31 + n;
+    for (auto* id : { "mzDir", "mzFig", "mzRhy", "mzLen" }) h = h * 31 + param (id);
+    for (auto* id : { "mzChaos", "mzEvo", "mzDens" }) h = h * 31 + juce::roundToInt (value (id) * 100.0f);
+    return h ^ (int) kzSeed.load();
+}
+
+void FractalKeysProcessor::kosmosDice()
+{
+    kzSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    apvts.state.setProperty ("kzSeed", (int) kzSeed.load(), nullptr);
+}
+
+void FractalKeysProcessor::runKosmos (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& keys = activeKeys();
+    if (keys.empty()) { kzRunning = false; return; }
+    const double L = kosmosRateBeats (param ("mzRate"));
+    const auto pool = kosmosPool (keys);
+    if (pool.empty()) return;
+    const int len = param ("mzLen");
+    auto build = [&] (int cycle)
+    {
+        psy::kosmos::Settings st;
+        st.direction = param ("mzDir"); st.figure = param ("mzFig"); st.rhythm = param ("mzRhy");
+        st.length = len; st.chaos = value ("mzChaos"); st.evolution = value ("mzEvo");
+        st.density = value ("mzDens"); st.gate = value ("mzGate");
+        kzSteps = psy::kosmos::build (pool, st, cycle, kzSeed.load());
+        kzCycle = cycle;
+        kzHash = kosmosHash (pool);
+    };
+    if (! kzRunning)
+    {
+        kzRunning = true;
+        kzStart = beatFrom;
+        kzIdx = 0;
+        build (0);
+    }
+    if (beatFrom < kzStart - 1e-6 || kzStart + (double) kzIdx * L < beatFrom - 4.0 * L)   // Sprung im Host
+    {
+        kzIdx = std::max<int64_t> (0, (int64_t) std::ceil ((beatFrom - kzStart) / L - 1e-7));
+        if (beatFrom < kzStart) { kzStart = beatFrom; kzIdx = 0; }
+    }
+    int vMin = param ("velMin"), vMax = param ("velMax");
+    if (vMin > vMax) std::swap (vMin, vMax);
+    const double swingBeats = (double) value ("mzSwing") * L;
+    const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
+    int guard = 0;
+    while (guard++ < 1024)
+    {
+        const int cycle = (int) (kzIdx / len);
+        if (cycle != kzCycle || kosmosHash (pool) != kzHash) build (cycle);
+        const double at = kzStart + (double) kzIdx * L + ((kzIdx & 1) ? swingBeats : 0.0);
+        if (at >= beatTo) break;
+        const auto& st = kzSteps[(size_t) (kzIdx % len) % kzSteps.size()];
+        ++kzIdx;
+        if (at < beatFrom - 1e-7 || st.note < 0) continue;
+        int smp = sampleFrom + (int) std::lround ((at - beatFrom) * spb);
+        smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
+        const float v = ((float) vMin + st.vel * (float) (vMax - vMin)) / 127.0f;
+        seqNoteOn (st.note, v, std::max (0.02, L * (double) value ("mzGate")) * spb, smp, channel);
     }
 }
 
@@ -1878,7 +2083,7 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
     {
         const juce::String p = "m" + juce::String (j + 1);
         const int src = (int) std::lround (apvts.getRawParameterValue (p + "Src")->load());
-        if (src <= 0) { slotValUi[(size_t) j] = 0.0f; continue; }
+        if (src <= 0) { slotValUi[(size_t) j] = 0.0f; modOffset[(size_t) j] = 0.0f; continue; }
         const float amt = apvts.getRawParameterValue (p + "Amt")->load();
         const float v = val[(size_t) (src - 1)] * amt;
         slotValUi[(size_t) j] = v;
@@ -1889,8 +2094,11 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
             case 2: mv += v; break;
             case 3: ml += v; break;
             case 4: md += v; break;
-            default: mo += v; break;
+            case 5: mo += v; break;
+            default: break;
         }
+        // Plugin-Regler: Versatz (normiert) für value()/param()
+        modOffset[(size_t) j] = ((int) std::lround (apvts.getRawParameterValue (p + "Tgt")->load()) == 6) ? v : 0.0f;
     }
     modVel = mv;
     modLen = ml;
@@ -2822,6 +3030,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
         }
         else if (flag ("arpOn")) runArp (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         else if (progressionActive()) runProgression (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
+        else if (kosmosActive()) runKosmos (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel);
         return;
     }
 
@@ -3437,6 +3646,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
         if (state.hasProperty ("gSeed")) gSeed = (uint32_t) (int) state.getProperty ("gSeed");
         if (state.hasProperty ("hSeed")) hSeed = (uint32_t) (int) state.getProperty ("hSeed");
+        if (state.hasProperty ("kzSeed")) kzSeed = (uint32_t) (int) state.getProperty ("kzSeed");
+        refreshParamMods();
         {
             const auto toks = juce::StringArray::fromTokens (state.getProperty ("lfoPts").toString(), ",", "");
             for (int a = 0; a < psy::lfo::numLfos; ++a)

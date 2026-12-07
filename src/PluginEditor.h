@@ -414,6 +414,65 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> atts[6];
 };
 
+// LFO-Griff: anklicken = LFO bearbeiten, mit der Maus auf einen beliebigen Regler ziehen = modulieren
+class LfoHandle : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    int index = 0;
+    bool selected = false;
+    float level = 0.0f;                                   // aktueller LFO-Wert (-1..1) für die Mini-Anzeige
+    std::function<void()> onSelect;
+    std::function<void (juce::Point<int>)> onDragMove, onDrop;
+    LfoHandle() { setMouseCursor (juce::MouseCursor::DraggingHandCursor); setRepaintsOnMouseActivity (true); }
+    void paint (juce::Graphics& g) override
+    {
+        const juce::Colour c (0xff5b8cff);
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (selected ? c.withAlpha (0.9f) : c.withAlpha (isMouseOver() ? 0.32f : 0.18f));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (c.brighter (0.4f));
+        g.drawRoundedRectangle (r, 6.0f, 1.2f);
+        // Griff-Punkte
+        auto grip = r.removeFromLeft (16.0f).reduced (5.0f, 6.0f);
+        g.setColour (selected ? juce::Colour (0xff060a14) : juce::Colours::white.withAlpha (0.7f));
+        for (int y = 0; y < 3; ++y) for (int x = 0; x < 2; ++x)
+            g.fillEllipse (grip.getX() + (float) x * 4.0f, grip.getY() + (float) y * (grip.getHeight() / 2.0f) - 1.0f, 2.4f, 2.4f);
+        // Mini-Welle (Live-Wert)
+        auto meter = r.removeFromRight (8.0f).reduced (1.0f, 4.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillRoundedRectangle (meter, 2.0f);
+        const float h = meter.getHeight() * 0.5f * std::abs (level);
+        g.setColour (juce::Colour (0xff4fe3c1));
+        g.fillRect (meter.getX(), level >= 0 ? meter.getCentreY() - h : meter.getCentreY(), meter.getWidth(), h);
+        g.setColour (selected ? juce::Colour (0xff060a14) : juce::Colours::white);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText ("LFO " + juce::String (index + 1), r, juce::Justification::centred);
+    }
+    void mouseDown (const juce::MouseEvent&) override { dragging = false; }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.getDistanceFromDragStart() > 5) dragging = true;
+        if (dragging && onDragMove) onDragMove (e.getScreenPosition());
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (dragging) { if (onDrop) onDrop (e.getScreenPosition()); }
+        else if (onSelect) onSelect();
+        dragging = false;
+    }
+private:
+    bool dragging = false;
+};
+
+// Hintergrund der unteren Leiste (deckt die Seite darunter ab)
+class DockBackground : public juce::Component
+{
+public:
+    std::function<void (juce::Graphics&)> painter;
+    DockBackground() { setOpaque (true); }
+    void paint (juce::Graphics& g) override { if (painter) painter (g); }
+};
+
 class FractalKeysEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -421,6 +480,7 @@ public:
     ~FractalKeysEditor() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     // MIDI-Dateien direkt aufs Plugin ziehen
@@ -606,6 +666,28 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpPowerAtt;
     void stepParam (const char* id, int dir);
     int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2, lastChordKey = -2;
+
+    // ---- Untere Leiste wie in Serum: ARP | LFO | AKKORDE – auf jeder Seite aufklappbar ----
+    int dock = 0;                               // 0 zu, 1 ARP, 2 LFO, 3 AKKORDE
+    juce::TextButton dockTabs[3];
+    juce::Rectangle<int> dockBar, dockRect;
+    DockBackground dockBg;
+    LfoHandle lfoHandles[4];
+    int lfoSel = 0;
+    int lfoDrag = -1;
+    juce::Point<int> lfoDragPos;
+    juce::Component* lfoDragTarget = nullptr;
+    void setDock (int d);
+    void layoutMain (juce::Rectangle<int> area);
+    void layoutDock();
+    void paintDock (juce::Graphics& g);
+    juce::String ctrlIdAt (juce::Point<int> screenPos, juce::Component** compOut = nullptr);
+    void dropLfo (int lfo, juce::Point<int> screenPos);
+    std::vector<juce::Component*> dockFront;
+    // KOSMOS
+    juce::TextButton kzDiceButton { juce::String::fromUTF8 ("NEUES MOTIV") };
+    juce::Rectangle<int> kzPanel;
+    bool kosmosPlayerShown = false;
 
     void addCombo (const juce::String& id, const juce::String& text);
     void addKnob (const juce::String& id, const juce::String& text);

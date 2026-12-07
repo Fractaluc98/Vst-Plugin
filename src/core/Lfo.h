@@ -36,7 +36,8 @@ inline double rateBeats (int i)
 inline const std::vector<const char*>& targetNames()
 {
     static const std::vector<const char*> n = { "MIDI CC (Serum: MIDI Learn)", "Pitchbend", "Velocity", "Notenlänge",
-                                                "Dichte (Generatoren)", "Oktave (Generatoren)" };
+                                                "Dichte (Generatoren)", "Oktave (Generatoren)",
+                                                "Plugin-Regler (hingezogen)" };
     return n;
 }
 

@@ -1243,15 +1243,15 @@ public:
     {
         auto r = getLocalBounds().reduced (0, 2);
         r.removeFromLeft (22);
-        src.setBounds (r.removeFromLeft (90));
-        r.removeFromLeft (6);
-        tgt.setBounds (r.removeFromLeft (220));
-        r.removeFromLeft (6);
+        src.setBounds (r.removeFromLeft (76));
+        r.removeFromLeft (4);
+        tgt.setBounds (r.removeFromLeft (150));
+        r.removeFromLeft (4);
         cc.setVisible (tgt.getSelectedItemIndex() == 0);
-        if (cc.isVisible()) cc.setBounds (r.removeFromLeft (96));
-        else r.removeFromLeft (96);
-        r.removeFromLeft (6);
-        meter = r.removeFromRight (120);
+        paramArea = r.removeFromLeft (130);
+        if (cc.isVisible()) cc.setBounds (paramArea.withWidth (96));
+        r.removeFromLeft (4);
+        meter = r.removeFromRight (60);
         r.removeFromRight (6);
         amt.setBounds (r);
     }
@@ -1264,6 +1264,12 @@ public:
         {
             g.setFont (juce::FontOptions (9.0f));
             g.drawText ("CC", cc.getBounds().translated (0, -9).withHeight (9), juce::Justification::centredLeft);
+        }
+        if (tgt.getSelectedItemIndex() == 6)
+        {
+            g.setColour (juce::Colour (0xff8fb0ff));
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            g.drawFittedText (proc.modParamName (idx), paramArea, juce::Justification::centredLeft, 2);
         }
         auto m = meter.toFloat().reduced (0.0f, 8.0f);
         g.setColour (ArpLook::space0);
@@ -1283,7 +1289,7 @@ private:
     int idx;
     juce::ComboBox src, tgt;
     juce::Slider cc, amt;
-    juce::Rectangle<int> meter;
+    juce::Rectangle<int> meter, paramArea;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> srcAtt, tgtAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ccAtt, amtAtt;
 };

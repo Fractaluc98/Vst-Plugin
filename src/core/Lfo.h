@@ -13,11 +13,14 @@ constexpr int numLfos = 4;
 constexpr int numSlots = 8;
 constexpr int numPoints = 16;
 
-enum Shape { Sine = 0, Triangle, SawUp, SawDown, Square, SampleHold, SampleHoldSmooth, SampleGlide, Custom, NumShapes };
+// neue Formen immer hinten anhängen (gespeicherte Projekte)
+enum Shape { Sine = 0, Triangle, SawUp, SawDown, Square, SampleHold, SampleHoldSmooth, SampleGlide, Custom,
+             Exponential, Logarithmic, FibonacciCurve, SteppedRandom, NumShapes };
 
 inline const std::vector<const char*>& shapeNames()
 {
-    static const std::vector<const char*> n = { "Sinus", "Dreieck", "Säge auf", "Säge ab", "Rechteck", "S&H (Zufall)", "S&H Smooth", "Sample & Glide", "Eigene (zeichnen)" };
+    static const std::vector<const char*> n = { "Sinus", "Dreieck", "Säge auf", "Säge ab", "Rechteck", "S&H (Zufall)", "S&H Smooth", "Sample & Glide", "Eigene (zeichnen)",
+                                                "Exponentiell", "Logarithmisch", "Fibonacci-Kurve", "Zufall gestuft (8 Stufen)" };
     return n;
 }
 inline const std::vector<const char*>& rateNames()
@@ -32,7 +35,8 @@ inline double rateBeats (int i)
 }
 inline const std::vector<const char*>& targetNames()
 {
-    static const std::vector<const char*> n = { "MIDI CC (Serum: MIDI Learn)", "Pitchbend", "Velocity", "Notenlänge" };
+    static const std::vector<const char*> n = { "MIDI CC (Serum: MIDI Learn)", "Pitchbend", "Velocity", "Notenlänge",
+                                                "Dichte (Generatoren)", "Oktave (Generatoren)" };
     return n;
 }
 
@@ -70,6 +74,15 @@ public:
                 const double f = x - std::floor (x);
                 return (float) ((pts[(size_t) i] + (pts[(size_t) j] - pts[(size_t) i]) * f) * 2.0 - 1.0);
             }
+            case Exponential:  return (float) (2.0 * (std::exp (3.0 * p) - 1.0) / (std::exp (3.0) - 1.0) - 1.0);    // langsam, dann schnell
+            case Logarithmic:  return (float) (2.0 * std::log1p (p * (std::exp (3.0) - 1.0)) / 3.0 - 1.0);         // schnell, dann langsam
+            case FibonacciCurve:
+            {
+                // Treppe mit Fibonacci-Höhen 1,1,2,3,5,8 (normiert) – wächst wie die goldene Spirale
+                static const double f[] = { 1, 1, 2, 3, 5, 8 };
+                const int k = std::min (5, (int) (p * 6.0));
+                return (float) (2.0 * f[k] / 8.0 - 1.0);
+            }
             default:       return 0.0f;
         }
     }
@@ -92,6 +105,15 @@ public:
             case SampleHold:       v = nextRand; break;
             case SampleHoldSmooth: { const float f = (float) (0.5 - 0.5 * std::cos (p * 3.141592653589793)); v = prevRand + (nextRand - prevRand) * f; break; }
             case SampleGlide:      { const float f = (float) std::min (1.0, p / 0.35); v = prevRand + (nextRand - prevRand) * f; break; }
+            case SteppedRandom:
+            {
+                // 8 Zufallsstufen pro Zyklus, jede Stufe fest (reproduzierbar je Zyklus)
+                const int step = std::min (7, (int) (p * 8.0));
+                uint32_t h = (uint32_t) (cycle * 8 + step) * 2654435761u ^ 0x9e3779b9u;
+                h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                v = (float) (h % 2001) / 1000.0f - 1.0f;
+                break;
+            }
             default:               v = shapeAt (s.shape, p, pts); break;
         }
         // Delay + Rise

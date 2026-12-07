@@ -140,6 +140,7 @@ public:
     struct VoicesView { std::array<std::vector<int>, 5> motifs; std::array<int, 5> pos {}; };
     VoicesView getVoicesView() const { const juce::SpinLock::ScopedLockType sl (vLock); return vView; }
     std::vector<psy::NoteEvent> renderVoices (double beats) const;
+    std::vector<std::vector<psy::NoteEvent>> renderVoiceTracks (double beats) const;
     std::atomic<bool> voicesReseed { false };
     void voicesDemo();   // nur für Screenshots
     // ---- LFOs ----
@@ -330,7 +331,8 @@ private:
     std::array<double, psy::lfo::numLfos> lfoHzPos {};
     double lfoTrigBeat = -1000.0;
     bool lfoRetrig = false;
-    float modVel = 0.0f, modLen = 0.0f;
+    float modVel = 0.0f, modLen = 0.0f, modDens = 0.0f, modOct = 0.0f;
+    juce::Random lfoThinRng { 1234 };
     std::array<int, 128> lastLfoCC;
     int lastLfoPB = -1;
     struct VoiceRt { std::vector<int> motif; int pos = 0; double next = 0.0; uint32_t hash = 0; };

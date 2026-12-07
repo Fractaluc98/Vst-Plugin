@@ -1158,7 +1158,7 @@ public:
         g.setColour (juce::Colours::white.withAlpha (0.06f));
         g.drawHorizontalLine ((int) inner.getCentreY(), inner.getX(), inner.getRight());
         juce::Path wave;
-        const bool random = s.shape >= psy::lfo::SampleHold && s.shape <= psy::lfo::SampleGlide;
+        const bool random = (s.shape >= psy::lfo::SampleHold && s.shape <= psy::lfo::SampleGlide) || s.shape == psy::lfo::SteppedRandom;
         for (int k = 0; k <= 200; ++k)
         {
             const double p = (double) k / 200.0;
@@ -1170,7 +1170,9 @@ public:
                 const int seg = (int) (p * 4.0) % 4;
                 const double f = p * 4.0 - std::floor (p * 4.0);
                 const float a = demo[seg], b = demo[seg + 1];
-                v = s.shape == psy::lfo::SampleHold ? b : s.shape == psy::lfo::SampleHoldSmooth ? a + (b - a) * (float) (0.5 - 0.5 * std::cos (f * 3.14159))
+                static const float st8[] = { 0.7f, -0.4f, 0.2f, -0.9f, 0.5f, 0.9f, -0.2f, -0.6f };
+                if (s.shape == psy::lfo::SteppedRandom) v = st8[std::min (7, (int) (p * 8.0))];
+                else v = s.shape == psy::lfo::SampleHold ? b : s.shape == psy::lfo::SampleHoldSmooth ? a + (b - a) * (float) (0.5 - 0.5 * std::cos (f * 3.14159))
                                                                                       : a + (b - a) * (float) std::min (1.0, f / 0.35);
             }
             else v = psy::lfo::Engine::shapeAt (s.shape, p + s.phase, pts);

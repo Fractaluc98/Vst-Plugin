@@ -1778,8 +1778,13 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addKnob (p + "Dens", U ("Dichte"));
         addKnob (p + "Prob", U ("Wahrsch."));
         addKnob (p + "Chaos", U ("Chaos"));
+        addKnob (p + "Vel", U ("Velocity"));
+        addKnob (p + "Ch", U ("Kanal (0=Haupt)"));
+        addToggle (p + "Mute", U ("Mute"));
+        addToggle (p + "Solo", U ("Solo"));
     }
     addToggle ("voicesThru", U ("Eigene Noten hören"));
+    addToggle ("vTracks", U ("Export: 1 Spur/Stimme"));
     voicesPower.setClickingTogglesState (true);
     voicesPower.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff8a5c));
     voicesPower.setColour (juce::TextButton::textColourOnId, bg);
@@ -2372,9 +2377,10 @@ void FractalKeysEditor::resized()
     for (auto* c : std::initializer_list<juce::Component*> { &dlgPower, &dlgNew, &dialogView }) c->setVisible (page == 3);
     for (auto* c : std::initializer_list<juce::Component*> { &voicesPower, &voicesNew, &voicesView }) c->setVisible (page == 4);
     for (int v = 1; v <= 5; ++v)
-        for (auto* suf : { "On", "Type", "Rate", "Iv", "Len", "Oct", "Dens", "Prob", "Chaos" })
+        for (auto* suf : { "On", "Type", "Rate", "Iv", "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch", "Mute", "Solo" })
             showCtrl ("v" + juce::String (v) + suf, false);
     showCtrl ("voicesThru", false);
+    showCtrl ("vTracks", false);
     for (int i = 1; i <= 4; ++i)
         for (auto* suf : { "Shape", "Rate", "Hz", "HzMode", "Retrig", "Smooth", "Rise", "Delay", "Phase" })
             showCtrl ("lfo" + juce::String (i) + suf, false);
@@ -2695,16 +2701,22 @@ void FractalKeysEditor::resized()
         right.removeFromTop (4);
         place ("expLoops", right.removeFromTop (46));
         showCtrl ("expLoops", true);
+        place ("vTracks", right.removeFromTop (26));
+        showCtrl ("vTracks", true);
         a.removeFromRight (8);
         const int laneH = a.getHeight() / 5;
-        auto viewArea = a.withTrimmedLeft (700);
+        auto viewArea = a.withTrimmedLeft (860);
         voicesView.setBounds (viewArea);
         for (int v = 1; v <= 5; ++v)
         {
             const juce::String p = "v" + juce::String (v);
-            auto lane = a.removeFromTop (laneH).withWidth (700).reduced (0, 2);
+            auto lane = a.removeFromTop (laneH).withWidth (856).reduced (0, 2);
             auto col = lane.removeFromLeft (84);
-            place (p + "On", col.withTrimmedTop (laneH / 2 - 14).withHeight (26));
+            auto c0 = col.withTrimmedTop (std::max (0, laneH / 2 - 38));
+            place (p + "On", c0.removeFromTop (26));
+            place (p + "Mute", c0.removeFromTop (24));
+            place (p + "Solo", c0.removeFromTop (24));
+            showCtrl (p + "Mute", true); showCtrl (p + "Solo", true);
             auto combos = lane.removeFromLeft (230);
             auto c1 = combos.removeFromTop (46);
             place (p + "Type", c1.removeFromLeft (140).withTrimmedRight (4));
@@ -2713,7 +2725,8 @@ void FractalKeysEditor::resized()
             if (par) place (p + "Iv", combos.removeFromTop (46).withWidth (140));
             for (auto* suf : { "On", "Type", "Rate", "Len", "Oct", "Dens", "Prob", "Chaos" }) showCtrl (p + suf, true);
             showCtrl (p + "Iv", par);
-            for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos" }) place (p + suf, lane.removeFromLeft (76).withHeight (std::min (84, laneH - 4)));
+            for (auto* suf : { "Len", "Oct", "Dens", "Prob", "Chaos", "Vel", "Ch" }) place (p + suf, lane.removeFromLeft (76).withHeight (std::min (84, laneH - 4)));
+            showCtrl (p + "Vel", true); showCtrl (p + "Ch", true);
         }
         for (int i = 0; i < 3; ++i) subTabs[i].setVisible (false);
         static const char* musterIds2[] = { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "progOn", "chordLen" };

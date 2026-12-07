@@ -379,7 +379,7 @@ namespace detail
         const PcSet keySet = PcSet::fromKey (key);
         const bool strict = s.scaleMode == (int) ScaleMode::Strict;
         const bool hybrid = s.scaleMode == (int) ScaleMode::Hybrid;
-        constexpr int none = -100000;
+        static constexpr int none = -100000;   // static: MSVC braucht das in Lambdas ohne Capture
         auto fold = [] (int x, int ref) { if (ref == none) return x; while (x - ref > 12) x -= 12; while (ref - x > 12) x += 12; return std::clamp (x, 0, 127); };
 
         std::vector<Event> out;

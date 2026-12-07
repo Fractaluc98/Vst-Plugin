@@ -2773,6 +2773,16 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     else
     {
         drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("KOSMOS  ·  Strukturen, die sich selbst spielen"), genView ? gold : cyan);
+        if (page == 1 && ! kzInfo.isEmpty())
+        {
+            const int mu = proc.param ("arpMuster");
+            const char* t = mu == (int) psy::Muster::KosmosReise ? "KOSMOS-REISE\nAlle Muster wandern endlos durch Kapitel: Stern, Torus, Helix, Coltrane, Messiaen. Jedes Kapitel hat eigene Richtung, Figur und Rhythmus. Der Bogen baut Spannung auf und ab.\n\nUnten: Kapitel-Länge, Bogen, NEUE REISE."
+                          : mu == (int) psy::Muster::Klassisch ? "KLASSISCH\nSpielt deine gehaltenen Töne. Eine Taste = Terzen deiner Skala.\n\nUnten: Richtung, Figur, Rhythmus und Varianten."
+                          : "Unten im KOSMOS-SPIELER: Richtung, Figur, Rhythmus, Tempo, Chaos – und Varianten, damit sich das Muster über die Zeit verändert.";
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.5f));
+            g.drawFittedText (U (t), kzInfo.reduced (2, 0), juce::Justification::topLeft, 14);
+        }
         if (! kzPanel.isEmpty())
         {
             drawPanel (g, kzPanel, proc.flag ("arpOn") ? U ("KOSMOS-SPIELER  ·  ARP ist an – der Arp spielt das Muster (ARP aus = Spieler)")
@@ -3322,7 +3332,7 @@ void FractalKeysEditor::paintDock (juce::Graphics& g)
     {
         drawPanel (g, panelChords, U ("AKKORD  ·  für gespielte Tasten"), green);
         drawPanel (g, chordPanels[0], U ("WIEDERGABE"), green);
-        drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala  ·  Klick auf Akkord = sperren, Rechtsklick = mehr"), green);
+        drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala"), green);
         drawPanel (g, chordPanels[2], U ("QUINTENKREIS"), green);
     }
 }
@@ -4301,6 +4311,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* id : kzIds) showCtrl (id, false);
     kzDiceButton.setVisible (false);
     kzPanel = {};
+    kzInfo = {};
     kosmosPlayerShown = false;
     if (! genView)
     {
@@ -4453,8 +4464,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 if (mu == (int) psy::Muster::Messiaen) { place ("musterMessiaen", left.removeFromTop (46)); left.removeFromTop (6); }
                 if (! klassisch && ! kreise) { left.removeFromTop (4); place ("musterPole", left.removeFromTop (26)); }
                 if (! klassisch && ! kreise) place ("musterMode", left.removeFromTop (46));
-                auto info = left.removeFromTop (120).withTrimmedTop (10);
-                juce::ignoreUnused (info);
+                kzInfo = left.removeFromTop (220).withTrimmedTop (10);
             }
             musterView.setBounds (a);
         }

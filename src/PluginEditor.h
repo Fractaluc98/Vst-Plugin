@@ -792,7 +792,7 @@ private:
     std::vector<juce::Component*> dockFront;
     // KOSMOS
     juce::TextButton kzDiceButton { juce::String::fromUTF8 ("NEUES MOTIV") };
-    juce::Rectangle<int> kzPanel;
+    juce::Rectangle<int> kzPanel, kzInfo;
     bool kosmosPlayerShown = false;
 
     void addCombo (const juce::String& id, const juce::String& text);

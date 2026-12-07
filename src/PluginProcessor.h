@@ -190,6 +190,7 @@ public:
     // Anzeige
     std::atomic<int> playingStep { -1 };
     std::atomic<int> lastInputNote { -1 };
+    std::atomic<int> chordRoot { -1 }, chordQuality { 0 }, chordBass { -1 }, chordInv { 0 };   // erkannter Akkord (für die Anzeige)
     std::atomic<int> lastOutputNote { -1 };
     std::atomic<int> patternVersion { 0 };
 
@@ -237,6 +238,8 @@ private:
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };
+    int inputRootNote (const std::vector<HeldKey>& keys) const;
+    void updateDetectedChord();
     std::vector<HeldKey> held;                     // in Anschlag-Reihenfolge
     std::vector<HeldKey> latched;                  // für "Halten"
     std::array<std::vector<int>, 128> directOut;   // Noten-/Akkord-Modus: Eingang -> Ausgangsnoten

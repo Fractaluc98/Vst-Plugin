@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "core/ChordDetect.h"
 
 using namespace psy;
 using namespace PsyColours;
@@ -1332,6 +1333,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("root", "Grundton");
     addCombo ("scale", "Skala");
     addCombo ("keymap", "Tasten");
+    addCombo ("inRoot", U ("Grundton aus"));
     addKnob ("channel", "Kanal");
     addToggle ("preview", U ("Vorhören"));
     addKnob ("noteLen", U ("Notenlänge"));
@@ -2316,6 +2318,7 @@ void FractalKeysEditor::resized()
         place ("keymap", row1.removeFromLeft (150).withTrimmedRight (14));
         place ("noteLen", row1.removeFromLeft (70));
         place ("octShift", row1.removeFromLeft (64));
+        place ("inRoot", row1.removeFromLeft (140).withTrimmedLeft (8));
 
         place ("previewVol", row1.removeFromRight (56));
         auto pv = row1.removeFromRight (90);
@@ -3392,11 +3395,18 @@ void FractalKeysEditor::timerCallback()
     }
 
     const int in = proc.lastInputNote.load(), out = proc.lastOutputNote.load();
-    if (in != lastIn || out != lastOut)
+    const int chordKey = proc.chordRoot.load() < 0 ? -1 : proc.chordRoot.load() * 1000 + proc.chordQuality.load() * 20 + proc.chordBass.load();
+    if (in != lastIn || out != lastOut || chordKey != lastChordKey)
     {
-        lastIn = in; lastOut = out;
-        statusLabel.setText (in < 0 ? U ("Spiel eine Taste…")
-                                    : U ("Taste ") + juce::String (midiNoteName (in)) + U ("  →  ") + juce::String (midiNoteName (out)),
+        lastIn = in; lastOut = out; lastChordKey = chordKey;
+        juce::String chordTxt;
+        if (chordKey >= 0)
+        {
+            psy::chord::Result r; r.root = proc.chordRoot.load(); r.quality = proc.chordQuality.load(); r.bass = proc.chordBass.load(); r.inversion = proc.chordInv.load();
+            chordTxt = U ("   ·   Akkord: ") + juce::String (psy::chord::name (r));
+        }
+        statusLabel.setText ((in < 0 ? U ("Spiel eine Taste…")
+                                     : U ("Taste ") + juce::String (midiNoteName (in)) + U ("  →  ") + juce::String (midiNoteName (out))) + chordTxt,
                              juce::dontSendNotification);
     }
 

@@ -353,7 +353,7 @@ private:
     juce::TextButton arpPower { "ARP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> arpPowerAtt;
     void stepParam (const char* id, int dir);
-    int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2;
+    int lastVersion = -1, lastStep = -2, lastIn = -2, lastOut = -2, lastChordKey = -2;
 
     void addCombo (const juce::String& id, const juce::String& text);
     void addKnob (const juce::String& id, const juce::String& text);

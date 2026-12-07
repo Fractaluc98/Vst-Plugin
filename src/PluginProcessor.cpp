@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "core/ChordDetect.h"
 
 using namespace psy;
 
@@ -227,6 +228,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("gThru", "Generatoren: eigene Taste hören", false);
     boolean ("gTracks", "Generatoren-Export: eine Spur pro Generator", true);
     boolean ("vTracks", "Stimmen-Export: eine Spur pro Stimme", true);
+    choice ("inRoot", "Eingang: Grundton", { "Erste Taste", "Tiefste Taste", "Akkord-Grundton", "Letzte Taste" }, 0);
     for (int k = 1; k <= kNumGen; ++k)
     {
         const juce::String p = "g" + juce::String (k);
@@ -1040,7 +1042,7 @@ void FractalKeysProcessor::runGenerators (double beatFrom, double beatTo, int sa
     emitGenOffs (sampleFrom, sampleTo);
     const auto& keys = activeKeys();
     int root = -1;
-    if (! keys.empty()) root = keys.front().inNote;
+    if (! keys.empty()) root = inputRootNote (keys);
     else if (flag ("gAuto") && hostPlaying) root = 60 + currentKey().root + (baseOctave() - 3) * 12;
     if (root < 0) { gRunning = false; gPlayPos = -1.0; return; }
 
@@ -1186,7 +1188,7 @@ void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleF
     };
     if (! hRunning)
     {
-        hRoot = keys.front().inNote;
+        hRoot = inputRootNote (keys);
         hPass = 0;
         build (0);
         hRunning = true;
@@ -1313,7 +1315,7 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
     };
     if (! jRunning)
     {
-        jRootNote = keys.front().inNote + 12 * param ("journeyOct");
+        jRootNote = inputRootNote (keys) + 12 * param ("journeyOct");
         jPass = 0;
         jRebuild = false;
         buildEvents (0);
@@ -1923,6 +1925,27 @@ void FractalKeysProcessor::voicesDemo()
         if (v == 0) lead = vRt[0].motif;
         vView.motifs[(size_t) v] = vRt[(size_t) v].motif;
         vView.pos[(size_t) v] = 3;
+    }
+}
+
+// MIDI-Eingang: welcher gehaltene Ton ist der Grundton? (Erste / Tiefste / Akkord-Grundton / Letzte)
+int FractalKeysProcessor::inputRootNote (const std::vector<HeldKey>& keys) const
+{
+    if (keys.empty()) return -1;
+    switch (param ("inRoot"))
+    {
+        case 1: { int lo = 127; for (auto& k : keys) lo = std::min (lo, k.inNote); return lo; }
+        case 2:
+        {
+            std::vector<int> ns; int lo = 127;
+            for (auto& k : keys) { ns.push_back (k.inNote); lo = std::min (lo, k.inNote); }
+            const auto r = psy::chord::detect (ns);
+            if (r.root < 0) return keys.front().inNote;
+            int n = lo - psy::posMod (lo - r.root, 12);   // Grundton im Bassbereich (≤ tiefste Taste)
+            return juce::jlimit (0, 127, n);
+        }
+        case 3: return keys.back().inNote;
+        default: return keys.front().inNote;
     }
 }
 
@@ -2575,6 +2598,7 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     const bool wasEmpty = held.empty();
     const HeldKey hk { note, degree, vel, true };
     held.push_back (hk);
+    updateDetectedChord();
     if (flag ("latch"))
     {
         if (wasEmpty) latched.clear();
@@ -2662,6 +2686,16 @@ void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel
     directOut[(size_t) note].clear();
     if (dialogActive()) dialogNoteOff (note);
     arpSeqDirty = true;
+    updateDetectedChord();
+}
+
+void FractalKeysProcessor::updateDetectedChord()
+{
+    std::vector<int> ns;
+    for (auto& k : held) ns.push_back (k.inNote);
+    if (ns.size() < 2) { chordRoot = -1; return; }      // ein Ton = kein Akkord
+    const auto r = psy::chord::detect (ns);
+    chordQuality = r.quality; chordBass = r.bass; chordInv = r.inversion; chordRoot = r.root;
 }
 
 void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
@@ -2905,7 +2939,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         progNextBeat = beatFrom;
     }
     if (progNextBeat < beatFrom - 8.0 || progNextBeat > beatTo + 8.0) progNextBeat = beatFrom;
-    const int transpose = keys.front().inNote - (60 + currentKey().root);
+    const int transpose = inputRootNote (keys) - (60 + currentKey().root);
     int guard = 0;
     while (progNextBeat < beatTo && guard++ < 64)
     {

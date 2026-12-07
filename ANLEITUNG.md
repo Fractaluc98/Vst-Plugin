@@ -209,13 +209,17 @@ Eine Taste halten = die ganze Geschichte der zwei Pole erklingt, auf deinem Ton,
 - Bassline: Noten markieren + **FILL** = in genau diesen Bereich kommt ein Bass-Fill (Art über den Regler „Bass-Fill“, Zufall = jedes Mal anders, manchmal als durchgehender Lauf).
 
 ## Seite ARP (eigene Seite, wie der Arp in Serum 2)
-Der Arp ist unabhängig: Oben **ARP** einschalten – er arpeggiert deine Tasten (NOTEN), Akkorde (AKKORDE), die Akkordfolge oder die **Stern-Reise** (jeder Ton/Zusammenklang der Reise wird arpeggiert). Aus = du hörst die Quelle unverändert.
+Der Arp ist unabhängig: Oben **ARP ON / ARP OFF** (grün = an, grau = aus) – bei OFF erzeugt der Arp keine Noten, normales Spielen geht weiter. Einschalten – er arpeggiert deine Tasten (NOTEN), Akkorde (AKKORDE), die Akkordfolge oder die **Stern-Reise** (jeder Ton/Zusammenklang der Reise wird arpeggiert). Aus = du hörst die Quelle unverändert.
 - **GLOBAL**: Bank ◀▶ (eigene Factory-Bänke: Basis, Psy/Hitech, Melodisch, Rhythmus), Launch Quant (wann der Arp startet), Latch.
 - **PATTERN**: Shape ◀▶ (Hoch, Runter, Hoch-Runter, Runter-Hoch, Zufall, Wie gespielt, Zusammenlaufend, Oktav-Pingpong), Tempo (BPM oder Hz), Oktaven, Triole, Punktiert.
 - **TRANSPOSE**: Richtung (Hoch, Runter, Hoch-Runter, Zufall), **Shift** = um wie viele Skalen-Stufen jeder neue Durchlauf verschoben wird, **Range** = nach wie vielen Durchläufen es wieder von vorn beginnt.
 - **PLAYBACK**: Thru (Originalnote klingt mit), Offset, Repeats (∞ oder Anzahl), Gate (Länge), Chance.
 - **RETRIGGER**: Launch (neue Phrase), Jede neue Note, Alle 1/2/4 Takte.
-- **STEPS** unten: bis 16 Steps, jeder mit eigener Aktion, Tempo, Chance, Oktave.
+- **STEPS** unten: bis 16 Steps, jeder mit eigener Aktion, Tempo (Global, 1/4 … 1/32, Triolen), Chance, Oktave.
+- **AN / AUS** pro Step: grün = aktiv, grau = aus (spielt nie), gelb = spielt gerade, rot = beim letzten Durchlauf durch die Chance übersprungen. Alt-Klick = alle Steps umschalten.
+- **Aktionen**: Weiter, Zurück, Gleich (Repeat), Zufall, Akkord, Pause (Rest), Halten (Hold), **Skip** (einen Ton überspringen), **Okt. hoch**, **Okt. runter**, **Spiegel** (Ton von der Gegenseite).
+- **Statusleiste** über den Steps: PATTERN, TRANSPOSE, PLAYBACK, RETRIG, HOLD, TRIPLET, DOTTED – grün = wirkt gerade, grau = aus (im Hz-Modus sind Triole/Punktiert aus, weil sie dort nicht wirken).
+- **RANDOMIZE** = neues Step-Pattern. **EVOLVE** = verändert einzelne Steps (je eine Eigenschaft), **EVO %** bestimmt wie viele – der Rest der Struktur bleibt. Ziehen oder Mausrad auf EVO.
 
 ## VERWANDELN (Generator → EXPERTE ▸ → VERWANDELN ▾)
 Formt die Melodie musikalisch um – mit Auswahl nur den markierten Bereich, sonst das ganze Pattern. Cmd+Z macht es rückgängig.

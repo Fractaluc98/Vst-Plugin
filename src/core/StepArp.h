@@ -9,17 +9,20 @@
 
 namespace psy
 {
-enum class ArpAction { Next = 0, Prev, Same, Random, Chord, Rest, Tie };
+// Reihenfolge nicht ändern (gespeicherte Projekte) – neue Aktionen nur hinten anhängen
+enum class ArpAction { Next = 0, Prev, Same, Random, Chord, Rest, Tie, Skip, OctUp, OctDown, Mirror };
 
 inline const std::vector<const char*>& arpActionNames()
 {
-    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten" };
+    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten",
+                                                "Skip", "Okt. hoch", "Okt. runter", "Spiegel" };
     return n;
 }
 // kurze Anzeige im Step-Feld
 inline const std::vector<const char*>& arpActionShort()
 {
-    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten" };
+    static const std::vector<const char*> n = { "Weiter", "Zurück", "Gleich", "Zufall", "Akkord", "Pause", "Halten",
+                                                "Skip", "Okt+", "Okt-", "Spiegel" };
     return n;
 }
 
@@ -31,6 +34,7 @@ struct ArpStepDef
     int rate = -1;         // -1 = globales Tempo, sonst Index in die Tempo-Liste
     float chance = 1.0f;   // 0..1
     int oct = 0;           // -2..+2
+    bool enabled = true;   // Step aus = spielt nie
 };
 
 struct ArpSettings
@@ -54,6 +58,8 @@ struct ArpEvent
     double gateBeats = 0.125;    // wie lang die Noten klingen
     bool tie = false;            // vorige Noten weiterklingen lassen
     int step = 0;
+    bool disabled = false;       // Step ist ausgeschaltet
+    bool skipped = false;        // durch die Chance übersprungen
 };
 
 class StepArpEngine
@@ -80,7 +86,8 @@ public:
         ev.gateBeats = ev.lengthBeats * std::clamp (s.gate, 0.02, 1.5);
 
         const int size = (int) pool.size();
-        if (! done && size > 0)
+        if (! st.enabled) ev.disabled = true;
+        if (! done && size > 0 && st.enabled)
         {
             auto advance = [&] (int dir)
             {
@@ -111,9 +118,14 @@ public:
                 }
                 case ArpAction::Rest: break;
                 case ArpAction::Tie:  ev.tie = true; break;
+                case ArpAction::Skip:   advance (1); advance (1); notes.push_back (pool[(size_t) ptr]); break;   // einen Ton überspringen
+                case ArpAction::OctUp:  advance (1); notes.push_back (pool[(size_t) ptr] + 12); break;
+                case ArpAction::OctDown: advance (1); notes.push_back (pool[(size_t) ptr] - 12); break;
+                case ArpAction::Mirror: advance (1); notes.push_back (pool[(size_t) (size - 1 - ptr)]); break;    // Spiegelbild der Position
             }
 
             const bool play = uni (rng) < st.chance * s.chance;
+            ev.skipped = ! play && (! notes.empty() || action == ArpAction::Tie);
             if (play)
             {
                 const int trans = transposeAmount (s, rng);

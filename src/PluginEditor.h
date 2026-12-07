@@ -93,11 +93,16 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum Row { RowNumber, RowAction, RowRate, RowChance, RowOct, RowPreview, RowNone };
-    struct Layout { float colW, x0; juce::Rectangle<float> rows[6]; };
+    enum Row { RowStatus, RowNumber, RowEnable, RowAction, RowRate, RowChance, RowOct, RowPreview, RowNone };
+    static constexpr int numRows = 8;
+    struct Layout { float colW, x0; juce::Rectangle<float> rows[numRows]; };
+    // Statusleiste: 7 Anzeigen + RANDOMIZE / EVOLVE / Evolution-Anteil
+    struct StatusLayout { juce::Rectangle<float> chips[7], randomize, evolve, amount; };
+    StatusLayout statusLayout() const;
     Layout layout() const;
     Row rowAt (juce::Point<float>, int& col) const;
     void setStepParam (int step, const char* field, float value);
+    void setParamValue (const char* id, float value);
     float stepParam (int step, const char* field) const;
     int dragCol = -1;
     Row dragRow = RowNone;

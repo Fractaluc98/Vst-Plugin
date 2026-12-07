@@ -798,10 +798,30 @@ ArpStepView::Layout ArpStepView::layout() const
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     L.x0 = r.getX() + 72.0f;                  // links: Zeilen-Beschriftung
     L.colW = (r.getRight() - L.x0) / (float) psy::kMaxArpSteps;
-    const float heights[] = { 24.0f, 40.0f, 24.0f, 70.0f, 24.0f };
-    for (int i = 0; i < 5; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
+    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f };
+    for (int i = 0; i < 7; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
     L.rows[RowPreview] = r;
     return L;
+}
+
+ArpStepView::StatusLayout ArpStepView::statusLayout() const
+{
+    StatusLayout S;
+    auto r = layout().rows[RowStatus].withTrimmedLeft (4.0f).withTrimmedRight (2.0f).reduced (0.0f, 1.0f);
+    S.amount = r.removeFromRight (78.0f); r.removeFromRight (4.0f);
+    S.evolve = r.removeFromRight (70.0f); r.removeFromRight (4.0f);
+    S.randomize = r.removeFromRight (90.0f); r.removeFromRight (10.0f);
+    const float w = (r.getWidth() - 6.0f * 4.0f) / 7.0f;
+    for (auto& c : S.chips) { c = r.removeFromLeft (w); r.removeFromLeft (4.0f); }
+    return S;
+}
+
+namespace StepCol   // eindeutige Zustandsfarben für die Step-Schalter
+{
+    const juce::Colour on      { 0xff4ade80 };   // grün: aktiv
+    const juce::Colour off     { 0xff3a4660 };   // grau: aus
+    const juce::Colour playing { 0xffffd23f };   // gelb: spielt gerade
+    const juce::Colour skipped { 0xffff5a5a };   // rot: durch Chance übersprungen
 }
 
 float ArpStepView::stepParam (int step, const char* field) const
@@ -824,8 +844,9 @@ ArpStepView::Row ArpStepView::rowAt (juce::Point<float> pos, int& col) const
 {
     const auto L = layout();
     col = (int) std::floor ((pos.x - L.x0) / L.colW);
+    if (pos.y >= L.rows[RowStatus].getY() && pos.y < L.rows[RowStatus].getBottom()) return RowStatus;
     if (col < 0 || col >= psy::kMaxArpSteps) return RowNone;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < numRows; ++i)
         if (pos.y >= L.rows[i].getY() && pos.y < L.rows[i].getBottom()) return (Row) i;
     return RowNone;
 }
@@ -847,10 +868,61 @@ void ArpStepView::paint (juce::Graphics& g)
     g.setColour (cyan.withAlpha (0.25f));
     g.drawRoundedRectangle (full.reduced (0.5f), 8.0f, 1.0f);
 
+    // ---- Statusleiste: zeigt immer den echten Zustand der Engine ----
+    {
+        const auto S = statusLayout();
+        const bool hz = proc.flag ("arpHzMode");
+        const int muster = proc.param ("arpMuster");
+        const int shift = proc.param ("arpShift");
+        const int retrig = proc.param ("arpRetrig");
+        static const char* retrigShort[] = { "Launch", "jede Note", "1 Takt", "2 Takte", "4 Takte" };
+        struct Chip { juce::String label; bool active; };
+        const Chip chips[7] = {
+            { "PATTERN " + juce::String::fromUTF8 (muster == 0 ? "aus" : psy::musterNames()[(size_t) juce::jlimit (0, 6, muster)]).upToFirstOccurrenceOf (" ", false, false), on && muster != 0 },
+            { "TRANSPOSE " + (shift == 0 ? juce::String ("0") : (shift > 0 ? "+" : "") + juce::String (shift)), on && shift != 0 },
+            { juce::String::fromUTF8 (playing >= 0 && on ? "PLAYBACK ▶" : "PLAYBACK"), on && playing >= 0 },
+            { juce::String ("RETRIG ") + retrigShort[juce::jlimit (0, 4, retrig)], on && retrig != 0 },
+            { "HOLD", proc.flag ("latch") },
+            { "TRIPLET", on && proc.flag ("arpTrip") && ! hz },     // im Hz-Modus wirkt Triole nicht -> aus
+            { "DOTTED", on && proc.flag ("arpDot") && ! hz } };
+        for (int i = 0; i < 7; ++i)
+        {
+            const auto c = S.chips[i];
+            g.setColour (chips[i].active ? StepCol::on.withAlpha (0.22f) : juce::Colour (0xff10182c));
+            g.fillRoundedRectangle (c, 4.0f);
+            g.setColour (chips[i].active ? StepCol::on : StepCol::off);
+            g.drawRoundedRectangle (c.reduced (0.5f), 4.0f, chips[i].active ? 1.4f : 0.8f);
+            g.fillEllipse (c.getX() + 6.0f, c.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.setColour (chips[i].active ? juce::Colours::white : dim.withAlpha (0.7f));
+            g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+            g.drawFittedText (chips[i].label, c.withTrimmedLeft (15.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+        }
+        auto button = [&] (juce::Rectangle<float> b, const juce::String& t, juce::Colour col)
+        {
+            g.setColour (col.withAlpha (0.25f));
+            g.fillRoundedRectangle (b, 4.0f);
+            g.setColour (col);
+            g.drawRoundedRectangle (b.reduced (0.5f), 4.0f, 1.2f);
+            g.setColour (juce::Colours::white);
+            g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.drawText (t, b, juce::Justification::centred);
+        };
+        button (S.randomize, "RANDOMIZE", magenta);
+        button (S.evolve, "EVOLVE", gold);
+        const float amt = proc.value ("arpEvoAmt");
+        g.setColour (juce::Colour (0xff10182c));
+        g.fillRoundedRectangle (S.amount, 4.0f);
+        g.setColour (gold.withAlpha (0.35f));
+        g.fillRoundedRectangle (S.amount.withWidth (S.amount.getWidth() * amt), 4.0f);
+        g.setColour (text);
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.drawText ("EVO " + juce::String (juce::roundToInt (amt * 100.0f)) + " %", S.amount, juce::Justification::centred);
+    }
+
     // Zeilen-Beschriftung mit Akzent
-    const char* rowNames[] = { "STEP", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "VORSCHAU" };
-    const juce::Colour rowCol[] = { dim, cyan, text, magenta, green, gold };
-    for (int i = 0; i < 6; ++i)
+    const char* rowNames[] = { "", "STEP", "AN / AUS", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "VORSCHAU" };
+    const juce::Colour rowCol[] = { dim, dim, StepCol::on, cyan, text, magenta, green, gold };
+    for (int i = 1; i < numRows; ++i)
     {
         const auto rr = L.rows[i];
         g.setColour (rowCol[i].withAlpha (0.9f));
@@ -863,7 +935,8 @@ void ArpStepView::paint (juce::Graphics& g)
 
     for (int c = 0; c < psy::kMaxArpSteps; ++c)
     {
-        const bool active = c < numSteps;
+        const bool enabled = stepParam (c, "E") > 0.5f;
+        const bool active = c < numSteps && enabled;
         const float x = L.x0 + (float) c * L.colW;
         const bool isPlaying = on && active && c == playing;
         auto cell = [&] (int row) { return juce::Rectangle<float> (x + 2.5f, L.rows[row].getY(), L.colW - 5.0f, L.rows[row].getHeight()); };
@@ -895,12 +968,28 @@ void ArpStepView::paint (juce::Graphics& g)
             g.drawText (juce::String (c + 1), rn.withTrimmedBottom (d + 1.0f), juce::Justification::centred);
         }
 
+        // Step an/aus: grün aktiv, grau aus, gelb spielt, rot durch Chance übersprungen
+        {
+            auto re = cell (RowEnable).reduced (3.0f, 2.0f);
+            const int result = proc.arpStepResult[(size_t) c].load();
+            const auto col = ! enabled ? StepCol::off
+                           : isPlaying ? (result == 2 ? StepCol::skipped : StepCol::playing)
+                           : (on && c < numSteps && result == 2) ? StepCol::skipped
+                           : c < numSteps ? StepCol::on : StepCol::off.withAlpha (0.6f);
+            g.setColour (col.withAlpha (enabled ? 0.9f : 0.55f));
+            g.fillRoundedRectangle (re, re.getHeight() * 0.5f);
+            g.setColour (enabled ? juce::Colour (0xff060a14) : dim);
+            g.setFont (juce::FontOptions (8.5f, juce::Font::bold));
+            g.drawText (enabled ? "ON" : "OFF", re, juce::Justification::centred);
+        }
+
         // Aktion: großes Symbol + Name
         const int act = (int) std::lround (stepParam (c, "A"));
         const juce::Colour actCol = act == (int) psy::ArpAction::Rest ? dim
                                   : act == (int) psy::ArpAction::Chord ? gold
                                   : act == (int) psy::ArpAction::Random ? magenta
-                                  : act == (int) psy::ArpAction::Tie ? green : cyan;
+                                  : act == (int) psy::ArpAction::Tie ? green
+                                  : act >= (int) psy::ArpAction::Skip ? gold : cyan;
         {
             auto rA = cell (RowAction).reduced (1.0f);
             g.setGradientFill (juce::ColourGradient (actCol.withAlpha ((isPlaying ? 0.55f : 0.22f) * alpha), rA.getX(), rA.getY(),
@@ -916,13 +1005,21 @@ void ArpStepView::paint (juce::Graphics& g)
                 case 3: for (int k = 0; k < 3; ++k) sym.addEllipse (ic.getX() + (float) k * 4.0f, ic.getY() + (k == 1 ? 0.0f : 5.0f), 3.6f, 3.6f); break;
                 case 4: for (int k = 0; k < 3; ++k) sym.addRoundedRectangle (ic.getX(), ic.getY() + (float) k * 3.6f, ic.getWidth(), 2.0f, 1.0f); break;
                 case 5: sym.addEllipse (ic.reduced (2.0f)); break;
+                case 7: sym.addTriangle (ic.getX(), ic.getBottom(), ic.getCentreX(), ic.getBottom(), ic.getX() + ic.getWidth() * 0.25f, ic.getY());
+                        sym.addTriangle (ic.getCentreX(), ic.getBottom(), ic.getRight(), ic.getBottom(), ic.getX() + ic.getWidth() * 0.75f, ic.getY()); break;
+                case 8: sym.addTriangle (ic.getX(), ic.getCentreY(), ic.getRight(), ic.getCentreY(), ic.getCentreX(), ic.getY() - 1.0f);
+                        sym.addRectangle (ic.getX(), ic.getBottom() - 2.0f, ic.getWidth(), 2.0f); break;
+                case 9: sym.addTriangle (ic.getX(), ic.getCentreY(), ic.getRight(), ic.getCentreY(), ic.getCentreX(), ic.getBottom() + 1.0f);
+                        sym.addRectangle (ic.getX(), ic.getY(), ic.getWidth(), 2.0f); break;
+                case 10: sym.addTriangle (ic.getX(), ic.getY(), ic.getCentreX() - 1.0f, ic.getCentreY(), ic.getX(), ic.getBottom());
+                         sym.addTriangle (ic.getRight(), ic.getY(), ic.getCentreX() + 1.0f, ic.getCentreY(), ic.getRight(), ic.getBottom()); break;
                 default: sym.addRoundedRectangle (ic.getX() - 2.0f, ic.getCentreY() - 1.2f, ic.getWidth() + 4.0f, 2.4f, 1.2f); break;
             }
             g.setColour (actCol.withAlpha (alpha));
             if (act == 5) g.strokePath (sym, juce::PathStrokeType (1.4f)); else g.fillPath (sym);
             g.setFont (juce::FontOptions (L.colW < 46.0f ? 8.5f : 9.5f, juce::Font::bold));
             g.setColour ((isPlaying ? juce::Colours::white : text).withAlpha (0.9f * alpha));
-            g.drawText (juce::String::fromUTF8 (psy::arpActionNames()[(size_t) juce::jlimit (0, 6, act)]).toUpperCase(), rA,
+            g.drawText (juce::String::fromUTF8 (psy::arpActionShort()[(size_t) juce::jlimit (0, (int) psy::arpActionShort().size() - 1, act)]).toUpperCase(), rA,
                         juce::Justification::centred);
         }
 
@@ -1024,6 +1121,28 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
     dragCol = -1; dragRow = RowNone;
     if (row == RowNone) return;
 
+    if (row == RowStatus)
+    {
+        const auto S = statusLayout();
+        if (S.randomize.contains (e.position)) { const auto t = proc.arpRandomize(); if (onInfo) onInfo (t); repaint(); }
+        else if (S.evolve.contains (e.position)) { const auto t = proc.arpEvolve(); if (onInfo) onInfo (t); repaint(); }
+        else if (S.amount.contains (e.position))
+        {
+            dragRow = RowStatus; dragCol = 0;
+            setParamValue ("arpEvoAmt", juce::jlimit (0.0f, 1.0f, (e.position.x - S.amount.getX()) / S.amount.getWidth()));
+            if (onInfo) onInfo (juce::String::fromUTF8 ("Evolution: wie viel EVOLVE verändert – 0 % = nichts, 100 % = fast neu. Der Rest der Struktur bleibt."));
+        }
+        return;
+    }
+    if (row == RowEnable)
+    {
+        const bool now = stepParam (col, "E") > 0.5f;
+        if (e.mods.isAltDown()) for (int st = 0; st < psy::kMaxArpSteps; ++st) setStepParam (st, "E", now ? 0.0f : 1.0f);
+        else setStepParam (col, "E", now ? 0.0f : 1.0f);
+        if (onInfo) onInfo (juce::String ("Step ") + juce::String (col + 1) + (now ? juce::String::fromUTF8 (" aus – spielt keine Noten.") : juce::String::fromUTF8 (" an.")));
+        return;
+    }
+
     if (row == RowNumber)   // Klick auf die Nummer = Anzahl Steps
     {
         if (auto* prm = proc.apvts.getParameter ("arpSteps"))
@@ -1043,7 +1162,9 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
         if (row == RowAction)
         {
             static const char* help[] = { "nächster Ton", "voriger Ton", "Ton wiederholen", "zufälliger Ton",
-                                          "alle Töne zusammen", "nichts spielen", "vorige Note weiterklingen" };
+                                          "alle Töne zusammen", "nichts spielen", "vorige Note weiterklingen",
+                                          "einen Ton überspringen", "nächster Ton eine Oktave höher", "nächster Ton eine Oktave tiefer",
+                                          "Ton von der Gegenseite (gespiegelt)" };
             for (int i = 0; i < (int) psy::arpActionNames().size(); ++i)
                 m.addItem (i + 1, juce::String::fromUTF8 (psy::arpActionNames()[(size_t) i]) + juce::String::fromUTF8 ("  –  ") + juce::String::fromUTF8 (help[i]), true, i == cur);
         }
@@ -1081,9 +1202,26 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
     }
 }
 
+void ArpStepView::setParamValue (const char* id, float v)
+{
+    if (auto* prm = proc.apvts.getParameter (id))
+    {
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+        prm->endChangeGesture();
+    }
+    repaint();
+}
+
 void ArpStepView::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragCol < 0) return;
+    if (dragRow == RowStatus)
+    {
+        const auto S = statusLayout();
+        setParamValue ("arpEvoAmt", std::round (juce::jlimit (0.0f, 1.0f, (e.position.x - S.amount.getX()) / S.amount.getWidth()) * 20.0f) / 20.0f);
+        return;
+    }
     if (dragRow == RowChance)
     {
         const auto L = layout();
@@ -1106,7 +1244,9 @@ void ArpStepView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
     int col = -1;
     const Row row = rowAt (e.position, col);
     const int dir = w.deltaY > 0 ? 1 : -1;
-    if (row == RowAction)
+    if (row == RowStatus && statusLayout().amount.contains (e.position))
+        setParamValue ("arpEvoAmt", juce::jlimit (0.0f, 1.0f, proc.value ("arpEvoAmt") + 0.05f * (float) dir));
+    else if (row == RowAction)
         setStepParam (col, "A", (float) posMod ((int) std::lround (stepParam (col, "A")) + dir, (int) psy::arpActionNames().size()));
     else if (row == RowRate)
         setStepParam (col, "R", (float) juce::jlimit (0, 7, (int) std::lround (stepParam (col, "R")) + dir));
@@ -1172,9 +1312,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addAndMakeVisible (modeButtons[i]);
     }
     arpButton.setClickingTogglesState (true);
-    arpButton.setColour (juce::TextButton::buttonOnColourId, gold);
+    arpButton.setColour (juce::TextButton::buttonOnColourId, StepCol::on);
     arpButton.setColour (juce::TextButton::textColourOnId, bg);
+    arpButton.setColour (juce::TextButton::buttonColourId, StepCol::off);
+    arpButton.setColour (juce::TextButton::textColourOffId, dim);
+    // ARP MASTER: zeigt immer den echten Zustand (Text + Farbe)
+    arpButton.onStateChange = [this]
+    {
+        const auto t = arpButton.getToggleState() ? U ("ARP ON") : U ("ARP OFF");
+        if (arpButton.getButtonText() != t) arpButton.setButtonText (t);
+        const auto t2 = arpButton.getToggleState() ? U ("ON") : U ("OFF");
+        if (arpPower.getButtonText() != t2) arpPower.setButtonText (t2);
+    };
     arpButtonAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpButton);
+    arpButton.setButtonText (arpButton.getToggleState() ? U ("ARP ON") : U ("ARP OFF"));
     arpButton.onClick = [this]
     {
         showInfo (arpButton.getToggleState() ? U ("ARP an: gehaltene Noten bzw. Akkorde werden arpeggiert (in NOTEN und AKKORDE).")
@@ -1250,7 +1401,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         arpShapeNext.onClick = [this] { stepParam ("arpMode", 1); };
         for (auto* b : { &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext }) addChildComponent (*b);
         arpPower.setClickingTogglesState (true);
-        arpPower.setColour (juce::TextButton::buttonOnColourId, magenta);
+        arpPower.setColour (juce::TextButton::buttonOnColourId, StepCol::on);
+        arpPower.setColour (juce::TextButton::buttonColourId, StepCol::off);
+        arpPower.setColour (juce::TextButton::textColourOffId, dim);
         arpPower.setColour (juce::TextButton::textColourOnId, bg);
         arpPower.setTooltip (U ("Arp an/aus – arbeitet mit Tasten, Akkorden, Akkordfolge und der Stern-Reise"));
         arpPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpPower);

@@ -171,6 +171,11 @@ public:
     psy::ArpSettings currentArpSettings() const;
     std::vector<psy::NoteEvent> renderArp (double totalBeats, uint32_t seed) const;   // Vorschau / Export
     std::atomic<int> playingArpStep { -1 };
+    std::array<std::atomic<int>, psy::kMaxArpSteps> arpStepResult {};   // letzter Durchlauf: 0 aus/–, 1 gespielt, 2 durch Chance übersprungen
+    bool arpIsPlaying() const { return playingArpStep.load() >= 0; }
+    juce::String arpRandomize();
+    juce::String arpEvolve();
+    void writeArpStep (int i, const psy::ArpStepDef& d);
 
     static juce::StringArray rateNames();
     static double rateToBeats (int index);

@@ -32,5 +32,25 @@ int main()
     // Chance 0
     ArpSettings z; z.chance = 0.0f; e.reset (z);
     assert (e.next (pool, z, key, rng, rb).notes.empty());
+    // neue Aktionen: Skip, Oktave hoch/runter, Spiegel; Step aus; Chance-Sprung wird gemeldet
+    {
+        std::vector<int> pl { 60, 62, 64, 65, 67 };
+        ArpSettings q; q.numSteps = 1;
+        auto first = [&] (ArpAction a) { q.steps[0].action = (int) a; StepArpEngine en; en.reset (q); return en.next (pl, q, key, rng, rb); };
+        assert (first (ArpAction::Skip).notes.at (0) == 62);       // 60 übersprungen -> 62
+        assert (first (ArpAction::OctUp).notes.at (0) == 72);
+        assert (first (ArpAction::OctDown).notes.at (0) == 48);
+        assert (first (ArpAction::Mirror).notes.at (0) == 67);     // Position 0 gespiegelt = letzter Ton
+        q.steps[0].action = (int) ArpAction::Next; q.steps[0].enabled = false;
+        StepArpEngine en; en.reset (q);
+        for (int i = 0; i < 5; ++i) { auto ev = en.next (pl, q, key, rng, rb); assert (ev.notes.empty() && ev.disabled && ! ev.skipped); }
+        q.steps[0].enabled = true; q.steps[0].chance = 0.0f; en.reset (q);
+        auto ev = en.next (pl, q, key, rng, rb);
+        assert (ev.notes.empty() && ev.skipped && ! ev.disabled);
+        // Skip läuft weiter durch den Pool (jeder zweite Ton)
+        q.steps[0].chance = 1.0f; q.steps[0].action = (int) ArpAction::Skip; en.reset (q);
+        std::vector<int> sk; for (int i = 0; i < 4; ++i) sk.push_back (en.next (pl, q, key, rng, rb).notes.at (0));
+        assert ((sk == std::vector<int> { 62, 65, 60, 64 }));
+    }
     std::puts ("arp ok");
 }

@@ -86,6 +86,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("arpRetrig", "Arp: Retrigger", StringArray { "Launch (neue Phrase)", "Jede neue Note", "Alle 1 Takt", "Alle 2 Takte", "Alle 4 Takte" }, 0);
     choice ("arpLaunchQ", "Arp: Launch Quant", StringArray { "Aus", "1/16", "1/8", "1/4", "1 Takt" }, 1);
     boolean ("arpTrip", "Arp: Triole", false);
+    real ("arpEvoAmt", "Arp: Evolution", 0.0f, 1.0f, 0.3f);
     boolean ("arpDot", "Arp: Punktiert", false);
     boolean ("arpHzMode", "Arp: Hz statt BPM", false);
     real ("arpHz", "Arp-Tempo (Hz)", 0.5f, 32.0f, 8.0f);
@@ -103,6 +104,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
                                                           NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
             l.add (std::make_unique<AudioParameterInt> (ParameterID { "arpS" + String (i) + "O", 1 }, "Step " + n + " Oktave",
                                                         -2, 2, 0));
+            l.add (std::make_unique<AudioParameterBool> (ParameterID { "arpS" + String (i) + "E", 1 }, "Step " + n + " an", true));
         }
     }
 
@@ -614,9 +616,79 @@ juce::String FractalKeysProcessor::loadArpBank (int index)
         setP (id + "R", (float) (st.rate + 1));
         setP (id + "C", st.chance);
         setP (id + "O", (float) st.oct);
+        setP (id + "E", 1.0f);
     }
     apvts.state.setProperty ("arpBank", index, nullptr);
     return juce::String::fromUTF8 ("Arp-Bank geladen: ") + juce::String::fromUTF8 (b.name);
+}
+
+// ---- Arp: RANDOMIZE / EVOLVE (GUI-Thread) ----
+static psy::ArpStepDef randomArpStep (juce::Random& r)
+{
+    psy::ArpStepDef d;
+    // musikalisch gewichtet: meist Weiter, dazu Wiederholung, Sprünge, Pausen, selten Akkord
+    static const int actions[] = { 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 5, 6, 7, 8, 9, 10, 4 };
+    d.action = actions[r.nextInt ((int) (sizeof (actions) / sizeof (actions[0])))];
+    const float t = r.nextFloat();
+    d.rate = t < 0.75f ? -1 : t < 0.88f ? 5 : t < 0.95f ? 4 : 2;        // meist global, manchmal 1/32 bzw. Triolen
+    d.chance = r.nextFloat() < 0.7f ? 1.0f : 0.5f + 0.05f * (float) r.nextInt (8);
+    const float o = r.nextFloat();
+    d.oct = o < 0.8f ? 0 : o < 0.92f ? 1 : -1;
+    d.enabled = r.nextFloat() > 0.08f;
+    return d;
+}
+
+void FractalKeysProcessor::writeArpStep (int i, const psy::ArpStepDef& d)
+{
+    auto setP = [this] (const juce::String& id, float v)
+    {
+        if (auto* prm = apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    };
+    const juce::String id = "arpS" + juce::String (i);
+    setP (id + "A", (float) d.action);
+    setP (id + "R", (float) (d.rate + 1));
+    setP (id + "C", d.chance);
+    setP (id + "O", (float) d.oct);
+    setP (id + "E", d.enabled ? 1.0f : 0.0f);
+}
+
+juce::String FractalKeysProcessor::arpRandomize()
+{
+    auto& r = juce::Random::getSystemRandom();
+    const int n = juce::jlimit (1, kMaxArpSteps, param ("arpSteps"));
+    for (int i = 0; i < kMaxArpSteps; ++i)
+    {
+        auto d = randomArpStep (r);
+        if (i == 0) { d.action = 0; d.enabled = true; d.chance = 1.0f; }   // Step 1 trägt immer den Grundton
+        writeArpStep (i, d);
+    }
+    return U8 ("RANDOMIZE: neues Step-Pattern über ") + juce::String (n) + U8 (" Steps.");
+}
+
+juce::String FractalKeysProcessor::arpEvolve()
+{
+    auto& r = juce::Random::getSystemRandom();
+    const float amt = value ("arpEvoAmt");
+    const auto s = currentArpSettings();
+    int changed = 0;
+    for (int i = 0; i < s.numSteps; ++i)
+    {
+        if (r.nextFloat() >= amt) continue;              // dieser Step bleibt wie er ist
+        auto d = s.steps[i];
+        const auto fresh = randomArpStep (r);
+        switch (r.nextInt (4))                           // nur EINE Eigenschaft ändern – die Struktur bleibt erkennbar
+        {
+            case 0: d.action = fresh.action; break;
+            case 1: d.rate = fresh.rate; break;
+            case 2: d.chance = fresh.chance; break;
+            default: d.oct = fresh.oct; break;
+        }
+        if (i == 0) d.enabled = true;
+        writeArpStep (i, d);
+        ++changed;
+    }
+    return U8 ("EVOLVE: ") + juce::String (changed) + U8 (" von ") + juce::String (s.numSteps)
+           + U8 (" Steps leicht verändert (Evolution ") + juce::String (juce::roundToInt (amt * 100.0f)) + " %).";
 }
 
 juce::String FractalKeysProcessor::loadBassPreset (int index)
@@ -2120,6 +2192,7 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
         s.steps[i].rate   = (int) std::lround (apvts.getRawParameterValue (b + "R")->load()) - 1;
         s.steps[i].chance = apvts.getRawParameterValue (b + "C")->load();
         s.steps[i].oct    = (int) std::lround (apvts.getRawParameterValue (b + "O")->load());
+        s.steps[i].enabled = apvts.getRawParameterValue (b + "E")->load() > 0.5f;
     }
     return s;
 }
@@ -2200,6 +2273,7 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
         if (arpEngine.finished()) { arpNextBeat += s.globalBeats; playingArpStep = -1; continue; }
         const auto ev = arpEngine.next (arpSeq, s, key, arpRng, [] (int r) { return rateToBeats (r); });
         playingArpStep = ev.step;
+        arpStepResult[(size_t) juce::jlimit (0, kMaxArpSteps - 1, ev.step)] = ev.disabled ? 0 : ev.skipped ? 2 : 1;
         if (ev.tie)
         {
             // Halten: die vorigen Noten klingen einen Step länger

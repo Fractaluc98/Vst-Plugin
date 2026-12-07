@@ -2084,6 +2084,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("musterMode", U ("Skalen-Modus"));
     addKnob ("journeyRate", U ("Reise-Tempo"));
     // KOSMOS-Spieler
+    addToggle ("kzThru", U ("Eigene Taste hören"));
     addKnob ("mzRate", U ("Tempo"));
     addCombo ("mzDir", U ("Richtung"));
     addCombo ("mzFig", U ("Figur"));
@@ -4307,7 +4308,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     chordWheel.setVisible (false);
     progStrip.setVisible (false);
     for (auto* b : { &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle }) b->setVisible (false);
-    static const char* kzIds[] = { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing" };
+    static const char* kzIds[] = { "mzRate", "mzDir", "mzFig", "mzRhy", "mzChaos", "mzEvo", "mzDens", "mzLen", "mzGate", "mzOct", "mzSwing", "kzThru" };
     for (auto* id : kzIds) showCtrl (id, false);
     kzDiceButton.setVisible (false);
     kzPanel = {};
@@ -4369,65 +4370,45 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 kzDiceButton.setVisible (true);
             }
             // nur zeigen, was beim gewählten Muster hörbar etwas ändert
-            showCtrl ("musterRay", mu == (int) psy::Muster::Stern);
+            showCtrl ("musterRay", false);   // ändert im Original-Klang nichts Hörbares
             showCtrl ("musterMessiaen", mu == (int) psy::Muster::Messiaen);
             showCtrl ("musterPole", ! reise && ! klassisch && ! kreise);
             showCtrl ("musterMode", ! klassisch && ! helix && ! kreise);
-            for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve",
-                              "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold" }) showCtrl (id, reise);
+            for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, reise);
+            for (auto* id : { "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold" }) showCtrl (id, false);   // Reise 2.0: vorerst aus (Original-Klang)
             for (auto& b : chapterButtons) b.setVisible (reise);
             jDiceButton.setVisible (reise);
-            for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (reise);
-            auto left = a.removeFromLeft (reise ? 300 : 250);
+            for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
+            auto left = a.removeFromLeft (250);
             a.removeFromLeft (10);
             place ("arpMuster", left.removeFromTop (46));
             left.removeFromTop (6);
             if (reise)
             {
-                auto b1 = left.removeFromTop (30);
-                const int bw = b1.getWidth() / 3;
-                jNewTrip.setBounds (b1.removeFromLeft (bw).reduced (1, 1));
-                jDiceButton.setBounds (b1.removeFromLeft (bw).reduced (1, 1));
-                jWarp.setBounds (b1.reduced (1, 1));
-                left.removeFromTop (4);
-                auto b2 = left.removeFromTop (26);
-                jPrev.setBounds (b2.removeFromLeft (26).reduced (0, 1));
-                jFavMenu.setBounds (b2.removeFromRight (70).reduced (0, 1));
-                b2.removeFromRight (2);
-                jFav.setBounds (b2.removeFromRight (54).reduced (0, 1));
-                jNext.setBounds (b2.removeFromRight (26).reduced (0, 1));
-                jTripName.setBounds (b2);
-                jTripName.setText (proc.value ("journeyVar") > 0.001f ? FractalKeysProcessor::journeyName (proc.jSeed.load()) : U ("Klassische Reise"), juce::dontSendNotification);
-                left.removeFromTop (6);
+                // Stern-Reise wie im Original (Klassik): Länge, Tempo, Oktave, Chaos, NEU WÜRFELN, Entwickeln, Cluster weich, 7 Kapitel
                 place ("journeyBars", left.removeFromTop (46));
-                left.removeFromTop (4);
-                const int kw = left.getWidth() / 3;
+                left.removeFromTop (6);
                 auto kn = left.removeFromTop (84);
-                place ("journeyRate", kn.removeFromLeft (kw));
-                if (proc.param ("journeyRate") >= 6) { place ("journeyMs", kn.removeFromLeft (kw)); showCtrl ("journeyOct", false); }
-                else { showCtrl ("journeyMs", false); place ("journeyOct", kn.removeFromLeft (kw)); }
-                place ("journeyChaos", kn.removeFromLeft (kw));
+                place ("journeyRate", kn.removeFromLeft (92));
+                if (proc.param ("journeyRate") >= 6) place ("journeyMs", kn.removeFromLeft (92));
+                else { showCtrl ("journeyMs", false); place ("journeyOct", kn.removeFromLeft (92)); }
                 left.removeFromTop (4);
-                auto kv = left.removeFromTop (84);
-                for (auto* id : { "journeyVar", "journeyArc", "journeyMotif" }) place (id, kv.removeFromLeft (kw));
+                auto kc = left.removeFromTop (84);
+                place ("journeyChaos", kc.removeFromLeft (92));
+                if (proc.param ("journeyRate") >= 6) place ("journeyOct", kc.removeFromLeft (92));
                 left.removeFromTop (4);
-                auto t1 = left.removeFromTop (24);
-                place ("journeyEndless", t1.removeFromLeft (t1.getWidth() / 2));
-                place ("journeyHold", t1);
-                auto t2 = left.removeFromTop (24);
-                place ("journeyEvolve", t2.removeFromLeft (t2.getWidth() / 2));
-                place ("journeySoft", t2);
-                left.removeFromTop (4);
+                jDiceButton.setBounds (left.removeFromTop (30).reduced (0, 1));
+                left.removeFromTop (2);
+                place ("journeyEvolve", left.removeFromTop (26));
+                place ("journeySoft", left.removeFromTop (26));
                 place ("musterMode", left.removeFromTop (46));
-                // Kapitel: 1–7 klassisch, 8–13 neu
-                auto chap = a.removeFromBottom (54);
+                auto chap = a.removeFromBottom (30);
                 a.removeFromBottom (6);
-                auto c1 = chap.removeFromTop (26), c2 = chap.withTrimmedTop (2);
-                const int cw1 = c1.getWidth() / 7;
+                const int cw = chap.getWidth() / psy::journey::classicChapters;
                 for (int c = 0; c < psy::journey::numChapters; ++c)
                 {
-                    auto& row = c < psy::journey::classicChapters ? c1 : c2;
-                    chapterButtons[c].setBounds (row.removeFromLeft (cw1).reduced (2, 0));
+                    chapterButtons[c].setVisible (c < psy::journey::classicChapters);
+                    if (c < psy::journey::classicChapters) chapterButtons[c].setBounds (chap.removeFromLeft (cw).reduced (2, 0));
                 }
             }
             else if (helix)
@@ -4460,10 +4441,12 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             }
             else
             {
-                if (mu == (int) psy::Muster::Stern) { place ("musterRay", left.removeFromTop (46)); left.removeFromTop (6); }
                 if (mu == (int) psy::Muster::Messiaen) { place ("musterMessiaen", left.removeFromTop (46)); left.removeFromTop (6); }
                 if (! klassisch && ! kreise) { left.removeFromTop (4); place ("musterPole", left.removeFromTop (26)); }
                 if (! klassisch && ! kreise) place ("musterMode", left.removeFromTop (46));
+                left.removeFromTop (6);
+                place ("kzThru", left.removeFromTop (26));
+                showCtrl ("kzThru", kosmosPlayerShown);
                 kzInfo = left.removeFromTop (220).withTrimmedTop (10);
             }
             musterView.setBounds (a);

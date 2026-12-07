@@ -343,6 +343,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("helixTwoTracks", "Helix-Export: 2 Spuren", true);
     // ---- KOSMOS-Spieler: Muster spielen ohne ARP ----
     boolean ("kosmosOn", "KOSMOS-Seite aktiv", false);
+    boolean ("kzThru", "KOSMOS: eigene Taste hören", false);
     choice ("mzRate", "Kosmos: Tempo", kosmosRateNames(), 3);
     choice ("mzDir", "Kosmos: Richtung", toSA (psy::kosmos::directionNames()), 0);
     choice ("mzFig", "Kosmos: Figur", toSA (psy::kosmos::figureNames()), 0);
@@ -1962,16 +1963,17 @@ psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
     static const int bars[] = { 0, 1, 2, 4, 8 };
     s.barsPerChapter = bars[juce::jlimit (0, 4, param ("journeyBars"))];
     s.chapterMask = 0;
-    for (int c = 0; c < psy::journey::numChapters; ++c)
+    for (int c = 0; c < psy::journey::classicChapters; ++c)   // Original-Reise: Kapitel 1–7
         if (flag (("jCh" + juce::String (c)).toRawUTF8())) s.chapterMask |= 1u << c;
     s.softCluster = flag ("journeySoft");
     s.scaleMode = param ("musterMode");
     s.chaos = value ("journeyChaos");
     s.seed = jSeed.load();
-    s.variety = value ("journeyVar");
-    s.arc = value ("journeyArc");
-    s.motif = value ("journeyMotif");
-    s.endless = flag ("journeyEndless");
+    // Reise 2.0 (Vielfalt/Bogen/Leitmotiv/endlos) vorerst aus: Original-Klang der Stern-Reise
+    s.variety = 0.0f;
+    s.arc = 0.0f;
+    s.motif = 0.0f;
+    s.endless = false;
     return s;
 }
 
@@ -2037,7 +2039,7 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
     int vMin = param ("velMin"), vMax = param ("velMax");
     if (vMin > vMax) std::swap (vMin, vMax);
     const float held = keys.back().velocity;
-    const bool hold = flag ("journeyHold");
+    const bool hold = false;   // Reise 2.0 vorerst aus
     const int follow = chordFollowShift();
     // WARP: sofort (ab dem nächsten Schlag) ins nächste Kapitel
     if (jWarpReq.exchange (false) && ! jEvents.empty())
@@ -2070,7 +2072,7 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
             jStartBeat += jTotal;
             jNext = 0;
             // Entwickeln: jeder Durchlauf ein Stück anders (mit Chaos) – endlos: immer
-            if (flag ("journeyEndless") || (flag ("journeyEvolve") && value ("journeyChaos") > 0.001f))
+            if (flag ("journeyEvolve") && value ("journeyChaos") > 0.001f)
             {
                 buildEvents (++jPass);
                 if (jEvents.empty() || jTotal <= 0.0) { jRunning = false; break; }
@@ -3604,6 +3606,17 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
     {
         dialogNoteOn (note, vel);
         if (flag ("dlgThru") && param ("dlgMode") != 1)
+        {
+            const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
+            directOut[(size_t) note] = { out };
+            directNoteOn (out, vel, sample, channel);
+        }
+        return;
+    }
+    if (kosmosActive() && ! flag ("arpOn") && ! progressionActive())
+    {
+        // KOSMOS: die Taste ist nur Grundton – zu hören ist nur die Melodie (optional die Taste selbst)
+        if (flag ("kzThru"))
         {
             const int out = (km == KeyMapMode::Off) ? note : key.degreeToNote (degree);
             directOut[(size_t) note] = { out };

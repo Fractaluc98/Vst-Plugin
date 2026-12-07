@@ -2171,7 +2171,8 @@ std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int trans
     const auto prog = getProgression();
     if (prog.empty()) return {};
     const auto& c = prog[(size_t) posMod (idx, (int) prog.size())];
-    if (progRunning && posMod (idx, (int) prog.size()) == progLastIdx && ! progVoicing.empty()) return progVoicing;
+    // gerade klingender Akkord – mit KREATIV (Spannung, Voicing, Evolution, Chaos), damit der ARP dieselben Akkorde spielt
+    if (progRunning && posMod (idx, (int) prog.size()) == progLastIdx && ! progVoicing.empty()) return progPlay.empty() ? progVoicing : progPlay;
     return psy::harmony::voiceLead (c, {}, 57 + transpose);
 }
 

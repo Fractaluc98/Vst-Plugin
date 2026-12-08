@@ -113,12 +113,13 @@ struct DesignGallery : juce::Component
             const auto rp = k4.getRotaryParameters();
             auto ang = [&] (float v) { return rp.startAngleRadians + v * (rp.endAngleRadians - rp.startAngleRadians); };
             juce::Path arc; arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, ang (0.6f), ang (1.0f), true);
-            const juce::Colour lc (0xff9b7bff);
+            const juce::Colour lc (Design::C::mod);
             g.setColour (lc.withAlpha (0.9f)); g.strokePath (arc, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         struct Sw { const char* n; juce::Colour c; };
-        const Sw sw[] = { { "bg", C::bg }, { "surface", C::surface }, { "raised", C::raised }, { "hover", C::hover }, { "border", C::border }, { "borderStrong", C::borderStrong },
-                          { "text", C::text }, { "textDim", C::textDim }, { "textMute", C::textMute }, { "accent", C::accent }, { "gold", C::gold }, { "danger", C::danger } };
+        const Sw sw[] = { { "Hintergrund", C::bg }, { "Flaeche", C::surface }, { "Titel/Feld", C::raised }, { "Spur", C::track }, { "Rand", C::borderStrong },
+                          { "Text", C::text }, { "Text gedaempft", C::textDim }, { "Hinweis", C::textMute }, { "Akzent", C::accent }, { "Modulation", C::mod },
+                          { "Gespielt", C::play }, { "Warnung", C::danger } };
         auto a = panelContent (pColours);
         const int w = a.getWidth() / 6;
         for (int j = 0; j < 12; ++j)

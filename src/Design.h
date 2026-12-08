@@ -1,4 +1,4 @@
-// FractalKeys Design-System (Masterplan V1.1, Phase 2)
+// FractalKeys Design-System (Masterplan V1.1, Phase 2; Werte nach Design-Vorschlag D1)
 // Eine Quelle für Farben, Schrift, Abstände, Ecken und das Zeichnen der Bedienelemente.
 // Regeln und Begründungen: docs/DESIGN.md. Zuerst nur auf der Musterseite EINSTELLUNGEN aktiv.
 #pragma once
@@ -6,21 +6,29 @@
 
 namespace Design
 {
-// ---------------- Farben: Nachtblau als Grund, Teal als Akzent, Gold nur für „ausgewählt“ ----------------
+// ---------------- Farben (D1): ein kühles Grau in 6 Stufen + 4 Signalfarben mit fester Bedeutung ----------------
+// Regel: Farbwerte stehen NUR hier. Komponenten benutzen Rollen, nie eigene Werte.
 namespace C
 {
-    const juce::Colour bg            { 0xff070b16 };   // Seitenhintergrund
-    const juce::Colour surface       { 0xff0c1324 };   // Bereich (Panel)
-    const juce::Colour raised        { 0xff141d33 };   // Bedienfläche (Taste, Menü, Knopf)
-    const juce::Colour hover         { 0xff1b2641 };   // Bedienfläche unter der Maus
-    const juce::Colour border        { 0xff1d2942 };   // feine Linie
-    const juce::Colour borderStrong  { 0xff2d3d60 };   // Linie von Bedienelementen, Regler-Spur
-    const juce::Colour text          { 0xffe6eefb };   // Werte, Beschriftung von Tasten
-    const juce::Colour textDim       { 0xff8b9ab8 };   // Regler-Namen, Bereichstitel
-    const juce::Colour textMute      { 0xff5f6d8a };   // Hinweise
-    const juce::Colour accent        { 0xff6fd6e4 };   // Teal: Wert, aktiv, an
-    const juce::Colour gold          { 0xffffcf6e };   // ausgewählte Seite / Auswahl
-    const juce::Colour danger        { 0xffe0566a };   // PANIC, Löschen
+    // Neutral – Helligkeitsstufen
+    const juce::Colour bg            { 0xff0c0f14 };   // N0 Hintergrund
+    const juce::Colour surface       { 0xff12161d };   // N1 Fläche eines Bereichs
+    const juce::Colour raised        { 0xff181d26 };   // N2 Titelzeile, Bedienfläche (Taste, Menü, Feld)
+    const juce::Colour track         { 0xff232a35 };   // N3 Regler-Spur, feine Linie
+    const juce::Colour borderStrong  { 0xff2e3643 };   // N4 Rand von Bedienelementen
+    const juce::Colour text          { 0xffe6eaf0 };   // N5 Text, Werte
+    const juce::Colour textDim       { 0xff9aa4b5 };   // Regler-Namen, Bereichstitel
+    const juce::Colour textMute      { 0xff5f6a7b };   // Hinweise, Beschriftung von Feldern
+    const juce::Colour hover         { 0xff1e242e };   // Bedienfläche unter der Maus (eine Stufe heller)
+    const juce::Colour border        = track;          // feine Linie
+    // Signalfarben – jede bedeutet überall dasselbe
+    const juce::Colour accent        { 0xff45c7f0 };   // Wert, aktiv, an
+    const juce::Colour mod           { 0xffa78bfa };   // nur Modulation und ihre Quellen (LFO)
+    const juce::Colour play          { 0xffffb648 };   // klingt gerade / Playhead
+    const juce::Colour danger        { 0xfff2605c };   // nur PANIC, Löschen, Fehler
+    const juce::Colour gold          = play;           // (alter Name, Phase 2)
+    // Zustände
+    inline juce::Colour disabled (juce::Colour c) { return c.withSaturation (c.getSaturation() * 0.2f).withAlpha (0.4f); }
 }
 
 // ---------------- Schrift ----------------
@@ -35,18 +43,24 @@ namespace T
     inline juce::Font titleFont() { return font (title, true).withExtraKerningFactor (0.08f); }
 }
 
-// ---------------- Abstände und Maße (4er-Raster) ----------------
+// ---------------- Abstände und Maße (D1): Grundeinheit 4 px ----------------
+// Abstände nur: 4 in der Gruppe, 8 zwischen Gruppen, 16 zwischen Hauptzonen; Innenrand eines Bereichs 12.
 namespace S
 {
+    constexpr int unit = 4;
     constexpr int xs = 4, sm = 8, md = 12, lg = 16, xl = 24;
-    constexpr int controlH = 26;      // Taste, Menü, Schalter
-    constexpr int labelH = 16;        // Regler-Name über dem Regler
-    constexpr int knob = 52;          // Regler-Durchmesser (Standard)
-    constexpr int knobSmall = 40;     // kleiner Regler
-    constexpr int valueH = 16;        // Wert unter dem Regler
-    constexpr int titleH = 30;        // Kopfzeile eines Bereichs
-    constexpr float rControl = 5.0f;  // Ecken von Bedienelementen
-    constexpr float rPanel = 8.0f;    // Ecken von Bereichen
+    constexpr int inGroup = xs, betweenGroups = sm, betweenZones = lg, padding = md;
+    constexpr int controlH = 26;      // Taste, Menü, Schalter, Zahlfeld
+    constexpr int rowH = 64;          // einheitliche Reglerzeile (Name + Regler + Wert)
+    constexpr int labelH = 16;        // Regler-Name
+    constexpr int knob = 40;          // Regler-Durchmesser (einheitlich)
+    constexpr int knobSmall = 32;     // nur in sehr engen Zeilen
+    constexpr int valueH = 16;        // Wert unter dem Regler (mit Einheit)
+    constexpr int titleH = 30;        // Titelzeile eines Bereichs
+    constexpr int maxKnobsPerSection = 8;   // mehr -> „Mehr“-Bereich
+    constexpr float rControl = 4.0f;  // Ecken von Bedienelementen
+    constexpr float rPanel = 6.0f;    // Ecken von Bereichen
+    constexpr float minFont = 11.0f;  // Mindest-Schriftgröße bei 100 %
 }
 
 // Bereich mit Titel: ruhige Fläche, eine feine Linie, kein Ornament
@@ -55,11 +69,21 @@ inline void panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String
     const auto rf = r.toFloat();
     g.setColour (C::surface);
     g.fillRoundedRectangle (rf, S::rPanel);
+    if (title.isNotEmpty())
+    {
+        // Titelzeile: eine Stufe heller, feine Linie darunter (D1)
+        juce::Path tb;
+        tb.addRoundedRectangle (rf.getX(), rf.getY(), rf.getWidth(), (float) S::titleH, S::rPanel, S::rPanel, true, true, false, false);
+        g.setColour (C::raised);
+        g.fillPath (tb);
+        g.setColour (C::border);
+        g.drawHorizontalLine (r.getY() + S::titleH, rf.getX(), rf.getRight());
+    }
     g.setColour (C::border);
     g.drawRoundedRectangle (rf.reduced (0.5f), S::rPanel, 1.0f);
     if (title.isNotEmpty())
     {
-        g.setColour (C::textDim);
+        g.setColour (C::text);
         g.setFont (T::titleFont());
         g.drawText (title.toUpperCase(), r.getX() + S::md, r.getY(), r.getWidth() - 2 * S::md, S::titleH, juce::Justification::centredLeft);
     }
@@ -68,7 +92,7 @@ inline void panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String
 // Innenfläche eines Bereichs (unter dem Titel)
 inline juce::Rectangle<int> panelContent (juce::Rectangle<int> r)
 {
-    return r.withTrimmedTop (S::titleH).reduced (S::md, 0).withTrimmedBottom (S::md);
+    return r.withTrimmedTop (S::titleH + S::sm).reduced (S::md, 0).withTrimmedBottom (S::md);
 }
 
 // Hinweistext (klein, gedämpft)

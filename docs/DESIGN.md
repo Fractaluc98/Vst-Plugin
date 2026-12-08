@@ -1,67 +1,46 @@
-# FractalKeys – Design-System
+# FractalKeys – Design-System (Vorschlag D1)
 
-Stand: Phase 2 des Masterplans V1.1. Umgesetzt in `src/Design.h`, zuerst nur auf der Musterseite EINSTELLUNGEN.
-Die anderen Seiten folgen erst nach der visuellen Freigabe (Phasen 3, 5, 7).
+Stand: 8. Dezember 2026. Quelle der Werte: `src/Design.h` (einzige Stelle für Farben und Maße).
+Entwurfsbilder aller Seiten: `docs/design-vorschlag/entwurf.html`. Aus den Referenzen (Vital, Surge, Odin) nur Prinzipien, kein Code und keine Grafiken.
 
-Grundsatz: So einfach wie möglich, so umfangreich wie musikalisch sinnvoll. Ruhe und klare Hierarchie vor Effekten.
-
-## Identität
-
-- Nachtblauer Grund, **Teal** als einziger Akzent für Werte und „an“, **Gold** nur für „ausgewählt“ (aktive Seite, Auswahl).
-- Das Fraktal-Logo und die Fraktal-Ansichten (KOSMOS, Stern, Geometrie) bleiben die Signatur. Bedienbereiche bekommen keine Ornamente, Leuchteffekte oder Verläufe mehr.
-- Die vier LFO-Farben bleiben, weil sie eine Bedeutung tragen (welcher LFO moduliert).
+Vorgehen (vom Nutzer festgelegt):
+1. D1: Design-System fertigstellen und freigeben lassen.
+2. D2: nur die gemeinsamen Bausteine umstellen (Farben, Regler, Tasten, Menüs, Raster), nicht die Seiten einzeln.
+3. D3: Feintuning Seite für Seite erst am Schluss, wenn die Funktionen stehen.
+4. Alles Neue ab jetzt gleich nach diesem System.
 
 ## Farben (`Design::C`)
 
-| Name | Wert | Verwendung |
+| Rolle | Wert | Bedeutung |
 |---|---|---|
-| bg | #070B16 | Seitenhintergrund |
-| surface | #0C1324 | Bereich (Panel) |
-| raised | #141D33 | Bedienfläche: Taste, Menü, Knopf |
-| hover | #1B2641 | Bedienfläche unter der Maus |
-| border | #1D2942 | Rand von Bereichen |
-| borderStrong | #2D3D60 | Rand von Bedienelementen, Regler-Spur |
-| text | #E6EEFB | Werte, Tasten-Text |
-| textDim | #8B9AB8 | Regler-Namen, Bereichstitel |
-| textMute | #5F6D8A | Hinweise |
-| accent | #6FD6E4 | Wert-Bogen, „an“, aktive Taste |
-| gold | #FFCF6E | ausgewählte Seite / Auswahl |
-| danger | #E0566A | PANIC, Löschen |
+| bg | #0C0F14 | Hintergrund |
+| surface | #12161D | Fläche eines Bereichs |
+| raised | #181D26 | Titelzeile, Bedienfläche |
+| track | #232A35 | Regler-Spur, feine Linie |
+| borderStrong | #2E3643 | Rand von Bedienelementen |
+| text | #E6EAF0 | Text, Werte |
+| textDim / textMute | #9AA4B5 / #5F6A7B | Namen / Hinweise |
+| **accent** | #45C7F0 | Wert, aktiv, an |
+| **mod** | #A78BFA | nur Modulation und ihre Quellen (LFO) |
+| **play** | #FFB648 | klingt gerade, Playhead |
+| **danger** | #F2605C | nur PANIC, Löschen, Fehler |
 
-## Schrift (`Design::T`)
+Eine Farbe bedeutet überall dasselbe. Die vier LFOs werden über ihre Nummer unterschieden, nicht über eigene Farben.
 
-| Rolle | Größe | Stil |
-|---|---|---|
-| Bereichstitel | 11 | fett, Großbuchstaben, leicht gesperrt, textDim |
-| Regler-Name | 11 | normal, textDim, über dem Regler |
-| Wert | 12 | normal, text, unter dem Regler, ohne Kasten |
-| Tasten, Menüs, Schalter | 12,5 | normal, text |
-| Hinweis | 10,5 | normal, textMute |
+## Regeln
 
-Tasten-Texte in normaler Schreibweise („Standard laden“), nicht in Großbuchstaben.
+1. Grundeinheit 4 px: 4 in der Gruppe, 8 zwischen Gruppen, 16 zwischen Hauptzonen, Innenrand 12.
+2. Farben und Maße nur als Rollen aus `Design.h`, nie als Zahl in einer Komponente.
+3. Zustände: Hover eine Stufe heller, gedrückt eine Stufe dunkler, deaktiviert entsättigt + 40 % Deckkraft, Bereich aus = ganzer Bereich abgedunkelt.
+4. Seitenaufbau (an die echte Struktur angepasst): feste Kopfzeile (Tonart, Ausgabe, MIDI-LEDs, Vorhören), zweite Zeile (Tastenmodus, Presets, PANIC rechts). Reiterleiste mit 6 Arbeitsseiten (GENERATOR, KOSMOS, DIALOG, STIMMEN, AKKORDE, MATRIX) und EINSTELLUNGEN als Zahnrad rechts. Unten die feste Leiste mit ARP und LFO (ausklappbar) und den LFO-Quellen zum Ziehen.
+5. Ein Bereich pro Funktion: Titelzeile (eine Stufe heller), optional An/Aus-Schalter links. Höchstens 8 Regler pro Bereich, Weiteres unter „Mehr“.
+6. Ein Regler-Typ: Wert-Bogen in Akzent, bipolar von der Mitte; Modulation als dünner äußerer Ring in Modulationsfarbe mit Punkt für den aktuellen Wert. Bedienung überall gleich: ziehen, Strg/Cmd = fein, Doppelklick = Standard, Rechtsklick = Menü.
+7. Diskrete Werte nie als Drehregler: Segment-Schalter bis 5 Optionen, Liste für mehr, Zahlfeld für Oktave, Steps, Kanal.
+8. Werte immer mit musikalischer Einheit (1/16, Okt., %, Beats, Takte).
+9. Raster: einheitliche Step-Breite, Taktlinie stärker als Beatlinie, ungenutzte Steps abgedunkelt.
+10. Bewegung nur mit Bedeutung (Playhead, gespielte Noten, LFO-Punkt, MIDI-LEDs); Schrift mindestens 11 px bei 100 %.
 
-## Abstände und Maße (`Design::S`, 4er-Raster)
+## Stand der Umsetzung
 
-- Abstände: 4 · 8 · 12 · 16 · 24. Innenabstand eines Bereichs 12, Abstand zwischen Bereichen 12, Seitenrand 16.
-- Höhe von Taste, Menü, Schalter: 26. Kopfzeile eines Bereichs: 30.
-- Regler: 52 (Standard), 40 (klein). Name 16 darüber, Wert 16 darunter.
-- Ecken: 5 für Bedienelemente, 8 für Bereiche.
-- Bereiche sind so hoch wie ihr Inhalt und oben ausgerichtet; keine leeren, gestreckten Flächen.
-
-## Bedienelemente und Zustände
-
-- **Regler:** Spur in borderStrong, Wert-Bogen in Teal; bei Reglern mit negativem und positivem Bereich beginnt der Bogen in der Mitte. Flacher Knopf mit Zeiger-Strich. Unter der Maus: leichter Teal-Schimmer am Bogen. Verhalten soll überall gleich sein (ziehen, Wert eintippen, Doppelklick); heute ist das noch nicht auf allen Seiten einheitlich und wird in den Phasen 3, 5 und 7 angeglichen.
-- **Modulation:** Ring außen um den Regler in der LFO-Farbe, Bereich als Bogen, aktueller Wert als Punkt; mehrere LFOs = mehrere Ringe; Bypass = gestrichelt. (Bestehend, gilt einheitlich auf allen Seiten.)
-- **Taste:** flach, raised mit Rand. An = Teal-Rand, schwach Teal gefüllt, Teal-Text.
-- **Schalter:** Kästchen 15 px; an = Teal gefüllt mit Haken; Text daneben.
-- **Menü:** wie eine Taste, feiner Pfeil rechts.
-- **Ausgewählt** (Seite, Auswahl): Gold. Nicht für „an“ verwenden.
-- **Aus / nicht verfügbar:** 35 % Deckkraft, sonst unverändert.
-- **Hinweise:** nur kurz, gedämpft, nie über Bedienelementen. Erklärungen kommen später über Tooltips (Phase 8).
-
-## Seitenaufbau
-
-1. Wichtiges oben links, Seltenes unten oder rechts.
-2. Zusammengehöriges in einem Bereich; ein Bereich hat einen kurzen Titel.
-3. Erweiterte Einstellungen einklappbar statt dauerhaft sichtbar.
-4. Kein Element ohne Funktion; keine Dekoration in Bedienbereichen.
+- `Design.h` enthält die D1-Werte. Sichtbar zuerst auf der Musterseite EINSTELLUNGEN und in der Musterkarte `ui_26.png`.
+- Neu in D1 (Vorschlag, noch nicht gebaut): MIDI-LEDs in der Kopfzeile, Schalter „Animationen“.

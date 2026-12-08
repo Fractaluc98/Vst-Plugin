@@ -94,6 +94,18 @@ void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const ju
     g.drawRoundedRectangle (r, S::rControl, 1.0f);
 }
 
+// Wertfelder unter Reglern: ruhige Fläche ohne hellen Rahmen (beim Tippen Akzent-Rahmen)
+juce::Label* PsyLook::createSliderTextBox (juce::Slider& s)
+{
+    auto* l = juce::LookAndFeel_V4::createSliderTextBox (s);
+    l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    l->setColour (juce::Label::backgroundColourId, Design::C::raised);
+    l->setColour (juce::Label::textColourId, Design::C::text);
+    l->setColour (juce::Label::outlineWhenEditingColourId, Design::C::accent);
+    l->setColour (juce::Label::backgroundWhenEditingColourId, Design::C::bg);
+    return l;
+}
+
 // Schrift auf Tasten: Farbe nur aus der Rolle (an = Akzent, Hauptaktion = dunkel auf Akzent, Warnung = rot), nie aus Einzelfarben
 void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
@@ -1488,6 +1500,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("noteLen", U ("Notenlänge"));
     addKnob ("octShift", "Oktave");
     addKnob ("densAll", "Dichte");   // Phase 11
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["densAll"].comp.get()))   // Werte mit Einheit (Design-Regel)
+    {
+        sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("0123456789").getDoubleValue() / 100.0; };
+        sl->updateText();
+    }
     addKnob ("previewVol", "Lautst.");
 
     const char* modeNames[] = { "NOTEN", "AKKORDE", "PATTERN" };

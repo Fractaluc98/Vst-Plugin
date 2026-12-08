@@ -5702,9 +5702,9 @@ void FractalKeysEditor::chordVariationMenu()
 void FractalKeysEditor::showChordLibrary()
 {
     if (libBrowser != nullptr) { libBrowser.reset(); return; }
+    juce::Component::SafePointer<FractalKeysEditor> safe (this);
     libBrowser = std::make_unique<LibraryBrowser> (proc, [this] (const juce::String& t) { showInfo (t); chordWheel.repaint(); progStrip.repaint(); },
-                                                   [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<FractalKeysEditor> (this)]
-                                                                                            { if (sp != nullptr) { sp->libBrowser.reset(); sp->resized(); } }); });
+                                                   [safe] { juce::MessageManager::callAsync ([safe] { if (safe != nullptr) { safe->libBrowser.reset(); safe->resized(); } }); });
     addAndMakeVisible (*libBrowser);
     libBrowser->setBounds (getLocalBounds());
     libBrowser->toFront (true);

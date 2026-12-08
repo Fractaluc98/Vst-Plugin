@@ -736,7 +736,10 @@ private:
     juce::Label historyLabel;
     juce::Label statusLabel;
     StepView stepView;
-    NoteInfoBar noteInfo;                         // Phase 7: Infoleiste der Piano-Roll
+    NoteInfoBar noteInfo;
+    // Phase 3: Mod-Griff am Ring eines modulierten Reglers (ziehen = Stärke, Klick = Polarität)
+    int modHandleHit (const juce::String& id, juce::Component* comp, juce::Point<float> local) const;
+    bool modHandleClick = false;                         // Phase 7: Infoleiste der Piano-Roll
     void updateNoteInfo();
     void applyNoteInfo (int field, const juce::String& text);
     ArpStepView arpView;
@@ -863,6 +866,7 @@ private:
     // EINSTELLUNGEN-Fenster
     juce::Rectangle<int> setPanels[5];
     juce::Rectangle<int> setHints[5];
+    juce::Rectangle<int> lfoGlobalRect, matrixGlobalRect;   // Phase 3
     juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
                      setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
     juce::ComboBox uiScaleBox;

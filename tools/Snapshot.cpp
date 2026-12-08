@@ -376,7 +376,7 @@ static int runMidiTests()
             lowCount = 0;
             for (int n : r.onNotes) if (n == lowest && psy::posMod (n - p.currentKey().degreeToNote (0), 12) == 0) ++lowCount;
             ons = r.ons;
-            r.block ({ off (66) }); r.run (60);
+            r.block ({ off (66) }); r.run (260);   // Orgelpunkt klingt bis zu einem Takt (~160 Blöcke) aus
             clean = r.sounding.empty();
         };
         int lowRoot = 0, onsA = 0, lowOff = 0, onsB = 0, l3 = 0, onsV = 0, onsV0 = 0, l4 = 0; bool c1 = true, c2 = true, c3 = true, c4 = true;

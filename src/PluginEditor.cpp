@@ -2672,8 +2672,8 @@ FractalKeysEditor::~FractalKeysEditor()
 
 std::vector<juce::Component*> FractalKeysEditor::designComps()
 {
-    std::vector<juce::Component*> v { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox };
-    for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" })
+    std::vector<juce::Component*> v { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox };
+    for (auto* id : { "hostSync", "freeBpm" })
     {
         auto it = ctrls.find (id);
         if (it == ctrls.end()) continue;
@@ -2722,7 +2722,19 @@ void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& tex
                       + U (": ") + (a > 0 ? "+" : "") + juce::String (juce::roundToInt (a * 100)) + " %");
             repaint();
         };
-        s->onModUp = [this] (const juce::MouseEvent&) { modDragSlot = -1; };
+        s->onModUp = [this, id] (const juce::MouseEvent& e)
+        {
+            // Klick auf den Mod-Griff ohne Ziehen = Polarität umschalten
+            if (modHandleClick && modDragSlot >= 0 && e.getDistanceFromDragStart() < 3)
+            {
+                const bool toUni = proc.slotIsBipolar (modDragSlot);
+                proc.setSlotPolarity (modDragSlot, toUni ? 2 : 1);
+                showInfo (toUni ? U ("Modulation UNIPOLAR: 0 … +100 %.") : U ("Modulation BIPOLAR: −100 … +100 % um den Reglerwert."));
+                repaint();
+            }
+            modHandleClick = false;
+            modDragSlot = -1;
+        };
     }
     s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
     s->setColour (juce::Slider::rotarySliderFillColourId, id.startsWith ("gen") ? magenta : green);
@@ -3237,6 +3249,7 @@ void FractalKeysEditor::layoutDock()
     for (auto& r : lfoCards) r = {};
     matrixPanel = lfoListPanel = lfoKnobPanel = {};
     for (auto& r : setPanels) r = {};
+    lfoGlobalRect = matrixGlobalRect = {};
     for (auto& lr : lfoRows) lr->setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets,
                                                              &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView,
@@ -3405,6 +3418,16 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             auto b2 = r.removeFromTop (26);
             lfoReset.setBounds (b2.removeFromLeft (b2.getWidth() / 2).reduced (1, 0));
             lfoPresets.setBounds (b2.reduced (1, 0));
+            // Phase 3: LFO global (früher in EINSTELLUNGEN)
+            lfoGlobalRect = r.removeFromBottom (std::min (r.getHeight(), 84 + 30 + 20));
+            auto g = lfoGlobalRect.withTrimmedTop (18);
+            setSyncAll.setBounds (g.removeFromBottom (26).reduced (1, 0));
+            g.removeFromBottom (4);
+            place ("lfoRateAll", g.removeFromLeft (g.getWidth() / 2));
+            place ("lfoSpread", g);
+            for (auto* id : { "lfoRateAll", "lfoSpread" }) { showCtrl (id, true); frontId (id); }
+            setSyncAll.setVisible (true);
+            front (&setSyncAll);
         }
         {
             auto r = lfoCards[i].reduced (10, 8).withTrimmedTop (18);
@@ -3477,6 +3500,20 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         matrixOnlyActive.setBounds (top.removeFromLeft (110));
         matrixAdd.setBounds (top.removeFromRight (150).reduced (0, 1));
         r.removeFromTop (4);
+        // Phase 3: Modulation global (früher in EINSTELLUNGEN) unten in der Matrix
+        matrixGlobalRect = r.removeFromBottom (90);
+        {
+            auto g = matrixGlobalRect.withTrimmedTop (6);
+            g.removeFromLeft (150);   // Platz für die Beschriftung
+            place ("modDepthAll", g.removeFromLeft (90));
+            place ("modSlew", g.removeFromLeft (90));
+            g.removeFromLeft (16);
+            setClearMods.setBounds (g.removeFromLeft (230).withSizeKeepingCentre (230, 28));
+            for (auto* id : { "modDepthAll", "modSlew" }) { showCtrl (id, true); frontId (id); }
+            setClearMods.setVisible (true);
+            front (&setClearMods);
+        }
+        r.removeFromBottom (6);
         // Spaltenköpfe
         r.removeFromTop (14);
         matrixView.setBounds (r);
@@ -3489,10 +3526,12 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         using namespace Design;
         area.reduce (S::lg, S::lg);
         const int gap = S::md;
-        const int pw = (area.getWidth() - 4 * gap) / 5;
+        const int pw = (area.getWidth() - 2 * gap) / 3;
         const int knobBlock = S::labelH + S::knob + S::valueH;          // Name + Regler + Wert
         const int ph = S::titleH + S::controlH + S::md + knobBlock + S::sm + 44 + S::md;
-        for (int k = 0; k < 5; ++k) { setPanels[k] = area.removeFromLeft (pw).withHeight (ph); setHints[k] = {}; area.removeFromLeft (gap); }
+        // Phase 3: „LFO global“ ist jetzt auf der LFO-Seite, „Modulation global“ in der MATRIX
+        for (int k = 0; k < 5; ++k) { setPanels[k] = {}; setHints[k] = {}; }
+        for (int k : { 0, 3, 4 }) { setPanels[k] = area.removeFromLeft (pw).withHeight (ph); area.removeFromLeft (gap); }
         auto knobAt = [&] (const char* id, juce::Rectangle<int> r) { place (id, r.withSizeKeepingCentre (std::min (r.getWidth(), 96), knobBlock)); };
         {
             auto r = panelContent (setPanels[0]);
@@ -3501,15 +3540,6 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             knobAt ("freeBpm", r.removeFromTop (knobBlock));
             r.removeFromTop (S::sm);
             setHints[0] = r;
-        }
-        for (int k : { 1, 2 })
-        {
-            auto r = panelContent (setPanels[k]);
-            auto row = r.removeFromTop (knobBlock);
-            knobAt (k == 1 ? "lfoRateAll" : "modDepthAll", row.removeFromLeft (row.getWidth() / 2));
-            knobAt (k == 1 ? "lfoSpread" : "modSlew", row);
-            r.removeFromTop (S::lg);
-            (k == 1 ? setSyncAll : setClearMods).setBounds (r.removeFromTop (S::controlH));
         }
         {
             auto r = panelContent (setPanels[3]);
@@ -3523,9 +3553,8 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             setFactory.setBounds (r.removeFromTop (S::controlH)); r.removeFromTop (S::md);
             setHints[4] = r;
         }
-        for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) { showCtrl (id, true); frontId (id); }
-        showCtrl ("freeBpm", true);
-        for (auto* c : std::initializer_list<juce::Component*> { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox }) { c->setVisible (true); front (c); }
+        for (auto* id : { "hostSync", "freeBpm" }) { showCtrl (id, true); frontId (id); }
+        for (auto* c : std::initializer_list<juce::Component*> { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox }) { c->setVisible (true); front (c); }
     }
     else
     {
@@ -3746,10 +3775,28 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         drawPanel (g, lfoListPanel, "LFOs", lfoColour (lfoSel));
         drawPanel (g, lfoCards[lfoSel], proc.lfoName (lfoSel) + U ("  ·  Kurve"), lfoColour (lfoSel));
         drawPanel (g, lfoKnobPanel, U ("REGLER"), lfoColour (lfoSel));
+        if (! lfoGlobalRect.isEmpty())
+        {
+            g.setColour (line);
+            g.drawHorizontalLine (lfoGlobalRect.getY(), (float) lfoGlobalRect.getX(), (float) lfoGlobalRect.getRight());
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+            g.drawText (U ("LFO GLOBAL  ·  alle LFOs"), lfoGlobalRect.withHeight (18).translated (0, 2), juce::Justification::centredLeft);
+        }
     }
     else if (which == 4)
     {
         drawPanel (g, matrixPanel, U ("MODULATIONS-MATRIX  ·  Quelle → Ziel → Stärke (±)  ·  alle Verbindungen"), juce::Colour (0xff4fe3c1));
+        if (! matrixGlobalRect.isEmpty())
+        {
+            g.setColour (line);
+            g.drawHorizontalLine (matrixGlobalRect.getY(), (float) matrixGlobalRect.getX(), (float) matrixGlobalRect.getRight());
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+            g.drawText (U ("MODULATION GLOBAL"), matrixGlobalRect.withWidth (150).withTrimmedTop (8).withHeight (18), juce::Justification::centredLeft);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawFittedText (U ("wirkt auf alle Verbindungen"), matrixGlobalRect.withWidth (140).withTrimmedTop (28).withHeight (30), juce::Justification::topLeft, 2);
+        }
         auto h = matrixView.getBounds().withHeight (14).translated (0, -15);
         g.setColour (dim);
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
@@ -3762,7 +3809,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     else if (which == 5)
     {
         const char* t[] = { "Tempo / Host", "LFO global", "Modulation", "Oberfläche", "Standard" };
-        for (int k = 0; k < 5; ++k) Design::panel (g, setPanels[k], U (t[k]));
+        for (int k = 0; k < 5; ++k) if (! setPanels[k].isEmpty()) Design::panel (g, setPanels[k], U (t[k]));
         g.setColour (Design::C::textDim);
         g.setFont (Design::T::font (Design::T::label));
         g.drawText (U ("Größe des Fensters"), setHints[3], juce::Justification::centredLeft);
@@ -3908,6 +3955,14 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
                     }
                     g.setColour (col.withAlpha (0.9f));
                     g.strokePath (arc, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                    {   // Phase 3: Mod-Griff am Ende des Bogens (ziehen = Stärke, Klick = Polarität)
+                        const float ah = ang (mi[k].bipolar ? v0 + std::abs (mi[k].amt) : v0 + mi[k].amt);
+                        const juce::Point<float> hp (ctr.x + rad * std::sin (ah), ctr.y - rad * std::cos (ah));
+                        g.setColour (juce::Colour (0xff060a14));
+                        g.fillEllipse (hp.x - 4.0f, hp.y - 4.0f, 8.0f, 8.0f);
+                        g.setColour (col);
+                        g.drawEllipse (hp.x - 3.5f, hp.y - 3.5f, 7.0f, 7.0f, 1.6f);
+                    }
                     const float a = ang (v0 + mi[k].now);
                     g.setColour (juce::Colours::white);
                     g.fillEllipse (ctr.x + rad * std::sin (a) - 3.0f, ctr.y - rad * std::cos (a) - 3.0f, 6.0f, 6.0f);
@@ -4102,7 +4157,9 @@ void FractalKeysEditor::showParam (const juce::String& id)
     if (lfo >= 0) { lfoSel = lfo; dock = 0; setDock (2); }
     else if (id.startsWith ("arp") || id == "latch") { dock = 0; setDock (1); }
     else if (id.startsWith ("chord") || id == "progOn") { dock = 0; setDock (3); }
-    else if (id == "hostSync" || id == "freeBpm" || id == "lfoRateAll" || id == "lfoSpread" || id == "modDepthAll" || id == "modSlew") { dock = 0; setDock (5); }
+    else if (id == "lfoRateAll" || id == "lfoSpread") { dock = 0; setDock (2); }
+    else if (id == "modDepthAll" || id == "modSlew") { dock = 0; setDock (4); }
+    else if (id == "hostSync" || id == "freeBpm") { dock = 0; setDock (5); }
     else
     {
         if (dock != 0) setDock (dock);   // Leiste zu, damit die Seite sichtbar ist
@@ -4141,7 +4198,46 @@ bool FractalKeysEditor::modMouseDown (const juce::String& id, juce::Component* c
         modDragStart = mi[k].amt;
         return true;
     }
+    // Phase 3: Griff am Modulationsring ohne Taste anfassen = Stärke ziehen (Klick = Polarität)
+    if (! e.mods.isAnyModifierKeyDown())
+    {
+        const int k = modHandleHit (id, comp, e.position);
+        if (k >= 0)
+        {
+            FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
+            proc.paramMods (id, mi, psy::lfo::numSlots);
+            modDragSlot = mi[k].slot;
+            modDragStart = mi[k].amt;
+            modHandleClick = true;
+            return true;
+        }
+    }
     return false;
+}
+
+int FractalKeysEditor::modHandleHit (const juce::String& id, juce::Component* comp, juce::Point<float> local) const
+{
+    auto* sl = dynamic_cast<juce::Slider*> (comp);
+    if (sl == nullptr) return -1;
+    FractalKeysProcessor::ModInfo mi[psy::lfo::numSlots];
+    const int n = proc.paramMods (id, mi, psy::lfo::numSlots);
+    if (n == 0) return -1;
+    // gleiche Geometrie wie die Ringe in paintOverChildren (dort in Editor-Koordinaten, hier im Regler)
+    auto kb = sl->getLocalBounds().toFloat();
+    kb.removeFromBottom (16.0f);
+    const float rad0 = std::min (kb.getWidth(), kb.getHeight()) * 0.5f - 1.0f;
+    const auto ctr = kb.getCentre();
+    const auto rp = sl->getRotaryParameters();
+    const float v0 = (float) sl->valueToProportionOfLength (sl->getValue());
+    for (int k = 0; k < n; ++k)
+    {
+        const float rad = rad0 + 1.5f + 3.5f * (float) k;
+        const float hi = mi[k].bipolar ? v0 + std::abs (mi[k].amt) : v0 + mi[k].amt;
+        const float a = rp.startAngleRadians + juce::jlimit (0.0f, 1.0f, hi) * (rp.endAngleRadians - rp.startAngleRadians);
+        const juce::Point<float> h (ctr.x + rad * std::sin (a), ctr.y - rad * std::cos (a));
+        if (h.getDistanceFrom (local) <= 7.0f) return k;
+    }
+    return -1;
 }
 
 void FractalKeysEditor::showModMenu (const juce::String& id, juce::Component* comp)

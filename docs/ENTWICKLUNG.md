@@ -115,3 +115,36 @@ generator journey ok
 - Tests: Kern-Tests, MIDI-Tests, Regression identisch mit der Referenz; Windows-Build grün.
 - Nächster Schritt erst nach Freigabe: Design Seite für Seite in Phase 3, 5, 7 übernehmen.
 
+## Phase 2 – Status: Design NICHT freigegeben (provisorisch)
+
+- Der Nutzer hat das Design nicht freigegeben. EINSTELLUNGEN bleibt bis zur eigenen Designphase im provisorischen Stil; die neue Optik wird nicht auf andere Seiten übertragen. Sicherung: Branch `backup-phase-2-provisorisch`.
+
+## Messwerkzeug (vor Phase 4)
+
+- `tools/Metrics.h` + `FractalKeysSnapshot --metrics` (läuft in der CI): Skala, Rhythmus-Vielfalt, Überschneidungen, Reproduzierbarkeit, Variationsbreite, Spannung/Auflösung, Näherung Nachbearbeitung. Test: `tests/metrics_test.cpp`. Hörtests bleiben nötig.
+- Bekannte Grenze: Stern-Reise zeigt Variationsbreite 0, weil NEU WÜRFELN dort in den ersten 8 Takten nichts ändert (Messaufbau, kein Plugin-Fehler).
+
+## Phase 4 – Akkord-Logik
+
+- `core/HarmonyStyles.h`: Spannung nach Akkordfunktion (modus-bezogen: z. B. ♭II in Phrygisch = höchste Spannung), Spannungsbogen, Complexity, Smart Mutation, Orgelpunkt, rhythmische Variation, 9 Harmony Styles (setzen nur Startwerte; Skala wird nicht verändert).
+- Standardwerte = bisherige Akkord-Engine bit-identisch (Fingerabdruck `a95302f5eb5eeaff` im Test).
+- AKKORDE: Reiter HARMONIE & STIL. Tests: `harmonystyles_test.cpp`, MIDI-Tests Orgelpunkt und Rhythmus-Variation.
+
+## Phase 6 – Akkord-Ebene
+
+- `core/ChordLayer.h`; Stern, Torus, Geometrie, Helix (Schalter auf der KOSMOS-Seite), Generator-Zentrale (nur Engine/Export, die Zentrale ist im Plugin derzeit nicht erreichbar). Aus = Ausgabe unverändert; an = alle Grundnoten zur selben Zeit, nur zusätzliche Töne. Tests: `chordlayer_test.cpp`, MIDI-Tests je Generator.
+
+## Phase 7 – ARP und Piano-Roll
+
+- ARP: Länge pro Step (`arpS*L`, 0 = globales Gate), Zeile LÄNGE unter den Steps. Der ARP hatte keine Velocity pro Step – offene Frage an den Nutzer.
+- Piano-Roll-Infoleiste: Start, Ende, Länge, Tonhöhe, Velocity, Play Probability, Velocity Variance. Format v4 nur bei Nutzung (sonst exakt v3). Live pro Durchlauf neu, beim Export einmal ausgewürfelt. Tests: `arpsteplen_test.cpp`, `pattern_chance_test.cpp`.
+
+## Phase 3 / 5 (Funktionen, ohne Design)
+
+- Mod-Griff am Modulationsring (ziehen = Stärke, Klick = Polarität). LFO global auf der LFO-Seite, Modulation global in der MATRIX.
+- AKKORDE Easy/Expert (Standard Expert = wie bisher). Matrix-Spalten und größerer Voicing-Kosmos gehören zur Designphase (Kurve und CC bleiben erhalten).
+
+## Phase 8 (Teil 1) – Tooltips
+
+- Ein zentrales Tooltip-Fenster (vorher wurden die vorhandenen Tooltips nie angezeigt), Ein/Aus in EINSTELLUNGEN. Haltepunkt: Liste der Regler zur Freigabe, danach die Texte.
+

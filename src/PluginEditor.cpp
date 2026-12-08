@@ -805,8 +805,8 @@ ArpStepView::Layout ArpStepView::layout() const
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     L.x0 = r.getX() + 72.0f;                  // links: Zeilen-Beschriftung
     L.colW = (r.getRight() - L.x0) / (float) psy::kMaxArpSteps;
-    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f };
-    for (int i = 0; i < 7; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
+    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f, 40.0f };
+    for (int i = 0; i < 8; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
     L.rows[RowPreview] = r;
     return L;
 }
@@ -928,8 +928,8 @@ void ArpStepView::paint (juce::Graphics& g)
     }
 
     // Zeilen-Beschriftung mit Akzent
-    const char* rowNames[] = { "", "STEP", "AN / AUS", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "VORSCHAU" };
-    const juce::Colour rowCol[] = { dim, dim, StepCol::on, cyan, text, magenta, green, gold };
+    const char* rowNames[] = { "", "STEP", "AN / AUS", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "LÄNGE", "VORSCHAU" };
+    const juce::Colour rowCol[] = { dim, dim, StepCol::on, cyan, text, magenta, green, cyan, gold };
     for (int i = 1; i < numRows; ++i)
     {
         const auto rr = L.rows[i];
@@ -937,7 +937,7 @@ void ArpStepView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (5.0f, rr.getY() + 3.0f, 2.5f, std::min (16.0f, rr.getHeight() - 6.0f), 1.0f);
         g.setColour (dim);
         g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-        g.drawText (rowNames[i], juce::Rectangle<float> (11.0f, rr.getY(), L.x0 - 12.0f, std::min (22.0f, rr.getHeight())),
+        g.drawText (juce::String::fromUTF8 (rowNames[i]), juce::Rectangle<float> (11.0f, rr.getY(), L.x0 - 12.0f, std::min (22.0f, rr.getHeight())),
                     juce::Justification::centredLeft);
     }
 
@@ -1075,6 +1075,39 @@ void ArpStepView::paint (juce::Graphics& g)
             g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
             g.drawText (oct == 0 ? juce::String ("0") : juce::String::fromUTF8 (oct > 0 ? "▲" : "▼") + juce::String (std::abs (oct)),
                         ro, juce::Justification::centred);
+        }
+    }
+
+    // Phase 7: Länge pro Step als Balken (leer gestrichelt = globales Gate). Ziehen = Länge, Doppelklick/Rechtsklick = zurück auf global
+    {
+        const float globalGate = proc.value ("arpGate");
+        for (int c = 0; c < psy::kMaxArpSteps; ++c)
+        {
+            const float alpha = c < numSteps ? 1.0f : 0.3f;
+            auto rl = juce::Rectangle<float> (L.x0 + (float) c * L.colW, L.rows[RowLength].getY(), L.colW, L.rows[RowLength].getHeight()).reduced (4.0f, 2.0f);
+            g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+            g.fillRoundedRectangle (rl, 3.0f);
+            const float len = stepParam (c, "L");
+            const bool own = len > 0.001f;
+            const float v = juce::jlimit (0.0f, 1.0f, (own ? len : globalGate) / 1.5f);
+            auto bar = rl.reduced (2.0f);
+            bar = bar.removeFromLeft (std::max (2.0f, bar.getWidth() * v));
+            if (own)
+            {
+                g.setColour (cyan.withAlpha (0.75f * alpha));
+                g.fillRoundedRectangle (bar, 2.0f);
+            }
+            else
+            {
+                juce::Path p; p.addRoundedRectangle (bar, 2.0f);
+                juce::Path d; const float dl[] = { 3.0f, 3.0f };
+                juce::PathStrokeType (1.0f).createDashedStroke (d, p, dl, 2);
+                g.setColour (dim.withAlpha (0.8f * alpha));
+                g.fillPath (d);
+            }
+            g.setColour ((own ? juce::Colours::white : dim).withAlpha (alpha));
+            g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+            g.drawText (own ? juce::String (juce::roundToInt (len * 100.0f)) : juce::String ("G"), rl, juce::Justification::centred);
         }
     }
 
@@ -1237,6 +1270,18 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
                          });
         return;
     }
+    if (row == RowLength)
+    {
+        if (e.mods.isPopupMenu() || e.getNumberOfClicks() > 1) { setStepParam (col, "L", 0.0f); if (onInfo) onInfo (juce::String::fromUTF8 ("Step ") + juce::String (col + 1) + juce::String::fromUTF8 (": Länge wieder global (Gate)")); return; }
+        dragCol = col; dragRow = row;
+        const auto L = layout();
+        auto rl = juce::Rectangle<float> (L.x0 + (float) col * L.colW, L.rows[RowLength].getY(), L.colW, L.rows[RowLength].getHeight()).reduced (6.0f, 4.0f);
+        const float v = juce::jlimit (0.05f, 1.5f, std::round ((e.position.x - rl.getX()) / rl.getWidth() * 1.5f * 20.0f) / 20.0f);
+        setStepParam (col, "L", v);
+        dragStartVal = v; dragStartY = e.position.y;
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Step ") + juce::String (col + 1) + juce::String::fromUTF8 (" Länge: ") + juce::String (juce::roundToInt (v * 100.0f)) + juce::String::fromUTF8 (" % der Step-Länge (Doppelklick = global)"));
+        return;
+    }
     if (row == RowChance || row == RowOct)
     {
         dragCol = col; dragRow = row;
@@ -1282,6 +1327,14 @@ void ArpStepView::mouseDrag (const juce::MouseEvent& e)
         const float v = juce::jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
         setStepParam (col, "C", std::round (v * 20.0f) / 20.0f);
     }
+    else if (dragRow == RowLength)
+    {
+        // seitlich ziehen = Balken länger/kürzer (wie beim Klick)
+        const auto L = layout();
+        auto rl = juce::Rectangle<float> (L.x0 + (float) dragCol * L.colW, L.rows[RowLength].getY(), L.colW, L.rows[RowLength].getHeight()).reduced (6.0f, 4.0f);
+        const float v = juce::jlimit (0.05f, 1.5f, std::round ((e.position.x - rl.getX()) / rl.getWidth() * 1.5f * 20.0f) / 20.0f);
+        setStepParam (dragCol, "L", v);
+    }
     else if (dragRow == RowOct)
     {
         const int delta = (int) std::round ((dragStartY - e.position.y) / 18.0f);
@@ -1304,6 +1357,11 @@ void ArpStepView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
         setStepParam (col, "O", (float) juce::jlimit (-2, 2, (int) std::lround (stepParam (col, "O")) + dir));
     else if (row == RowChance)
         setStepParam (col, "C", juce::jlimit (0.0f, 1.0f, stepParam (col, "C") + 0.05f * (float) dir));
+    else if (row == RowLength)
+    {
+        const float cur = stepParam (col, "L");
+        setStepParam (col, "L", juce::jlimit (0.05f, 1.5f, (cur > 0.001f ? cur : proc.value ("arpGate")) + 0.05f * (float) dir));
+    }
 }
 
 // ============================================================================
@@ -3678,7 +3736,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         drawPanel (g, panelArpSeq, U ("ARP  ·  STEPS"), magenta);
         g.setColour (dim);
         g.setFont (juce::FontOptions (11.0f));
-        g.drawText (U ("Aktion/Tempo: klicken (⌥ = alle Steps) oder Mausrad · Chance: Balken ziehen · Oktave: hoch/runter ziehen · Nummer klicken = Anzahl Steps"),
+        g.drawText (U ("Aktion/Tempo: klicken (⌥ = alle Steps) oder Mausrad · Chance: Balken ziehen · Oktave: hoch/runter ziehen · Länge: Balken ziehen, Doppelklick = global · Nummer klicken = Anzahl Steps"),
                     arpView.getX(), arpView.getBottom() + 1, arpView.getWidth(), 14, juce::Justification::centredLeft);
     }
     else if (which == 2)

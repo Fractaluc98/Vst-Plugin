@@ -119,6 +119,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
             l.add (std::make_unique<AudioParameterInt> (ParameterID { "arpS" + String (i) + "O", 1 }, "Step " + n + " Oktave",
                                                         -2, 2, 0));
             l.add (std::make_unique<AudioParameterBool> (ParameterID { "arpS" + String (i) + "E", 1 }, "Step " + n + " an", true));
+            // Phase 7: Notenlänge pro Step (0 = globales Gate)
+            l.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpS" + String (i) + "L", 1 }, String::fromUTF8 ("Step ") + n + String::fromUTF8 (" Länge"),
+                                                          NormalisableRange<float> (0.0f, 1.5f, 0.01f), 0.0f));
         }
     }
 
@@ -1202,6 +1205,7 @@ void FractalKeysProcessor::writeArpStep (int i, const psy::ArpStepDef& d)
     setP (id + "R", (float) (d.rate + 1));
     setP (id + "C", d.chance);
     setP (id + "O", (float) d.oct);
+    setP (id + "L", d.len);
     setP (id + "E", d.enabled ? 1.0f : 0.0f);
 }
 
@@ -1213,6 +1217,7 @@ juce::String FractalKeysProcessor::arpRandomize()
     for (int i = 0; i < kMaxArpSteps; ++i)
     {
         auto d = randomArpStep (r);
+        d.len = apvts.getRawParameterValue ("arpS" + juce::String (i) + "L")->load();   // eigene Längen bleiben
         if (i == 0) { d.action = 0; d.enabled = true; d.chance = 1.0f; }   // Step 1 trägt immer den Grundton
         writeArpStep (i, d);
     }
@@ -4713,6 +4718,7 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
         s.steps[i].chance = apvts.getRawParameterValue (b + "C")->load();
         s.steps[i].oct    = (int) std::lround (apvts.getRawParameterValue (b + "O")->load());
         s.steps[i].enabled = apvts.getRawParameterValue (b + "E")->load() > 0.5f;
+        s.steps[i].len     = apvts.getRawParameterValue (b + "L")->load();
     }
     // Step-Sequenzer aus: der Arp läuft gleichmäßig im Pattern-Tempo durch die Töne (nur Shape, Oktaven, Transpose)
     if (! flag ("arpStepsOn"))

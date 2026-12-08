@@ -329,8 +329,8 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum Row { RowStatus, RowNumber, RowEnable, RowAction, RowRate, RowChance, RowOct, RowPreview, RowNone };
-    static constexpr int numRows = 8;
+    enum Row { RowStatus, RowNumber, RowEnable, RowAction, RowRate, RowChance, RowOct, RowLength, RowPreview, RowNone };   // RowLength: Phase 7
+    static constexpr int numRows = 9;
     struct Layout { float colW, x0; juce::Rectangle<float> rows[numRows]; };
     // Statusleiste: 7 Anzeigen + RANDOMIZE / EVOLVE / Evolution-Anteil
     struct StatusLayout { juce::Rectangle<float> chips[7], tools, randomize, evolve, amount; };

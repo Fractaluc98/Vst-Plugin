@@ -35,6 +35,7 @@ struct ArpStepDef
     float chance = 1.0f;   // 0..1
     int oct = 0;           // -2..+2
     bool enabled = true;   // Step aus = spielt nie
+    float len = 0.0f;      // Phase 7: eigene Notenlänge als Anteil der Step-Länge; 0 = globales Gate (wie bisher)
 };
 
 struct ArpSettings
@@ -83,7 +84,7 @@ public:
         const auto& st = s.steps[stepIdx];
         ev.step = stepIdx;
         ev.lengthBeats = st.rate < 0 ? s.globalBeats : rateBeats (st.rate);
-        ev.gateBeats = ev.lengthBeats * std::clamp (s.gate, 0.02, 1.5);
+        ev.gateBeats = ev.lengthBeats * std::clamp (st.len > 0.001f ? (double) st.len : s.gate, 0.02, 1.5);
 
         const int size = (int) pool.size();
         if (! st.enabled) ev.disabled = true;

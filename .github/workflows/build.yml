@@ -94,6 +94,7 @@ jobs:
           ./snap/FractalKeysSnapshot --regdump > reg/dump1.txt
           ./snap/FractalKeysSnapshot --regdump > reg/dump2.txt
           wc -l reg/dump1.txt
+          echo "=====REGDUMP-BEGIN====="; cat reg/dump1.txt; echo "=====REGDUMP-END====="
           diff reg/dump1.txt reg/dump2.txt && echo "REGDUMP: zweimal identisch"
           if [ -f tests/regression/referenz.txt ]; then diff tests/regression/referenz.txt reg/dump1.txt && echo "REGDUMP: identisch mit der Referenz"; else echo "REGDUMP: noch keine Referenz"; fi
       - name: Regressions-Dump hochladen

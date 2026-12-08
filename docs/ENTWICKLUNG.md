@@ -228,3 +228,11 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 
 - **Rolling bleibt Rolling:** Ist der Bass-Stil „Rolling (K-B-B-B)“ (Raster 1/16), wird jedes Würfel-Ergebnis (ähnlich und frei kombiniert) danach auf Kick-Bass-Bass-Bass gesetzt: Kick-Platz frei, drei Sechzehntel, keine langen Noten (Glide bleibt). Die Töne kommen weiter aus dem Würfel, der Algorithmus ist unverändert; gesperrte Steps bleiben. Presets werden nicht verändert. Kern `core/RhythmGuards.h`, Test `tests/rhythmguards_test.cpp`, MIDI-Test 20x Würfeln.
 - **Notenanzahl** ersetzt auf der Seite SCHNELLE MELODIE den Regler Motiv-Länge (Motiv-Länge bleibt intern auf ihrem Wert). Auto (0) = so wie gewürfelt, sonst Anteil belegter Sechzehntel; 100 % = jeder Sechzehntel. Ausdünnen von den schwächsten Positionen her, Auffüllen mit dem Ton der vorigen Note.
+
+## D2 – gemeinsame Bausteine im Design-System
+
+- `PsyLook` (alle Regler, Tasten, Menüs, Schalter, Tooltips) zeichnet flach nach `Design.h`: Regler mit Akzent-Bogen (bipolar von der Mitte), Knopf mit Zeiger-Linie; Tasten neutral, „an“ = Akzent-Tönung; Rollen per Eigenschaft `role` (`danger` für PANIC/Löschen, `primary` für Hauptaktionen). Einzelfarben einzelner Tasten werden nicht mehr verwendet.
+- Alte Farbnamen (`PsyColours`, `ArpLook`) zeigen auf Design-Rollen; 63 verstreute neutrale Farbwerte durch Rollen ersetzt.
+- Bereiche (`drawPanel`) mit Titelzeile wie im Entwurf, ohne Ornamente; Hintergrund und Kopfzeile flach (Sonne/Mandalas entfernt); aktiver Reiter = Akzentlinie.
+- LFOs und Modulationsringe in der Modulationsfarbe (vier Abstufungen).
+- Bewusst unverändert: Farben der KOSMOS-Bilder (Strahlen, Stern, Torus usw. tragen musikalische Bedeutung), Seiten-Layouts (kommt in D3).

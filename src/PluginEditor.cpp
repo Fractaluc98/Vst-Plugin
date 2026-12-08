@@ -13,125 +13,139 @@ static juce::String U (const char* s) { return juce::String::fromUTF8 (s); }
 // ============================================================================
 PsyLook::PsyLook()
 {
-    setColour (juce::ResizableWindow::backgroundColourId, bg);
-    setColour (juce::Label::textColourId, text);
-    setColour (juce::ComboBox::backgroundColourId, panelHi);
-    setColour (juce::ComboBox::textColourId, text);
-    setColour (juce::ComboBox::outlineColourId, line);
-    setColour (juce::ComboBox::arrowColourId, green);
-    setColour (juce::PopupMenu::backgroundColourId, panel);
-    setColour (juce::PopupMenu::textColourId, text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, green.withAlpha (0.25f));
-    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
-    setColour (juce::TextButton::buttonColourId, panelHi);
-    setColour (juce::TextButton::buttonOnColourId, green);
-    setColour (juce::TextButton::textColourOffId, text);
-    setColour (juce::TextButton::textColourOnId, bg);
-    setColour (juce::Slider::textBoxTextColourId, text);
+    // D2: einheitliche Bedienelemente nach dem Design-System – flach, ruhig, Akzent nur für Wert/aktiv
+    using namespace Design;
+    setColour (juce::ResizableWindow::backgroundColourId, C::bg);
+    setColour (juce::Label::textColourId, C::text);
+    setColour (juce::ComboBox::backgroundColourId, C::raised);
+    setColour (juce::ComboBox::textColourId, C::text);
+    setColour (juce::ComboBox::outlineColourId, C::borderStrong);
+    setColour (juce::ComboBox::arrowColourId, C::textDim);
+    setColour (juce::PopupMenu::backgroundColourId, C::surface);
+    setColour (juce::PopupMenu::textColourId, C::text);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, C::accent.withAlpha (0.18f));
+    setColour (juce::PopupMenu::highlightedTextColourId, C::text);
+    setColour (juce::TextButton::buttonColourId, C::raised);
+    setColour (juce::TextButton::buttonOnColourId, C::accent);
+    setColour (juce::TextButton::textColourOffId, C::text);
+    setColour (juce::TextButton::textColourOnId, C::accent);
+    setColour (juce::Slider::textBoxTextColourId, C::text);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    setColour (juce::ToggleButton::textColourId, text);
+    setColour (juce::Slider::rotarySliderFillColourId, C::accent);
+    setColour (juce::ToggleButton::textColourId, C::text);
+    setColour (juce::TooltipWindow::backgroundColourId, C::raised);
+    setColour (juce::TooltipWindow::textColourId, C::text);
+    setColour (juce::TooltipWindow::outlineColourId, C::borderStrong);
 }
 
 void PsyLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
                                 float start, float end, juce::Slider& s)
 {
+    using namespace Design;
     const auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4.0f);
     const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto c = bounds.getCentre();
     const float angle = start + pos * (end - start);
-    const auto accent = s.findColour (juce::Slider::rotarySliderFillColourId);
-    const bool active = s.isMouseOverOrDragging();
+    const float alpha = s.isEnabled() ? 1.0f : 0.4f;
+    const bool hot = s.isMouseOverOrDragging();
 
-    // Spur
+    // Spur und Wert-Bogen (bipolare Regler von der Mitte aus)
     juce::Path track;
     track.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, end, true);
-    g.setColour (line);
+    g.setColour (C::track.withMultipliedAlpha (alpha));
     g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Wert-Bogen mit Leuchten (stärker, wenn der Regler bewegt wird)
-    juce::Path val;
-    val.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, start, angle, true);
-    g.setColour (accent.withAlpha (active ? 0.35f : 0.16f));
-    g.strokePath (val, juce::PathStrokeType (active ? 9.0f : 7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (accent);
-    g.strokePath (val, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    // Knopf: dunkles Glas mit Frostkante
+    const bool bipolar = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
+    const float from = bipolar ? (start + end) * 0.5f : start;
+    if (std::abs (angle - from) > 0.01f)
+    {
+        juce::Path val;
+        val.addCentredArc (c.x, c.y, r - 2, r - 2, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+        g.setColour ((hot ? C::accent.brighter (0.15f) : C::accent).withMultipliedAlpha (alpha));
+        g.strokePath (val, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    // Knopf: ruhige Fläche mit feinem Rand, Zeiger als Linie
     const float kr = r - 7.0f;
-    g.setGradientFill (juce::ColourGradient (panelHi.brighter (0.25f), c.x, c.y - kr, bg, c.x, c.y + kr, false));
+    g.setColour ((hot ? C::hover : C::raised).withMultipliedAlpha (alpha));
     g.fillEllipse (c.x - kr, c.y - kr, kr * 2, kr * 2);
-    g.setColour (cyan.withAlpha (0.25f));
+    g.setColour (C::borderStrong.withMultipliedAlpha (alpha));
     g.drawEllipse (c.x - kr, c.y - kr, kr * 2, kr * 2, 1.0f);
-
-    // Zeiger als leuchtender Punkt
-    const float px = c.x + std::sin (angle) * (kr - 4.0f);
-    const float py = c.y - std::cos (angle) * (kr - 4.0f);
-    g.setColour (accent.withAlpha (0.4f));
-    g.fillEllipse (px - 4.5f, py - 4.5f, 9.0f, 9.0f);
-    g.setColour (juce::Colours::white);
-    g.fillEllipse (px - 2.2f, py - 2.2f, 4.4f, 4.4f);
+    const juce::Point<float> tip (c.x + std::sin (angle) * (kr - 3.0f), c.y - std::cos (angle) * (kr - 3.0f));
+    const juce::Point<float> base (c.x + std::sin (angle) * kr * 0.25f, c.y - std::cos (angle) * kr * 0.25f);
+    g.setColour (C::text.withMultipliedAlpha (alpha));
+    g.drawLine ({ base, tip }, 2.0f);
 }
 
 void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
+    using namespace Design;
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
     const bool on = b.getToggleState();
-    auto base = on ? b.findColour (juce::TextButton::buttonOnColourId) : panelHi;
-    if (b.findColour (juce::TextButton::buttonColourId) != panelHi && ! on)
-        base = b.findColour (juce::TextButton::buttonColourId);
-    if (over) base = base.brighter (0.15f);
-    if (down) base = base.darker (0.2f);
-    if (on)
-    {
-        g.setColour (base.withAlpha (0.25f));                       // Leuchten um aktive Taste
-        g.fillRoundedRectangle (r.expanded (2.0f), 7.0f);
-    }
-    g.setGradientFill (juce::ColourGradient (base.brighter (0.12f), r.getX(), r.getY(), base.darker (0.12f), r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (on ? base.brighter (0.5f) : line.brighter (0.15f));
-    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+    const float alpha = b.isEnabled() ? 1.0f : 0.4f;
+    const auto role = b.getProperties()["role"].toString();   // "danger" (PANIC, Löschen) oder "primary" (Hauptaktion)
+    juce::Colour fill = over ? C::hover : C::raised, edge = C::borderStrong;
+    if (on)                         { fill = C::accent.withAlpha (over ? 0.22f : 0.14f); edge = C::accent; }
+    else if (role == "primary")     { fill = over ? C::accent.brighter (0.1f) : C::accent; edge = C::accent; }
+    else if (role == "danger")      { fill = over ? C::danger.withAlpha (0.18f) : C::raised; edge = C::danger; }
+    if (down) fill = fill.darker (0.2f);
+    g.setColour (fill.withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (r, S::rControl);
+    g.setColour (edge.withMultipliedAlpha (alpha));
+    g.drawRoundedRectangle (r, S::rControl, 1.0f);
+}
+
+// Schrift auf Tasten: Farbe nur aus der Rolle (an = Akzent, Hauptaktion = dunkel auf Akzent, Warnung = rot), nie aus Einzelfarben
+void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
+{
+    using namespace Design;
+    const auto role = b.getProperties()["role"].toString();
+    juce::Colour c = C::text;
+    if (b.getToggleState())      c = C::accent;
+    else if (role == "primary")  c = C::bg;
+    else if (role == "danger")   c = C::danger;
+    g.setColour (c.withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.4f));
+    g.setFont (T::font (T::body, role == "primary" || role == "danger"));
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 2), juce::Justification::centred, 2);
 }
 
 void PsyLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
 {
+    using namespace Design;
     auto r = b.getLocalBounds().toFloat();
-    auto box = r.removeFromLeft (r.getHeight()).reduced (5.0f);
+    auto box = r.removeFromLeft (r.getHeight()).reduced (6.0f);
     const bool on = b.getToggleState();
-    if (on)
-    {
-        g.setColour (green.withAlpha (0.25f));
-        g.fillRoundedRectangle (box.expanded (2.0f), 5.0f);
-    }
-    g.setColour (on ? green : panelHi);
-    g.fillRoundedRectangle (box, 4.0f);
-    g.setColour (over ? green : line.brighter (0.2f));
-    g.drawRoundedRectangle (box, 4.0f, 1.0f);
+    const float alpha = b.isEnabled() ? 1.0f : 0.4f;
+    g.setColour ((on ? C::accent : (over ? C::hover : C::raised)).withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour ((on ? C::accent : C::borderStrong).withMultipliedAlpha (alpha));
+    g.drawRoundedRectangle (box, 3.0f, 1.0f);
     if (on)
     {
         juce::Path tick;
         tick.startNewSubPath (box.getX() + 3, box.getCentreY());
         tick.lineTo (box.getCentreX() - 1, box.getBottom() - 3.5f);
         tick.lineTo (box.getRight() - 3, box.getY() + 3);
-        g.setColour (bg);
+        g.setColour (C::bg);
         g.strokePath (tick, juce::PathStrokeType (2.0f));
     }
-    g.setColour (on ? text : text.withAlpha (0.8f));
-    g.setFont (13.0f);
+    g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
+    g.setFont (T::font (T::body));
     g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (3), juce::Justification::centredLeft, 2);
 }
 
 void PsyLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
+    using namespace Design;
     auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-    g.setGradientFill (juce::ColourGradient (panelHi.brighter (0.08f), 0, 0, panelHi.darker (0.1f), 0, (float) h, false));
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (box.hasKeyboardFocus (false) || box.isMouseOver() ? green.withAlpha (0.8f) : line.brighter (0.15f));
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    const bool hot = box.hasKeyboardFocus (false) || box.isMouseOver (true);
+    g.setColour (hot ? C::hover : C::raised);
+    g.fillRoundedRectangle (r, S::rControl);
+    g.setColour (hot ? C::accent : C::borderStrong);
+    g.drawRoundedRectangle (r, S::rControl, 1.0f);
     juce::Path arrow;
     const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
     arrow.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
-    g.setColour (green);
+    g.setColour (C::textDim);
     g.fillPath (arrow);
 }
 
@@ -996,7 +1010,7 @@ void ArpStepView::paint (juce::Graphics& g)
                            : c < numSteps ? StepCol::on : StepCol::off.withAlpha (0.6f);
             g.setColour (col.withAlpha (enabled ? 0.9f : 0.55f));
             g.fillRoundedRectangle (re, re.getHeight() * 0.5f);
-            g.setColour (enabled ? juce::Colour (0xff060a14) : dim);
+            g.setColour (enabled ? Design::C::bg : dim);
             g.setFont (juce::FontOptions (8.5f, juce::Font::bold));
             g.drawText (enabled ? "ON" : "OFF", re, juce::Justification::centred);
         }
@@ -1045,7 +1059,7 @@ void ArpStepView::paint (juce::Graphics& g)
         {
             const int rate = (int) std::lround (stepParam (c, "R"));
             auto rr = cell (RowRate).reduced (2.0f, 3.0f);
-            g.setColour ((rate == 0 ? juce::Colour (0xff101a36) : cyan.withAlpha (0.28f)).withMultipliedAlpha (alpha));
+            g.setColour ((rate == 0 ? Design::C::surface : cyan.withAlpha (0.28f)).withMultipliedAlpha (alpha));
             g.fillRoundedRectangle (rr, rr.getHeight() * 0.5f);
             g.setColour ((rate == 0 ? dim : juce::Colours::white).withAlpha (alpha));
             g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
@@ -1056,7 +1070,7 @@ void ArpStepView::paint (juce::Graphics& g)
         {
             const float ch = stepParam (c, "C");
             auto rC = cell (RowChance).reduced (4.0f, 2.0f);
-            g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+            g.setColour (Design::C::bg.withAlpha (alpha));
             g.fillRoundedRectangle (rC, 3.0f);
             auto fill = rC.reduced (2.0f);
             fill = fill.removeFromBottom (fill.getHeight() * ch);
@@ -1078,7 +1092,7 @@ void ArpStepView::paint (juce::Graphics& g)
         {
             const int oct = (int) std::lround (stepParam (c, "O"));
             auto ro = cell (RowOct).reduced (2.0f, 2.0f);
-            const auto oc = oct > 0 ? green : oct < 0 ? magenta : juce::Colour (0xff101a36);
+            const auto oc = oct > 0 ? green : oct < 0 ? magenta : Design::C::surface;
             g.setColour ((oct == 0 ? oc : oc.withAlpha (0.35f)).withMultipliedAlpha (alpha));
             g.fillRoundedRectangle (ro, ro.getHeight() * 0.5f);
             g.setColour ((oct == 0 ? dim : juce::Colours::white).withAlpha (alpha));
@@ -1095,7 +1109,7 @@ void ArpStepView::paint (juce::Graphics& g)
         {
             const float alpha = c < numSteps ? 1.0f : 0.3f;
             auto rl = juce::Rectangle<float> (L.x0 + (float) c * L.colW, L.rows[RowLength].getY(), L.colW, L.rows[RowLength].getHeight()).reduced (4.0f, 2.0f);
-            g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+            g.setColour (Design::C::bg.withAlpha (alpha));
             g.fillRoundedRectangle (rl, 3.0f);
             const float len = stepParam (c, "L");
             const bool own = len > 0.001f;
@@ -1127,7 +1141,7 @@ void ArpStepView::paint (juce::Graphics& g)
     {
         const float alpha = c < numSteps ? 1.0f : 0.3f;
         auto rv = juce::Rectangle<float> (L.x0 + (float) c * L.colW, L.rows[RowVelocity].getY(), L.colW, L.rows[RowVelocity].getHeight()).reduced (4.0f, 2.0f);
-        g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+        g.setColour (Design::C::bg.withAlpha (alpha));
         g.fillRoundedRectangle (rv, 3.0f);
         const float vel = stepParam (c, "V");
         auto inner = rv.reduced (2.0f);
@@ -1553,7 +1567,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
     // Untere Leiste
     {
-        const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green, juce::Colour (0xff4fe3c1), juce::Colour (0xffc9d1ec) };
+        const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green, juce::Colour (0xff4fe3c1), Design::C::text };
         for (int i = 0; i < 5; ++i)
         {
             dockTabs[i].setClickingTogglesState (false);
@@ -1937,6 +1951,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     panicButton.onClick = [this] { proc.panic(); showInfo (U ("PANIC: alle Noten aus – hängende Töne sind beendet.")); };
     panicButton.setTooltip (U ("Alle Noten aus (falls im Synth ein Ton hängen bleibt)"));
     panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff7a1f2b));
+    panicButton.getProperties().set ("role", "danger");   // D2: Warnfarbe nur für PANIC und Löschen
+    setClearMods.getProperties().set ("role", "danger");
+    setFactory.getProperties().set ("role", "danger");
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     addAndMakeVisible (panicButton);
     initButton.setTooltip (U ("Einen Bereich auf die Startwerte setzen. Inhalte wie Pattern und Akkordfolge bleiben; Rückgängig im selben Menü."));
@@ -2448,7 +2465,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     {
         static const juce::Colour cardCol[] = { juce::Colour (0xffffc857), juce::Colour (0xffc9a86a), juce::Colour (0xff4fe3c1), juce::Colour (0xff9b7bff),
                                                 juce::Colour (0xff4fe3c1), juce::Colour (0xffffa23a), juce::Colour (0xffb9a8ff), juce::Colour (0xff6bea6b),
-                                                juce::Colour (0xffffd23f), juce::Colour (0xff8fe3ff), juce::Colour (0xffff5a6e), juce::Colour (0xff5b8cff),
+                                                juce::Colour (0xffffd23f), Design::C::accent, juce::Colour (0xffff5a6e), juce::Colour (0xff5b8cff),
                                                 juce::Colour (0xffff8a5c) };
         for (int k = 0; k < FractalKeysProcessor::kNumGen; ++k)
         {
@@ -2469,14 +2486,14 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         };
         ab (abBtn,       [this] { return proc.abToggle(); },        juce::Colour (0xff2a3a6a));
         ab (abNewBtn,    [this] { return proc.abNewVariation(); },  juce::Colour (0xff5a3d8a));
-        ab (abPrevBtn,   [this] { return proc.abStep (-1); },       juce::Colour (0xff1c2442));
-        ab (abNextBtn,   [this] { return proc.abStep (1); },        juce::Colour (0xff1c2442));
+        ab (abPrevBtn,   [this] { return proc.abStep (-1); },       Design::C::raised);
+        ab (abNextBtn,   [this] { return proc.abStep (1); },        Design::C::raised);
         ab (abAcceptBtn, [this] { return proc.abAccept(); },        juce::Colour (0xff1f6b3c));
         ab (abDiscardBtn,[this] { return proc.abDiscard(); },       juce::Colour (0xff6b2a2a));
-        ab (abOrigBtn,   [this] { return proc.abOriginal(); },      juce::Colour (0xff1c2442));
+        ab (abOrigBtn,   [this] { return proc.abOriginal(); },      Design::C::raised);
         abBtn.setTooltip (U ("Zwischen A (gemerktes Motiv) und B (Variation) wechseln"));
         abLabel.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        abLabel.setColour (juce::Label::textColourId, juce::Colour (0xffd8def5));
+        abLabel.setColour (juce::Label::textColourId, Design::C::text);
         abLabel.setText (proc.abStatus(), juce::dontSendNotification);
         addChildComponent (abLabel);
         addChildComponent (genBackBtn);
@@ -3035,23 +3052,23 @@ void FractalKeysEditor::setMode (int m)
     }
 }
 
-void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour accent)
+void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour)
 {
+    // D2: alle Bereiche im Stil des Design-Systems – Fläche, Titelzeile eine Stufe heller, feine Linie, keine Ornamente
+    using namespace Design;
     const auto rf = r.toFloat();
-    g.setColour (panel);
-    g.fillRoundedRectangle (rf, 10.0f);
-    // Frostkante oben (Licht von oben, wie bei den Eiskristallen)
-    g.setGradientFill (juce::ColourGradient (cyan.withAlpha (0.10f), rf.getX(), rf.getY(), juce::Colours::transparentWhite, rf.getX(), rf.getY() + 40, false));
-    g.fillRoundedRectangle (rf.withHeight (40.0f), 10.0f);
-    g.setColour (line.brighter (0.1f));
-    g.drawRoundedRectangle (rf.reduced (0.5f), 10.0f, 1.0f);
-    g.setColour (accent);
-    g.fillRoundedRectangle ((float) r.getX() + 12, (float) r.getY() + 10, 3.0f, 14.0f, 1.5f);
-    if (r.getWidth() > 220 && r.getHeight() > 80)   // feines Ranken-Ornament in der Ecke
-        fractal::corner (g, { (float) r.getRight() - 10.0f, (float) r.getY() + 10.0f }, 30.0f, -1.0f, 1.0f, 0.55f);
-    g.setColour (text);
-    g.setFont (juce::FontOptions (13.5f, juce::Font::bold));
-    g.drawText (title, r.getX() + 21, r.getY() + 7, r.getWidth() - 30, 20, juce::Justification::centredLeft);
+    g.setColour (C::surface);
+    g.fillRoundedRectangle (rf, S::rPanel);
+    juce::Path tb;
+    tb.addRoundedRectangle (rf.getX(), rf.getY(), rf.getWidth(), 30.0f, S::rPanel, S::rPanel, true, true, false, false);
+    g.setColour (C::raised);
+    g.fillPath (tb);
+    g.setColour (C::border);
+    g.drawHorizontalLine (r.getY() + 30, rf.getX(), rf.getRight());
+    g.drawRoundedRectangle (rf.reduced (0.5f), S::rPanel, 1.0f);
+    g.setColour (C::text);
+    g.setFont (T::titleFont());
+    g.drawText (title.toUpperCase(), r.getX() + 12, r.getY() + 5, r.getWidth() - 24, 20, juce::Justification::centredLeft);
 }
 
 // Fraktal-Logo: 5 sich verzweigende Ranken (selbstähnlich, wie die Ornamente) um eine goldene Mitte
@@ -3079,44 +3096,13 @@ void FractalKeysEditor::paint (juce::Graphics& g)
 {
     const float W = (float) getWidth(), H = (float) getHeight();
 
-    // Himmel: Nachtblau, oben heller
-    g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bg, 0, H * 0.75f, false));
-    g.fillAll();
+    // D2: ruhiger, flacher Hintergrund (keine Sonne, keine Mandalas – die Fraktal-Ansichten selbst bleiben die Signatur)
+    g.fillAll (Design::C::bg);
+    (void) H;
 
-    // Sonne im Gegenlicht oben rechts mit feinen Strahlen
-    const juce::Point<float> sun (W * 0.80f, -30.0f);
-    juce::ColourGradient glow (juce::Colours::white.withAlpha (0.20f), sun.x, sun.y,
-                               juce::Colours::transparentWhite, sun.x + 520.0f, sun.y, true);
-    glow.addColour (0.25, cyan.withAlpha (0.10f));
-    g.setGradientFill (glow);
-    g.fillEllipse (sun.x - 520.0f, sun.y - 520.0f, 1040.0f, 1040.0f);
-    for (int k = 0; k < 9; ++k)
-    {
-        const float a = juce::MathConstants<float>::pi * (0.32f + 0.05f * (float) k);
-        const float len = 260.0f + 60.0f * (float) (k % 3);
-        g.setColour ((k % 3 == 0 ? magenta : cyan).withAlpha (0.045f));
-        g.drawLine (sun.x, sun.y, sun.x + std::cos (a) * len, sun.y + std::sin (a) * len, 2.0f);
-    }
-    // großes, sehr dezentes fraktales Mandala im Hintergrund (sichtbar in den Zwischenräumen)
-    if (bgArt.getWidth() != 1000) bgArt = fractal::mandala (1000, 1000, 12, 1.0f);
-    g.setOpacity (0.08f);
-    g.drawImageAt (bgArt, (int) (W * 0.5f) - 500, (int) (H * 0.56f) - 500);
-    g.setOpacity (1.0f);
-
-    // Kopfzeile
-    g.setColour (panel.withAlpha (0.55f));
+    // Kopfzeile: eine Fläche, feine Linie darunter
+    g.setColour (Design::C::surface);
     g.fillRect (header);
-    // Kopfzeile: zwei halbe Mandalas als Ornament an den Rändern
-    if (headerArt.getWidth() != 260) headerArt = fractal::mandala (260, 260, 8, 0.9f);
-    {
-        juce::Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (header);
-        g.setOpacity (0.30f);
-        g.drawImageAt (headerArt, header.getRight() - 130, header.getCentreY() - 130);
-        g.setOpacity (0.22f);
-        g.drawImageAt (headerArt, header.getX() - 100, header.getCentreY() - 130);
-        g.setOpacity (1.0f);
-    }
     g.setColour (line);
     g.drawHorizontalLine (header.getBottom() - 1, 0.0f, W);
 
@@ -3130,14 +3116,10 @@ void FractalKeysEditor::paint (juce::Graphics& g)
 
     // Seiten-Leiste
     {
-        g.setColour (bg.withAlpha (0.7f));
-        g.fillRoundedRectangle (tabBar.toFloat(), 6.0f);
+        // D2: aktiver Reiter = Akzentlinie darunter (eine Farbe für alle Seiten)
         auto active = (view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
-        const auto pc = view == 7 ? green : view == 8 ? juce::Colour (0xff4fe3c1) : view == 9 ? juce::Colour (0xffc9d1ec) : page == 0 ? gold : page == 1 ? cyan : page == 2 ? magenta : page == 3 ? green : page == 4 ? juce::Colour (0xffff8a5c) : page == 5 ? juce::Colour (0xff5b8cff) : juce::Colour (0xff4fe3c1);
-        g.setColour (pc.withAlpha (0.25f));
-        g.fillRoundedRectangle (active.expanded (3.0f, 2.0f), 7.0f);
-        g.setColour (pc);
-        g.fillRoundedRectangle (active.getX() + 8.0f, (float) tabBar.getBottom() - 2.0f, active.getWidth() - 16.0f, 2.5f, 1.2f);
+        g.setColour (Design::C::accent);
+        g.fillRect (active.getX() + 4.0f, (float) tabBar.getBottom() - 2.0f, active.getWidth() - 8.0f, 2.0f);
         g.setColour (line.brighter (0.15f));
         g.drawHorizontalLine (tabBar.getBottom(), (float) tabBar.getX(), (float) tabBar.getRight());
     }
@@ -3152,9 +3134,9 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         {
             drawPanel (g, genPanels[1], U ("13 GENERATOREN  ·  ON wählen, Taste halten – jeder geht seine eigene Reise"), juce::Colour (0xff4fe3c1));
             auto info = genPanels[2].toFloat();
-            g.setColour (juce::Colour (0xff0b1226));
+            g.setColour (Design::C::surface);
             g.fillRoundedRectangle (info, 8.0f);
-            g.setColour (juce::Colour (0xff2c3555));
+            g.setColour (Design::C::borderStrong);
             g.drawRoundedRectangle (info, 8.0f, 1.0f);
             g.setColour (text);
             g.setFont (juce::FontOptions (12.0f));
@@ -3728,7 +3710,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
                 chordVar[i].setBounds (vr.removeFromLeft (40).reduced (2, 0));
                 const auto stored = proc.apvts.state.getProperty ("progVar" + juce::String (i)).toString();
                 chordVar[i].setToggleState (stored.isNotEmpty() && stored == current, juce::dontSendNotification);
-                chordVar[i].setColour (juce::TextButton::buttonColourId, stored.isNotEmpty() ? juce::Colour (0xff2b4a37) : juce::Colour (0xff1a2236));
+                chordVar[i].setColour (juce::TextButton::buttonColourId, stored.isNotEmpty() ? juce::Colour (0xff2b4a37) : Design::C::raised);
             }
             for (auto* c : std::initializer_list<juce::Component*> { &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3] })
             { c->setVisible (true); front (c); }
@@ -3925,7 +3907,7 @@ void FractalKeysEditor::paintDock (juce::Graphics& g) { paintDockContent (g, doc
 void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Rectangle<int> rect)
 {
     g.addTransform (juce::AffineTransform::translation ((float) -rect.getX(), (float) -rect.getY()));
-    const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? juce::Colour (0xffc9d1ec) : green;
+    const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? Design::C::text : green;
     g.setColour (which == 5 ? Design::C::bg : bg);
     g.fillRect (rect);
     if (which != 5)
@@ -3997,7 +3979,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         if (! chordLowRect.isEmpty())
         {
             auto lb = chordLowRect.toFloat().expanded (6.0f, 2.0f).withTrimmedTop (28.0f);
-            g.setColour (juce::Colour (0xff03040a).withAlpha (0.35f));
+            g.setColour (Design::C::bg.withAlpha (0.35f));
             g.fillRoundedRectangle (lb, 6.0f);
             g.setColour (green.withAlpha (0.25f));
             g.drawRoundedRectangle (lb, 6.0f, 1.0f);
@@ -4084,7 +4066,7 @@ void FractalKeysEditor::dropLfo (int lfo, juce::Point<int> screenPos)
 
 void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
 {
-    const juce::Colour lc (0xff5b8cff);
+    const juce::Colour lc (Design::C::mod);   // D2: Modulation = eine Farbe
     // Modulations-Ringe auf allen Reglern, auf die ein LFO gezogen wurde (eine Farbe je LFO, Bypass gestrichelt)
     if (proc.anyParamMod.load())
     {
@@ -4131,7 +4113,7 @@ void FractalKeysEditor::paintOverChildren (juce::Graphics& g)
                     {   // Phase 3: Mod-Griff am Ende des Bogens (ziehen = Stärke, Klick = Polarität)
                         const float ah = ang (mi[k].bipolar ? v0 + std::abs (mi[k].amt) : v0 + mi[k].amt);
                         const juce::Point<float> hp (ctr.x + rad * std::sin (ah), ctr.y - rad * std::cos (ah));
-                        g.setColour (juce::Colour (0xff060a14));
+                        g.setColour (Design::C::bg);
                         g.fillEllipse (hp.x - 4.0f, hp.y - 4.0f, 8.0f, 8.0f);
                         g.setColour (col);
                         g.drawEllipse (hp.x - 3.5f, hp.y - 3.5f, 7.0f, 7.0f, 1.6f);
@@ -4572,7 +4554,7 @@ void FractalKeysEditor::showLeadVaryPanel()
             {
                 auto* l = labels.add (new juce::Label ({}, juce::String::fromUTF8 (names[i])));
                 l->setFont (juce::FontOptions (11.5f));
-                l->setColour (juce::Label::textColourId, juce::Colour (0xffb7c0dc));
+                l->setColour (juce::Label::textColourId, Design::C::textDim);
                 addAndMakeVisible (l);
                 auto* c = combos.add (new juce::ComboBox());
                 if (auto* prm = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (ids[i])))
@@ -4590,7 +4572,7 @@ void FractalKeysEditor::showLeadVaryPanel()
             hint.setText (juce::String::fromUTF8 ("Jede Variation entsteht neu aus dem Original. Noten ausgewählt = nur diese ändern sich. Tonart und Skala bleiben."),
                           juce::dontSendNotification);
             hint.setFont (juce::FontOptions (11.0f));
-            hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+            hint.setColour (juce::Label::textColourId, Design::C::textDim);
             hint.setJustificationType (juce::Justification::topLeft);
             addAndMakeVisible (hint);
             setSize (300, 5 * 46 + 100);

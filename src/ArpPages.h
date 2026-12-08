@@ -5,14 +5,16 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "FractalArt.h"
+#include "Design.h"
 #include <cmath>
 
 namespace ArpLook
 {
-    const juce::Colour space0 { 0xff03040a };
-    const juce::Colour space1 { 0xff0c1026 };
-    const juce::Colour textC  { 0xffeef2ff };
-    const juce::Colour dimC   { 0xff7d86a8 };
+    // D2: Grundfarben aus dem Design-System; die Strahlen-Farben der Muster bleiben (sie tragen musikalische Bedeutung)
+    const juce::Colour space0 = Design::C::bg;
+    const juce::Colour space1 = Design::C::surface;
+    const juce::Colour textC  = Design::C::text;
+    const juce::Colour dimC   = Design::C::textDim;
 
     // Farben der 8 Mutter-Muster (Strahlen)
     inline juce::Colour rayColour (int ray)
@@ -481,10 +483,10 @@ private:
                     beam.lineTo (c.x + std::cos (a + s2 - 0.08f) * R * 1.1f, c.y + std::sin (a + s2 - 0.08f) * R * 1.1f);
                     beam.lineTo (c.x + std::cos (a + s2 + 0.08f) * R * 1.1f, c.y + std::sin (a + s2 + 0.08f) * R * 1.1f);
                     beam.closeSubPath();
-                    g.setColour (juce::Colour (0xff8fe3ff).withAlpha (0.25f));
+                    g.setColour (Design::C::accent.withAlpha (0.25f));
                     g.fillPath (beam);
                 }
-                glowDot (g, c, 6.0f + 6.0f * (float) std::abs (std::sin (phase * 6.0f)), juce::Colour (0xff8fe3ff), 1.5f);
+                glowDot (g, c, 6.0f + 6.0f * (float) std::abs (std::sin (phase * 6.0f)), Design::C::accent, 1.5f);
                 break;
             }
             case 10:  // Komet: Schweif zieht über den Kreis
@@ -498,7 +500,7 @@ private:
                     const juce::Point<float> q (c.x + rad * std::cos (a), c.y + rad * std::sin (a));
                     if (k == 0) tail.startNewSubPath (q); else tail.lineTo (q);
                 }
-                glowStroke (g, tail, juce::Colour (0xff8fe3ff), 2.0f, 0.9f);
+                glowStroke (g, tail, Design::C::accent, 2.0f, 0.9f);
                 const float ha = head - juce::MathConstants<float>::halfPi;
                 const float hr = R * (0.55f + 0.45f * progress);
                 glowDot (g, { c.x + hr * std::cos (ha), c.y + hr * std::sin (ha) }, 5.0f, juce::Colours::white, 1.4f);
@@ -959,7 +961,7 @@ private:
                 const bool isPlaying = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
                 const bool diatonic = key.isInScale (ch.root) && key.isInScale (ch.root + (ch.minor ? 3 : 4)) && key.isInScale (ch.root + 7);
                 const auto col = rayColour (ring == 0 ? 7 : 3);
-                g.setColour ((isPlaying ? col.withAlpha (0.75f) : inProg >= 0 ? col.withAlpha (0.38f) : (diatonic ? col.withAlpha (0.16f) : juce::Colour (0xff10152e).withAlpha (0.35f))));
+                g.setColour ((isPlaying ? col.withAlpha (0.75f) : inProg >= 0 ? col.withAlpha (0.38f) : (diatonic ? col.withAlpha (0.16f) : Design::C::surface.withAlpha (0.35f))));
                 g.fillPath (seg);
                 g.setColour (diatonic ? col.withAlpha (0.8f) : dimC.withAlpha (0.35f));
                 g.strokePath (seg, juce::PathStrokeType (isPlaying ? 2.0f : 1.0f));
@@ -1028,7 +1030,7 @@ private:
                     for (size_t k = 0; k < prog.size(); ++k) if (prog[k].root == ch.root && prog[k].minor == ch.minor) { inProg = (int) k; break; }
                     const bool isPlaying = playing >= 0 && playing < (int) prog.size() && prog[(size_t) playing].root == ch.root && prog[(size_t) playing].minor == ch.minor;
                     const auto col2 = rayColour (t == 0 ? 7 : 3);
-                    g.setColour (isPlaying ? col2.withAlpha (0.7f) : inProg >= 0 ? col2.withAlpha (0.35f) : juce::Colour (0xff10152e).withAlpha (0.8f));
+                    g.setColour (isPlaying ? col2.withAlpha (0.7f) : inProg >= 0 ? col2.withAlpha (0.35f) : Design::C::surface.withAlpha (0.8f));
                     g.fillPath (tri);
                     g.setColour (col2.withAlpha (0.45f));
                     g.strokePath (tri, juce::PathStrokeType (1.0f));
@@ -1092,7 +1094,7 @@ public:
         boxes.clear();
         float x = row.getX();
         static const juce::Colour feelCol[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff),
-                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), juce::Colour (0xff8fe3ff) };
+                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), Design::C::accent };
         for (size_t k = 0; k < prog.size(); ++k)
         {
             const float w = total > 0.0 ? (float) (lenOf (k) / total) * row.getWidth() : 0.0f;
@@ -1231,7 +1233,7 @@ public:
         const auto prog = proc.getProgression();
         const int playing = proc.playingChord.load();
         static const juce::Colour feelCol[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff),
-                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), juce::Colour (0xff8fe3ff) };
+                                                juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), Design::C::accent };
         auto r = getLocalBounds().toFloat();
         const float w = r.getWidth() / (float) n;
         pads.clear();
@@ -1623,7 +1625,7 @@ private:
         const float base = std::min (r.getWidth(), r.getHeight()) * 0.2f;
         for (int k = 0; k < 5; ++k)
             branch (c, -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * ((float) k + 0.5f) / 5.0f, base, 6);
-        g.setColour (juce::Colour (0xff8fe3ff).withAlpha (0.045f));
+        g.setColour (Design::C::accent.withAlpha (0.045f));
         g.strokePath (p, juce::PathStrokeType (1.0f));
         // feines Fünfeck-Raster
         for (int ring = 1; ring <= 3; ++ring)
@@ -1648,7 +1650,8 @@ private:
 // Farbe je LFO (Ringe, Griffe, Matrix)
 inline juce::Colour lfoColour (int i)
 {
-    static const juce::Colour c[] = { juce::Colour (0xff5b8cff), juce::Colour (0xffff6bd6), juce::Colour (0xff4fe3a0), juce::Colour (0xffffa24f) };
+    // D2: alle LFOs in der Modulationsfarbe (vier Abstufungen, Nummer unterscheidet)
+    static const juce::Colour c[] = { Design::C::mod, Design::C::mod.interpolatedWith (Design::C::text, 0.4f), Design::C::mod.interpolatedWith (Design::C::accent, 0.45f), Design::C::mod.darker (0.35f) };
     return c[(size_t) juce::jlimit (0, 3, i)];
 }
 
@@ -1739,7 +1742,7 @@ public:
                 const float x = in.getX() + in.getWidth() * curve.x[(size_t) k];
                 const float y = yOf (curve.y[(size_t) k]);
                 const bool hot = k == dragPoint || k == hoverPoint;
-                g.setColour (juce::Colour (0xff060a14));
+                g.setColour (Design::C::bg);
                 g.fillEllipse (x - 5.5f, y - 5.5f, 11.0f, 11.0f);
                 g.setColour (hot ? juce::Colours::white : col);
                 g.drawEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f, 2.0f);
@@ -1930,12 +1933,12 @@ public:
                 all.push_back ({ rp->getName (60), id });
             }
         std::sort (all.begin(), all.end(), [] (const auto& a, const auto& b) { return a.first.compareNatural (b.first) < 0; });
-        search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Ziel suchen … (z. B. Chaos, Gate, LFO 2)"), juce::Colour (0xff7d86a8));
+        search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Ziel suchen … (z. B. Chaos, Gate, LFO 2)"), Design::C::textDim);
         search.onTextChange = [this] { filter(); };
         search.onReturnKey = [this] { if (! shown.empty()) pick (0); };
         list.setModel (this);
         list.setRowHeight (22);
-        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff0b1226));
+        list.setColour (juce::ListBox::backgroundColourId, Design::C::surface);
         addAndMakeVisible (search);
         addAndMakeVisible (list);
         filter();
@@ -1974,7 +1977,7 @@ private:
     {
         if (row < 0 || row >= (int) shown.size()) return;
         if (sel) { g.setColour (juce::Colour (0xff5b8cff).withAlpha (0.35f)); g.fillRect (0, 0, w, h); }
-        g.setColour (juce::Colour (0xffeef2ff));
+        g.setColour (Design::C::text);
         g.setFont (juce::FontOptions (12.5f));
         g.drawText (shown[(size_t) row].first, 8, 0, w - 16, h, juce::Justification::centredLeft);
     }
@@ -2081,8 +2084,8 @@ public:
         const juce::String pre = "m" + juce::String (idx + 1);
         const int s = proc.param ((pre + "Src").toRawUTF8());
         const bool bypassed = proc.flag ((pre + "Byp").toRawUTF8());
-        const auto col = s > 0 ? lfoColour (s - 1) : juce::Colour (0xff3a4060);
-        g.setColour (juce::Colour (0xff0b1226).withAlpha (s > 0 ? 0.9f : 0.5f));
+        const auto col = s > 0 ? lfoColour (s - 1) : Design::C::borderStrong;
+        g.setColour (Design::C::surface.withAlpha (s > 0 ? 0.9f : 0.5f));
         g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (0.0f, 1.0f), 5.0f);
         g.setColour (col.withAlpha (bypassed ? 0.35f : 1.0f));
         g.fillRoundedRectangle (2.0f, 4.0f, 4.0f, (float) getHeight() - 8.0f, 2.0f);
@@ -2095,7 +2098,7 @@ public:
             const bool bi = proc.slotIsBipolar (idx);
             const int pv = proc.param ((pre + "Pol").toRawUTF8());
             pol.setButtonText (bi ? "BI" : "UNI");
-            pol.setColour (juce::TextButton::buttonColourId, pv == 0 ? juce::Colour (0xff1a2236) : (bi ? juce::Colour (0xff23406e) : juce::Colour (0xff5a3d14)));
+            pol.setColour (juce::TextButton::buttonColourId, pv == 0 ? Design::C::raised : (bi ? juce::Colour (0xff23406e) : juce::Colour (0xff5a3d14)));
             pol.setColour (juce::TextButton::textColourOffId, pv == 0 ? ArpLook::dimC : ArpLook::textC);
             const auto ab = amt.getBounds().toFloat().reduced (0.0f, 3.0f);
             const float a = (float) amt.getValue();
@@ -2198,7 +2201,7 @@ public:
     {
         name.setEditable (false, true, false);
         name.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        name.setColour (juce::Label::textColourId, juce::Colour (0xffeef2ff));
+        name.setColour (juce::Label::textColourId, Design::C::text);
         name.onTextChange = [this] { proc.setLfoName (idx, name.getText()); name.setText (proc.lfoName (idx), juce::dontSendNotification); };
         name.setInterceptsMouseClicks (false, false);
         power.colour = lfoColour (index);
@@ -2221,7 +2224,7 @@ public:
     {
         const auto col = lfoColour (idx);
         auto r = getLocalBounds().toFloat().reduced (1.0f);
-        g.setColour (selected ? col.withAlpha (0.22f) : juce::Colour (0xff0b1226));
+        g.setColour (selected ? col.withAlpha (0.22f) : Design::C::surface);
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (selected ? col : col.withAlpha (0.35f));
         g.drawRoundedRectangle (r, 6.0f, selected ? 1.6f : 1.0f);
@@ -2284,7 +2287,7 @@ public:
             if (hash != cachedHash) { cached = proc.renderGenerators (60 + proc.currentKey().root + (proc.baseOctave() - 3) * 12, 0); cachedHash = hash; }
             gv.events = cached;
         }
-        static const juce::Colour laneCol[] = { juce::Colour (0xff4fe3c1), juce::Colour (0xffb9a8ff), juce::Colour (0xffffc857), juce::Colour (0xff8fe3ff) };
+        static const juce::Colour laneCol[] = { juce::Colour (0xff4fe3c1), juce::Colour (0xffb9a8ff), juce::Colour (0xffffc857), Design::C::accent };
         const int L = only >= 0 ? 1 : FractalKeysProcessor::kNumGen;
         const float lh = full.getHeight() / (float) L;
         const double cycle = 16.0;

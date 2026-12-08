@@ -10,20 +10,20 @@
 #include "Design.h"
 #include <map>
 
-// Farbwelt "Eiskristall im Gegenlicht": Nachtblau, Eisblau, Frostweiß, Prisma-Lavendel, Sonnengold
+// D2: die alten Farbnamen zeigen jetzt auf die Rollen des Design-Systems (Design.h ist die einzige Quelle der Werte)
 namespace PsyColours
 {
-    const juce::Colour bg       { 0xff060a14 };   // Nachthimmel
-    const juce::Colour bgTop    { 0xff0d1a33 };   // Himmelblau oben
-    const juce::Colour panel    { 0xd90d1527 };   // leicht durchscheinend
-    const juce::Colour panelHi  { 0xff16223b };
-    const juce::Colour line     { 0xff263856 };
-    const juce::Colour text     { 0xffe8f3ff };
-    const juce::Colour dim      { 0xff7f93b4 };
-    const juce::Colour green    { 0xff8fe3ff };   // Eisblau (Hauptakzent, Grundton)
-    const juce::Colour magenta  { 0xffb9a8ff };   // Prisma-Lavendel (Melodietöne)
-    const juce::Colour cyan     { 0xffd9f6ff };   // Frostweiß
-    const juce::Colour gold     { 0xffffd47a };   // Sonne (Sperren, Fast-Kategorie)
+    const juce::Colour bg       = Design::C::bg;
+    const juce::Colour bgTop    = Design::C::bg;
+    const juce::Colour panel    = Design::C::surface;
+    const juce::Colour panelHi  = Design::C::raised;
+    const juce::Colour line     = Design::C::borderStrong;
+    const juce::Colour text     = Design::C::text;
+    const juce::Colour dim      = Design::C::textDim;
+    const juce::Colour green    = Design::C::accent;                                         // Akzent (Wert, aktiv, Grundton)
+    const juce::Colour magenta  = Design::C::accent.interpolatedWith (Design::C::text, 0.45f);  // heller Akzent (Melodietöne)
+    const juce::Colour cyan     = Design::C::text;                                           // Frostweiß -> Text
+    const juce::Colour gold     = Design::C::play;                                           // gespielt / ausgewählt
 }
 
 class PsyLook : public juce::LookAndFeel_V4
@@ -35,6 +35,7 @@ public:
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
 };
 
 // ---------------------------------------------------------------------------
@@ -105,14 +106,14 @@ public:
         {
             name[i].setText (juce::String::fromUTF8 (names[i]), juce::dontSendNotification);
             name[i].setFont (juce::FontOptions (10.0f));
-            name[i].setColour (juce::Label::textColourId, juce::Colour (0xff7f93b4));
+            name[i].setColour (juce::Label::textColourId, Design::C::textDim);
             name[i].setJustificationType (juce::Justification::centredRight);
             addAndMakeVisible (name[i]);
             val[i].setEditable (true, true, false);
             val[i].setFont (juce::FontOptions (11.5f, juce::Font::bold));
-            val[i].setColour (juce::Label::textColourId, juce::Colour (0xffe8f3ff));
+            val[i].setColour (juce::Label::textColourId, Design::C::text);
             val[i].setColour (juce::Label::backgroundColourId, juce::Colour (0xff0d1527));
-            val[i].setColour (juce::Label::outlineColourId, juce::Colour (0xff263856));
+            val[i].setColour (juce::Label::outlineColourId, Design::C::borderStrong);
             val[i].setJustificationType (juce::Justification::centred);
             val[i].setTooltip (juce::String::fromUTF8 (tips[i]));
             val[i].onTextChange = [this, i] { if (onEdit && ! updating) onEdit (i, val[i].getText()); };
@@ -189,7 +190,7 @@ public:
         if (on) { g.setColour (col.withAlpha (0.35f)); g.fillEllipse (lp.x - led, lp.y - led, led * 2.0f, led * 2.0f); }
         g.setColour (on ? juce::Colours::white : juce::Colour (0xff2a3150));
         g.fillEllipse (lp.x - led * 0.45f, lp.y - led * 0.45f, led * 0.9f, led * 0.9f);
-        g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a93b0));
+        g.setColour (on ? juce::Colours::white : Design::C::textDim);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawText (on ? tOn : tOff, r.withTrimmedLeft (rad * 2.0f + 4.0f).withTrimmedRight (6.0f), juce::Justification::centred);
     }
@@ -214,7 +215,7 @@ public:
             b.setButtonText (juce::String::fromUTF8 (t));
             b.setTooltip (juce::String::fromUTF8 (tip));
             b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff141b33));
-            b.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffd8def5));
+            b.setColour (juce::TextButton::textColourOffId, Design::C::text);
             addAndMakeVisible (b);
         };
         styleBtn (startB, "▶", "Start: die Reise beginnt von vorn");
@@ -278,12 +279,12 @@ public:
         const bool on = proc.flag (("g" + juce::String (k + 1) + "On").toRawUTF8());
         const bool running = proc.genIsRunning (k);
         auto b = getLocalBounds().toFloat().reduced (1.0f);
-        g.setColour (juce::Colour (0xff0b1226));
+        g.setColour (Design::C::surface);
         g.fillRoundedRectangle (b, 8.0f);
-        g.setColour (on && running ? col : juce::Colour (0xff2c3555));
+        g.setColour (on && running ? col : Design::C::borderStrong);
         g.drawRoundedRectangle (b, 8.0f, on && running ? 1.6f : 1.0f);
         const auto s = proc.generatorSlot (k);
-        g.setColour (on ? juce::Colours::white : juce::Colour (0xff8a93b0));
+        g.setColour (on ? juce::Colours::white : Design::C::textDim);
         g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
         g.drawFittedText (juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]), nameArea, juce::Justification::centredLeft, 1, 0.8f);
         // Mini-Anzeige: die Noten dieses Durchlaufs, Abspielposition, Abschnitt der Reise
@@ -323,7 +324,7 @@ public:
             st = juce::String::fromUTF8 (psy::gen::sectionNames()[(size_t) sec]) + "  ·  #" + juce::String (pass + 1);
         }
         g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-        g.setColour (on && running && playPos >= 0.0 ? col : juce::Colour (0xff8a93b0));
+        g.setColour (on && running && playPos >= 0.0 ? col : Design::C::textDim);
         g.drawText (st, v.reduced (4.0f, 2.0f), juce::Justification::topRight);
     }
 private:
@@ -360,7 +361,7 @@ public:
         }
         hint.setText (juce::String::fromUTF8 ("Verschiebt alle Generatoren gemeinsam (Mitte = neutral). Jede Karte hat ihre eigenen Regler."), juce::dontSendNotification);
         hint.setFont (juce::FontOptions (11.0f));
-        hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+        hint.setColour (juce::Label::textColourId, Design::C::textDim);
         addAndMakeVisible (hint);
         setSize (340, 6 * 26 + 40);
     }
@@ -452,7 +453,7 @@ public:
         }
         hint.setText (juce::String::fromUTF8 ("Wie oft darf die Melodie welches Intervall benutzen? Hoch/Runter bleibt erhalten."), juce::dontSendNotification);
         hint.setFont (juce::FontOptions (11.0f));
-        hint.setColour (juce::Label::textColourId, juce::Colour (0xff8a93b0));
+        hint.setColour (juce::Label::textColourId, Design::C::textDim);
         addAndMakeVisible (hint);
         setSize (380, 200);
     }
@@ -490,7 +491,7 @@ public:
     LfoHandle() { setMouseCursor (juce::MouseCursor::DraggingHandCursor); setRepaintsOnMouseActivity (true); }
     void paint (juce::Graphics& g) override
     {
-        static const juce::Colour cs[] = { juce::Colour (0xff5b8cff), juce::Colour (0xffff6bd6), juce::Colour (0xff4fe3a0), juce::Colour (0xffffa24f) };
+        static const juce::Colour cs[] = { Design::C::mod, Design::C::mod.interpolatedWith (Design::C::text, 0.4f), Design::C::mod.interpolatedWith (Design::C::accent, 0.45f), Design::C::mod.darker (0.35f) };   // D2: Modulationsfarbe
         const juce::Colour c = cs[index & 3];
         auto r = getLocalBounds().toFloat().reduced (1.0f);
         g.setColour (selected ? c.withAlpha (0.9f) : c.withAlpha (isMouseOver() ? 0.32f : 0.18f));
@@ -499,7 +500,7 @@ public:
         g.drawRoundedRectangle (r, 6.0f, 1.2f);
         // Griff-Punkte
         auto grip = r.removeFromLeft (16.0f).reduced (5.0f, 6.0f);
-        g.setColour (selected ? juce::Colour (0xff060a14) : juce::Colours::white.withAlpha (0.7f));
+        g.setColour (selected ? Design::C::bg : juce::Colours::white.withAlpha (0.7f));
         for (int y = 0; y < 3; ++y) for (int x = 0; x < 2; ++x)
             g.fillEllipse (grip.getX() + (float) x * 4.0f, grip.getY() + (float) y * (grip.getHeight() / 2.0f) - 1.0f, 2.4f, 2.4f);
         // Mini-Welle (Live-Wert)
@@ -509,7 +510,7 @@ public:
         const float h = meter.getHeight() * 0.5f * std::abs (level);
         g.setColour (juce::Colour (0xff4fe3c1));
         g.fillRect (meter.getX(), level >= 0 ? meter.getCentreY() - h : meter.getCentreY(), meter.getWidth(), h);
-        g.setColour (selected ? juce::Colour (0xff060a14) : juce::Colours::white);
+        g.setColour (selected ? Design::C::bg : juce::Colours::white);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawFittedText (label.isNotEmpty() ? label : "LFO " + juce::String (index + 1), r.toNearestInt(), juce::Justification::centred, 1, 0.7f);
     }
@@ -644,9 +645,9 @@ private:
                 g.addTransform (juce::AffineTransform::rotation (rot, d.getCentreX(), d.getCentreY()));
                 g.setColour (juce::Colours::black.withAlpha (0.25f));
                 g.fillRoundedRectangle (d.translated (1.5f, 1.5f), d.getWidth() * 0.2f);
-                g.setColour (juce::Colour (0xfff8f6ff));
+                g.setColour (Design::C::text);
                 g.fillRoundedRectangle (d, d.getWidth() * 0.2f);
-                g.setColour (juce::Colour (0xff060a14));
+                g.setColour (Design::C::bg);
                 g.drawRoundedRectangle (d, d.getWidth() * 0.2f, 1.2f);
                 const float pr = d.getWidth() * 0.09f;
                 auto pip = [&] (float fx, float fy) { g.fillEllipse (d.getX() + d.getWidth() * fx - pr, d.getY() + d.getHeight() * fy - pr, pr * 2, pr * 2); };
@@ -658,7 +659,7 @@ private:
             drawDie ({ r.getX() + 8.0f, r.getCentreY() - h * 0.5f - 2.0f, h, h }, -0.25f, 5);
             drawDie ({ r.getX() + 8.0f + h * 0.72f, r.getCentreY() - h * 0.5f + 3.0f, h * 0.8f, h * 0.8f }, 0.3f, 3);
             if (label.isEmpty()) return;   // nur das Würfel-Symbol
-            g.setColour (juce::Colour (0xff060a14));
+            g.setColour (Design::C::bg);
             g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
             g.drawText (label, r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
         }

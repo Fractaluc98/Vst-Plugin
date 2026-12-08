@@ -47,7 +47,7 @@ public:
         for (int k = 0; k < 12; ++k)
         {
             const float a = angleOf (k * 7);
-            g.setColour (juce::Colour (0xff7d86a8).withAlpha (0.10f));
+            g.setColour (Design::C::textDim.withAlpha (0.10f));
             g.drawLine (c.x, c.y, c.x + R * std::cos (a), c.y + R * std::sin (a), 0.6f);
         }
         if (now.empty())
@@ -93,7 +93,7 @@ public:
             const auto q = pos (n);
             const float t = juce::jlimit (0.0f, 1.0f, (float) (n - 30) / 66.0f);
             const float sz = 9.0f - 3.5f * t;
-            const auto col = juce::Colour (0xffffc857).interpolatedWith (juce::Colour (0xff8fe3ff), t);
+            const auto col = juce::Colour (0xffffc857).interpolatedWith (Design::C::accent, t);
             g.setColour (col.withAlpha (0.25f));
             g.fillEllipse (q.x - sz, q.y - sz, sz * 2.0f, sz * 2.0f);
             g.setColour (col);
@@ -186,8 +186,8 @@ public:
             b.setColour (juce::TextButton::buttonColourId, col);
             addAndMakeVisible (b);
         };
-        tb (tabMel, "MELODIEN", juce::Colour (0xff1a2236));
-        tb (tabChd, "AKKORDE", juce::Colour (0xff1a2236));
+        tb (tabMel, "MELODIEN", Design::C::raised);
+        tb (tabChd, "AKKORDE", Design::C::raised);
         for (auto* t : { &tabMel, &tabChd })
         {
             t->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff6bea6b));
@@ -203,15 +203,15 @@ public:
         favBtn.onClick = [this] { toggleFav(); };
         tb (loadBtn, "LADEN", juce::Colour (0xff2b6e3a));
         loadBtn.onClick = [this] { loadSelected(); };
-        tb (prevBtn, "<", juce::Colour (0xff1a2236));
-        tb (nextBtn, ">", juce::Colour (0xff1a2236));
+        tb (prevBtn, "<", Design::C::raised);
+        tb (nextBtn, ">", Design::C::raised);
         prevBtn.onClick = [this] { step (-1); };
         nextBtn.onClick = [this] { step (1); };
-        tb (importBtn, "MIDI IMPORTIEREN …", juce::Colour (0xff1a2236));
+        tb (importBtn, "MIDI IMPORTIEREN …", Design::C::raised);
         importBtn.onClick = [this] { importMidi(); };
-        tb (saveBtn, "AKTUELLES SPEICHERN", juce::Colour (0xff1a2236));
+        tb (saveBtn, "AKTUELLES SPEICHERN", Design::C::raised);
         saveBtn.onClick = [this] { saveCurrent(); };
-        tb (folderBtn, "ORDNER", juce::Colour (0xff1a2236));
+        tb (folderBtn, "ORDNER", Design::C::raised);
         folderBtn.onClick = [] { FractalKeysProcessor::chordLibraryFolder().startAsProcess(); };
 
         auto combo = [this] (juce::ComboBox& c, juce::StringArray items, int sel)

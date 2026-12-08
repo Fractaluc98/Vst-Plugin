@@ -678,6 +678,38 @@ static int runMidiTests()
         const auto energyOff = runBass ([] (FractalKeysProcessor&) {}, 1600);
         check (energy.first.size() < energyOff.first.size() && energy.second, "Zusammenspiel: Energieverlauf (Breakdown) duennt aus, keine haengenden Noten");
     }
+    {   // Bass-Würfel mit Stil Rolling: immer K-B-B-B, keine langen Noten (20x würfeln, auch „frei kombinieren“)
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
+        bool ok = true;
+        for (int k = 0; k < 20; ++k)
+        {
+            setFloat (p, "bassDiceFree", k >= 10 ? 1.0f : 0.0f);
+            p.dice();
+            const auto pt = p.getPattern();
+            for (int i = 0; i < pt.length(); ++i)
+            {
+                const auto& st = pt.steps[(size_t) i];
+                if (i % 4 == 0 ? st.on : (! st.on || (! st.legato && st.gate > 1.0f + 1e-4f))) ok = false;
+            }
+        }
+        check (ok, "Bass-Wuerfel Rolling: immer Kick-Bass-Bass-Bass, keine langen Noten");
+    }
+    {   // Schnelle Melodie: Notenanzahl 100 % = jeder Sechzehntel belegt, 50 % = die Hälfte, Auto = wie bisher
+        auto count = [&] (float amt)
+        {
+            FractalKeysProcessor p; fresh (p);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 2);
+            setFloat (p, "genNoteAmt", amt);
+            p.regeneratePreview();
+            const auto pt = p.getPattern();
+            int c = 0; for (auto& st : pt.steps) c += st.on ? 1 : 0;
+            return std::make_pair (c, pt.length());
+        };
+        const auto full = count (1.0f), half = count (0.5f);
+        check (full.first == full.second && std::abs (half.first - half.second / 2) <= 1, "Schnelle Melodie: Notenanzahl 100 % = alle Sechzehntel, 50 % = die Haelfte");
+    }
     return fails;
 }
 

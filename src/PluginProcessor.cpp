@@ -517,6 +517,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("relEnergy", "Zusammenspiel: Energieverlauf", toSA (psy::relations::energyNames()), 0);
     choice ("relEnergyBars", "Zusammenspiel: Energieverlauf Länge", toSA (psy::relations::energyBarsNames()), 1);
     real ("relEnergyAmt", "Zusammenspiel: Energieverlauf Stärke", 0.0f, 1.0f, 0.7f);
+    real ("genNoteAmt", "Schnelle Melodie: Notenanzahl (0 = Auto)", 0.0f, 1.0f, 0.0f);   // hinten angehängt
     // ---- Phase 13: Skalierungsquelle pro Matrix-Slot (Aus = wie bisher) – hinten angehängt ----
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Scl", 1 }, "Matrix " + String (j) + " Skalierung",
@@ -1146,6 +1147,8 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
                 st.gate = std::max (0.15f, st.gate * (1.0f - gr * 0.7f * u));
             }
     }
+    // Schnelle Melodie: Notenanzahl (0 = Auto = so wie gewürfelt; 100 % = jeder Sechzehntel belegt)
+    if (full && (Category) param ("cat") == Category::FastMelody) psy::guards::noteCount (p, value ("genNoteAmt"), genSeed);
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
     applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed);
@@ -2895,6 +2898,8 @@ Pattern FractalKeysProcessor::freshDicePattern()
         const auto res = psy::bassdice::vary (getPattern(), param ("patRate"), flag ("bassDiceFree"), lib, rng);
         auto q = withGlide (res.pattern);
         for (int i = 0; i < q.length() && i < res.pattern.length(); ++i) q.steps[(size_t) i].gate = res.pattern.steps[(size_t) i].gate;
+        // Bass-Stil Rolling (K-B-B-B) bleibt beim Würfeln immer K-B-B-B: Töne aus dem Würfel, Rhythmus fest, keine langen Noten
+        if (param ("genRoll") == 0 && param ("patRate") == 3) psy::guards::rollingGuard (q);
         lastBassDiceInfo = juce::String (psy::bassdice::categoryName (res.cat)) + (flag ("bassDiceFree") ? U8 (" · frei kombiniert") : U8 (" · ähnlich"))
                            + U8 (" · ") + juce::String (res.replacedBeats) + U8 (" Beats aus anderen Presets");
         patternFromImport = true;   // wie ein Preset: Regler würfeln es nicht weg

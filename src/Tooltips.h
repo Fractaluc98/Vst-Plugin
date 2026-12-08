@@ -38,6 +38,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "genFillLen",   "Wie viele Beats der Fill dauert." },
         { "genFillWhere", "Ob der Fill nur am Ende, alle 2 Takte oder in jedem Takt kommt." },
         { "genContour",   "Richtung, in die das Motiv durch die Skala wandert." },
+        { "genNoteAmt",   "Wie viele Sechzehntel belegt sind: 100 % = jeder Sechzehntel, weniger = gezielt ausgedünnt. Auto = so wie gewürfelt." },
         { "genMotif",     "Wie viele Töne das wandernde Motiv hat." },
         { "genAccent",    "Wie stark die Noten auf den Beats betont werden." },
         { "genJump",      "Wie oft größere Sprünge und Oktav-Spitzen vorkommen. Bei Bassline: wie oft sie nach oben in die Melodie springt." },

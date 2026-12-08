@@ -6,6 +6,7 @@
 #include "core/StepArp.h"
 #include "core/Density.h"
 #include "core/Relations.h"
+#include "core/RhythmGuards.h"
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
 #include "core/FractalucBassPresets.h"

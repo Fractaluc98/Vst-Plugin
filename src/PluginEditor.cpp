@@ -1658,6 +1658,13 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // Generator
     addCombo ("genRhythm", "Rhythmus");
     addKnob ("genMotif", "Motiv-Länge");
+    addKnob ("genNoteAmt", "Notenanzahl");   // Schnelle Melodie: statt Motiv-Länge (0 = Auto, wie gewürfelt)
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["genNoteAmt"].comp.get()))
+    {
+        sl->textFromValueFunction = [] (double v) { return v < 0.005 ? juce::String ("Auto") : juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.containsIgnoreCase ("auto") ? 0.0 : t.retainCharacters ("0123456789").getDoubleValue() / 100.0; };
+        sl->updateText();
+    }
     addCombo ("genContour", "Motiv-Richtung");
     addToggle ("expEvolve", "Entwicklung");
     addToggle ("liveEvolve", "Entwicklung live");
@@ -5174,7 +5181,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone", "genNoteAmt" };
         for (auto* id : allGenIds) showCtrl (id, false);
         return;
     }
@@ -5206,7 +5213,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone", "genNoteAmt" };
         for (auto* id : allGenIds) showCtrl (id, false);
         statusLabel.setBounds (panelGen.getRight() - 290, panelGen.getY() + 6, 270, 22);
         return;
@@ -5252,7 +5259,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                            "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                            "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                            "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
+                                           "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone", "genNoteAmt" };
         for (auto* id : allGenIds) showCtrl (id, false);
 
         if (page == 1)
@@ -5550,7 +5557,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                     "genEnding", "genEvolve", "genFill", "genFillWhere", "genContour",
                                     "genStaccato", "genDensity", "genRange", "genLowOct", "genJump", "genAnchor",
                                     "genTension", "genFillLen", "genVelRand", "genAccent", "genGateRand", "genLegato", "genMotif",
-                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone" };
+                                    "genLevel", "genAnswer", "genBar2", "genShift", "genRatchet", "genGlide", "genBassTone", "genNoteAmt" };
     for (auto* id : allGen) showCtrl (id, false);
 
     std::vector<const char*> comboIds, toggleIds, knobIdList;
@@ -5566,7 +5573,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     {
         comboIds   = { "genLength", "genPhrase", "genStructure", "genContour" };
         toggleIds  = {};
-        knobIdList = { "genMotif", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
+        knobIdList = { "genNoteAmt", "genDensity", "genJump", "genTension", "genRange", "genLowOct", "genStaccato",
                        "genAccent", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));

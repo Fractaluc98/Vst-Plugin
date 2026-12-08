@@ -223,3 +223,8 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 - **Energieverlauf:** Aufbau, Drop, Welle, Breakdown über 8/16/32 Takte; steuert Dichte und Velocity aller Noten (alle Seiten), live und im Export.
 - Alles standardmäßig aus; Parameter `rel*` hinten angehängt; INIT Generator setzt sie zurück. Note-Offs des Partners laufen über die kanalgenaue Buchhaltung (genOffs), sample-genau im Block.
 - MIDI-Tests: Kick-Regeln, Partner nur in Lücken und Bassline unverändert, Bass folgt Akkorden (F# -> G, gleicher Rhythmus), Energie dünnt aus; dazu Timing-Test (sample-genau auf dem Raster bei laufendem Song).
+
+## Bass-Würfel Rolling und Notenanzahl (Schnelle Melodie)
+
+- **Rolling bleibt Rolling:** Ist der Bass-Stil „Rolling (K-B-B-B)“ (Raster 1/16), wird jedes Würfel-Ergebnis (ähnlich und frei kombiniert) danach auf Kick-Bass-Bass-Bass gesetzt: Kick-Platz frei, drei Sechzehntel, keine langen Noten (Glide bleibt). Die Töne kommen weiter aus dem Würfel, der Algorithmus ist unverändert; gesperrte Steps bleiben. Presets werden nicht verändert. Kern `core/RhythmGuards.h`, Test `tests/rhythmguards_test.cpp`, MIDI-Test 20x Würfeln.
+- **Notenanzahl** ersetzt auf der Seite SCHNELLE MELODIE den Regler Motiv-Länge (Motiv-Länge bleibt intern auf ihrem Wert). Auto (0) = so wie gewürfelt, sonst Anteil belegter Sechzehntel; 100 % = jeder Sechzehntel. Ausdünnen von den schwächsten Positionen her, Auffüllen mit dem Ton der vorigen Note.

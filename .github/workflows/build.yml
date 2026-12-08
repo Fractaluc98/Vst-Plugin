@@ -88,6 +88,20 @@ jobs:
           mkdir -p shots
           ./snap/FractalKeysSnapshot "$PWD/shots"
           ls -la shots
+      - name: Regressions-Dump (zweimal erzeugen, muss identisch sein)
+        run: |
+          mkdir -p reg
+          ./snap/FractalKeysSnapshot --regdump > reg/dump1.txt
+          ./snap/FractalKeysSnapshot --regdump > reg/dump2.txt
+          wc -l reg/dump1.txt
+          diff reg/dump1.txt reg/dump2.txt && echo "REGDUMP: zweimal identisch"
+          if [ -f tests/regression/referenz.txt ]; then diff tests/regression/referenz.txt reg/dump1.txt && echo "REGDUMP: identisch mit der Referenz"; else echo "REGDUMP: noch keine Referenz"; fi
+      - name: Regressions-Dump hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-dump
+          path: reg
       - name: Screenshots in Branch "screenshots" ablegen
         if: github.ref == 'refs/heads/main'
         env:

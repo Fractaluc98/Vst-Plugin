@@ -10,6 +10,7 @@ static void rdSetF (FractalKeysProcessor& p, const char* id, float v)
     if (auto* prm = p.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
 }
 
+static int runRegressionDumpPhase0();
 struct RdCfg { std::string name; std::vector<std::pair<const char*, float>> params; bool lens; };
 
 static int runRegressionDump()
@@ -112,5 +113,165 @@ static int runRegressionDump()
             }
             std::printf ("%-18s ons=%5d hash=%016llx\n", (std::string (mod == 1 ? "kosmos" : "generator") + std::to_string (variant)).c_str(), ons, (unsigned long long) h);
         }
+    return runRegressionDumpPhase0();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 0 (Masterplan V1.1): erweiterte Vergleichsbasis. Wird NUR angehängt, die Zeilen oben bleiben unverändert.
+// Neu: alle KOSMOS-Muster (Stern, Torus, Helix-Modi, Coltrane, Messiaen, Stern-Reise, Kosmos-Reise, 13 Geometrie-Formen),
+// Generator-Zentrale (13 Slots x 4 Durchläufe), ARP (Richtungen + Step-Sequenzen), Bass-Presets als MIDI-Ausgabe
+// (Töne/Zeiten und Velocity getrennt, damit eine gewollte Velocity-Änderung die Töne nicht verdeckt).
+static uint64_t rdMix (uint64_t h, uint64_t x) { return (h ^ x) * 1099511628211ull; }
+
+struct RdRun { int ons = 0; uint64_t hNotes = 1469598103934665603ull, hVel = 1469598103934665603ull; };
+
+static RdRun rdRunBlocks (FractalKeysProcessor& p, int blocks, int key = 66)
+{
+    RdRun r;
+    int64_t clock = 0;
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 100), 0);
+        if (b == blocks - 20) midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+        p.processBlock (buf, midi);
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            if (! m.isNoteOnOrOff()) continue;
+            if (m.isNoteOn()) ++r.ons;
+            r.hNotes = rdMix (r.hNotes, (uint64_t) (clock + meta.samplePosition) * 1315423911ull ^ (uint64_t) (m.getNoteNumber() * 2 + (m.isNoteOn() ? 1 : 0)) * 2654435761ull);
+            if (m.isNoteOn()) r.hVel = rdMix (r.hVel, (uint64_t) m.getVelocity() * 40503ull + (uint64_t) (clock + meta.samplePosition));
+        }
+        clock += 512;
+    }
+    return r;
+}
+
+static void rdPrintRun (const std::string& name, const RdRun& r)
+{
+    std::printf ("%-18s ons=%5d hash=%016llx vel=%016llx\n", name.c_str(), r.ons, (unsigned long long) r.hNotes, (unsigned long long) r.hVel);
+}
+
+static void rdBase (FractalKeysProcessor& p)
+{
+    p.prepareToPlay (48000.0, 512);
+    rdSetF (p, "hostSync", 0.0f);
+    rdSetF (p, "freeBpm", 140.0f);
+}
+
+static int runRegressionDumpPhase0()
+{
+    // KOSMOS: jedes Muster; Helix je Modus; Geometrie je Form; Reise mit 1 Takt pro Kapitel (alle Kapitel in ~14 s)
+    const char* musterName[] = { "klassisch", "stern", "torus", "helix", "coltrane", "messiaen", "reise", "kosmosreise", "geometrie" };
+    for (int m = 0; m <= 8; ++m)
+    {
+        if (m == 3)
+        {
+            const int hm = (int) psy::helix::modeNames().size();
+            for (int mode = 0; mode < hm; ++mode)
+            {
+                FractalKeysProcessor p; rdBase (p);
+                p.setParamIndex ("module", 1); rdSetF (p, "kosmosOn", 1.0f);
+                p.setParamIndex ("arpMuster", 3); p.setParamIndex ("helixMode", mode);
+                rdPrintRun ("helix.mode" + std::to_string (mode), rdRunBlocks (p, 900));
+            }
+            continue;
+        }
+        if (m == 8)
+        {
+            for (int f = 0; f < (int) psy::geo::NumForms; ++f)
+            {
+                FractalKeysProcessor p; rdBase (p);
+                p.setParamIndex ("module", 1); rdSetF (p, "kosmosOn", 1.0f);
+                p.setParamIndex ("arpMuster", 8); p.setParamIndex ("geoForm", f);
+                rdPrintRun ("geo.form" + std::to_string (f), rdRunBlocks (p, 900));
+            }
+            continue;
+        }
+        FractalKeysProcessor p; rdBase (p);
+        p.setParamIndex ("module", 1); rdSetF (p, "kosmosOn", 1.0f);
+        p.setParamIndex ("arpMuster", m);
+        if (m == 6 || m == 7) p.setParamIndex ("journeyBars", 1);
+        rdPrintRun (std::string ("kosmos.") + musterName[m], rdRunBlocks (p, (m == 6 || m == 7) ? 2600 : 900));
+    }
+    // Stern-Reise: zusätzlich Chaos + Entwickeln (anderer Pfad im Generator der Reise)
+    {
+        FractalKeysProcessor p; rdBase (p);
+        p.setParamIndex ("module", 1); rdSetF (p, "kosmosOn", 1.0f);
+        p.setParamIndex ("arpMuster", 6); p.setParamIndex ("journeyBars", 1);
+        rdSetF (p, "journeyChaos", 0.4f); rdSetF (p, "journeyEvolve", 1.0f);
+        rdPrintRun ("reise.chaos", rdRunBlocks (p, 2600));
+    }
+    // Generator-Zentrale: 13 Slots x Durchläufe 0..3, reine Render-Funktion mit festem Seed
+    {
+        FractalKeysProcessor p; rdBase (p);
+        p.gSeed.store (12345u);
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            const auto all = p.renderGenerators (60, pass, true);
+            for (size_t k = 0; k < all.size(); ++k)
+            {
+                uint64_t h = 1469598103934665603ull; int n = 0;
+                for (const auto& e : all[k])
+                {
+                    h = rdMix (h, (uint64_t) std::llround (e.start * 1000.0) * 2654435761ull + (uint64_t) std::llround (e.length * 1000.0));
+                    h = rdMix (h, (uint64_t) std::llround (e.vel * 1000.0));
+                    for (int nt : e.notes) { h = rdMix (h, (uint64_t) (nt + 1000)); ++n; }
+                }
+                std::printf ("%-18s events=%4d notes=%5d hash=%016llx\n", ("zentrale.s" + std::to_string (k) + ".p" + std::to_string (pass)).c_str(), (int) all[k].size(), n, (unsigned long long) h);
+            }
+        }
+    }
+    // ARP: alle Richtungen (Vorschau-Render mit festem Seed) und Step-Sequenzen (Live-Ausgabe)
+    for (int m = 0; m < (int) psy::arpModeNames().size(); ++m)
+    {
+        FractalKeysProcessor p; rdBase (p);
+        rdSetF (p, "arpOn", 1.0f); p.setParamIndex ("arpMode", m);
+        const auto ev = p.renderArp (16.0, 7u);
+        uint64_t h = 1469598103934665603ull;
+        for (const auto& e : ev)
+        {
+            h = rdMix (h, (uint64_t) std::llround (e.startSteps * 1000.0) * 2654435761ull + (uint64_t) std::llround (e.lengthSteps * 1000.0));
+            h = rdMix (h, (uint64_t) (e.note + 1000) * 31ull + (uint64_t) std::llround (e.velocity * 1000.0));
+        }
+        std::printf ("%-18s events=%4d hash=%016llx\n", ("arp.mode" + std::to_string (m)).c_str(), (int) ev.size(), (unsigned long long) h);
+    }
+    for (int variant = 0; variant < 4; ++variant)
+    {
+        FractalKeysProcessor p; rdBase (p);
+        rdSetF (p, "arpOn", 1.0f);
+        if (variant > 0)
+        {
+            uint32_t s = 1234u + (uint32_t) variant * 777u;   // feste, gewürfelte Step-Sequenz
+            auto nx = [&s] (int n) { s = s * 1664525u + 1013904223u; return (int) ((s >> 8) % (uint32_t) n); };
+            p.setParamIndex ("arpSteps", variant == 1 ? 8 : variant == 2 ? 12 : 16);
+            for (int i = 0; i < 16; ++i)
+            {
+                const juce::String b = "arpS" + juce::String (i);
+                p.setParamIndex ((b + "A").toRawUTF8(), i == 0 ? 0 : nx (11));
+                p.setParamIndex ((b + "R").toRawUTF8(), nx (4));
+                rdSetF (p, (b + "C").toRawUTF8(), 0.5f + 0.5f * (float) nx (2));
+                rdSetF (p, (b + "O").toRawUTF8(), (float) (nx (3) - 1));
+                rdSetF (p, (b + "E").toRawUTF8(), i == 0 || nx (5) != 0 ? 1.0f : 0.0f);
+            }
+        }
+        rdPrintRun ("arp.steps" + std::to_string (variant), rdRunBlocks (p, 700));
+    }
+    // Bass-Presets: jedes Preset als MIDI-Ausgabe (Töne/Zeiten und Velocity getrennt)
+    {
+        uint64_t hn = 1469598103934665603ull, hv = 1469598103934665603ull; int ons = 0;
+        const int n = (int) psy::bassPresets().size();
+        for (int i = 0; i < n; ++i)
+        {
+            FractalKeysProcessor p; rdBase (p);
+            p.loadBassPreset (i);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
+            const auto r = rdRunBlocks (p, 400);
+            ons += r.ons; hn = rdMix (hn, r.hNotes); hv = rdMix (hv, r.hVel);
+        }
+        std::printf ("%-18s count=%d ons=%6d hash=%016llx vel=%016llx\n", "bassMidi", n, ons, (unsigned long long) hn, (unsigned long long) hv);
+    }
     return 0;
 }

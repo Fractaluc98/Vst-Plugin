@@ -1135,7 +1135,10 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
     applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed);
-    // Velocity in den Bereich Min..Max bringen – die Betonungen des Generators bleiben erhalten
+    // Velocity in den Bereich Min..Max bringen – die Betonungen des Generators bleiben erhalten.
+    // Die lauteste Note liegt auf Max; die anderen liegen so weit darunter, wie der Generator sie wirklich setzt
+    // (Akzente, Velocity-Zufall). Vorher wurde jeder kleine Unterschied auf den ganzen Bereich Min..Max gedehnt,
+    // dadurch hatten Velocity-Zufall und Akzente keine hörbare Wirkung.
     {
         float lo = 1.0f, hi = 0.0f;
         for (auto& st : p.steps) if (st.on) { lo = std::min (lo, st.velocity); hi = std::max (hi, st.velocity); }
@@ -1143,9 +1146,10 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
         if (vMin > vMax) std::swap (vMin, vMax);
         if (hi >= lo)
         {
+            constexpr float genSpan = 0.8f;   // Velocity-Bereich des Generators (0,2 … 1,0)
             auto fit = [&] (float v)
             {
-                const float n = hi - lo > 0.001f ? (v - lo) / (hi - lo) : 1.0f;
+                const float n = std::clamp (1.0f - (hi - v) / genSpan, 0.0f, 1.0f);
                 return juce::jlimit (1.0f / 127.0f, 1.0f, ((float) vMin + n * (float) (vMax - vMin)) / 127.0f);
             };
             for (auto& st : p.steps)

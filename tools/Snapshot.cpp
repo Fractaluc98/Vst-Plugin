@@ -570,6 +570,24 @@ static int runMidiTests()
                 p.setPlayHead (nullptr);
             }
     }
+    {   // Lead-Velocity: Velocity-Zufall und Akzente müssen hörbar wirken (vorher wurde jeder Unterschied auf Min..Max gedehnt)
+        auto spread = [&] (float velRand, float accent)
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            setFloat (p, "genVelRand", velRand); setFloat (p, "genAccent", accent);
+            p.regeneratePreview();
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (300);
+            int lo = 127, hi = 0;
+            for (int v : r.onVels) { lo = std::min (lo, v); hi = std::max (hi, v); }
+            return std::make_pair (lo, hi);
+        };
+        const auto flat = spread (0.0f, 0.0f), wild = spread (1.0f, 1.0f);
+        check (flat.second - flat.first <= 4 && flat.second >= 120, "Lead-Velocity: ohne Zufall und Akzente alle Noten gleich laut (Max)");
+        check (wild.second - wild.first >= 20, "Lead-Velocity: mit Zufall und Akzenten deutliche Unterschiede");
+    }
     return fails;
 }
 

@@ -206,3 +206,10 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 
 - Taste INIT links neben PANIC: Menü mit dem Bereich der aktuellen Seite oben (ARP-Sequencer, LFOs, Matrix, Generator, Kosmos, Dialog, Stimmen, Akkorde) und „Rückgängig“. Setzt nur Einstellungen des Bereichs auf Startwerte; Inhalte (Pattern, Akkordfolge) und An/Aus-Schalter der Module bleiben. Zusätzlich im ARP unter Werkzeuge: „INIT: Sequencer auf Startwerte“.
 - MIDI-Tests: INIT ARP/Matrix/Kosmos, Rückgängig.
+
+## Korrektur: Lead-Velocity (Velocity-Zufall, Akzente, Min/Max)
+
+- Fehler: Die Velocities wurden nach dem Würfeln immer auf den ganzen Bereich Min..Max gedehnt. Dadurch hatte der Regler „Velocity-Zufall“ (und „Akzente“) keine hörbare Wirkung, auch ganz heruntergedreht klang alles gleich dynamisch.
+- Jetzt: lauteste Note = Max, die anderen liegen so weit darunter, wie der Generator sie setzt. Velocity-Zufall 0 und Akzente 0 = alle gleich laut. Der Generator-Algorithmus selbst ist unverändert; Töne und Rhythmus bleiben identisch (Regression unverändert).
+- Min/Max wirken jetzt sofort auf das Pattern (Lead und Schnelle Melodie), nicht erst beim nächsten Würfeln. Bassline nicht betroffen (dort immer 100 %, Presets bleiben).
+- MIDI-Test: ohne Zufall/Akzente gleich laut, mit Zufall/Akzenten deutliche Unterschiede.

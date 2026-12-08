@@ -1805,6 +1805,13 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     velMinSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.retainCharacters ("0123456789").getIntValue(); };
     velMaxSlider.valueFromTextFunction = velMinSlider.valueFromTextFunction;
     velMinSlider.updateText(); velMaxSlider.updateText();
+    // Min/Max wirken sofort auf das Pattern (wie die anderen Generator-Regler), nicht erst beim nächsten Würfeln
+    for (auto* sl : { &velMinSlider, &velMaxSlider })
+    {
+        // nicht bei Bassline: dort klingt jede Note mit 100 % (Phase 1), und geladene Bass-Presets bleiben unangetastet
+        sl->onValueChange = [this] { if (! suppressRegen && proc.param ("cat") != 1) requestRegen (false); };
+        sl->onDragEnd = [this] { if (! suppressRegen && proc.param ("cat") != 1) requestRegen (true); };
+    }
     velAccentAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "velAccent", velAccentToggle);
     addAndMakeVisible (velAccentToggle);
     velRandomButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.5f));

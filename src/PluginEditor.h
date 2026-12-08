@@ -812,6 +812,8 @@ private:
                      chordLenNew { juce::String::fromUTF8 ("NEUE LÄNGEN") };
     juce::TextButton chordLowTabs[3];
     juce::TextButton chordSmart { "SMART MUTATION" };   // Phase 4
+    juce::TextButton chordExpertBtn { "EXPERTE" };      // Phase 5: Easy/Expert der AKKORDE-Seite
+    bool chordExpert = true;
     int chordLowTab = 0;
     juce::Rectangle<int> chordLowRect;
     std::unique_ptr<LibraryBrowser> libBrowser;

@@ -689,7 +689,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     // Akkord-Erweiterungen: Längen- und Melodie-Bereich, Library-Browser
-    for (int lt = 0; lt < 3; ++lt)
+    for (int lt = 0; lt < 4; ++lt)
     {
         FractalKeysProcessor proc;
         {
@@ -702,7 +702,8 @@ int main (int argc, char** argv)
         proc.apvts.state.setProperty ("view", 7, nullptr);
         proc.apvts.state.setProperty ("page", 1, nullptr);
         proc.apvts.state.setProperty ("chordLowTab", lt, nullptr);
-        if (lt == 2) { proc.setParamIndex ("progStyle", 1); proc.applyHarmonyStyle (1); }
+        if (lt >= 2) { proc.setParamIndex ("progStyle", 1); proc.applyHarmonyStyle (1); }
+        if (lt == 3) proc.apvts.state.setProperty ("chordExpert", false, nullptr);
         setFloat (proc, "progSpread", 0.85f);
         proc.setParamIndex ("progLenMode", lt == 0 ? 2 : 0);
         proc.setParamIndex ("progJourney", 2);
@@ -716,7 +717,7 @@ int main (int argc, char** argv)
         ed->setVisible (true);
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        auto f = outDir.getChildFile ("ui_" + juce::String (lt == 2 ? 27 : 23 + lt) + ".png");
+        auto f = outDir.getChildFile ("ui_" + juce::String (lt == 3 ? 28 : lt == 2 ? 27 : 23 + lt) + ".png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

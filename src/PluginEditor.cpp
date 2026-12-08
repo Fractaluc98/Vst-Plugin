@@ -2564,6 +2564,18 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         };
     chordSmart.setTooltip (U ("Smart Mutation: verändert die Folge, ohne ihren Charakter zu verlieren – erster Akkord, Längen und Bass bleiben, Ersatz mit ähnlicher Funktion"));
     chordSmart.onClick = [this] { proc.smartMutateProgression(); showInfo (U ("SMART MUTATION: Folge verändert, Charakter bleibt.")); repaint(); };
+    chordExpert = (bool) proc.apvts.state.getProperty ("chordExpert", true);
+    chordExpertBtn.setClickingTogglesState (true);
+    chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
+    chordExpertBtn.setTooltip (U ("Aus = EASY: nur Folge, RANDOM, Stil, Rhythmus und die wichtigsten Regler. An = alle Funktionen."));
+    chordExpertBtn.onClick = [this]
+    {
+        chordExpert = chordExpertBtn.getToggleState();
+        proc.apvts.state.setProperty ("chordExpert", chordExpert, nullptr);
+        showInfo (chordExpert ? U ("AKKORDE: Experten-Ansicht (alle Funktionen).") : U ("AKKORDE: Easy-Ansicht – Folge, RANDOM, Stil, Rhythmus und wichtigste Regler. Nichts geht verloren."));
+        resized(); repaint();
+    };
+    addChildComponent (chordExpertBtn);
     updateDiceLabels();
     // ---- STERN-REISE 2.0 ----
     addKnob ("journeyVar", U ("Vielfalt"));
@@ -3256,7 +3268,7 @@ void FractalKeysEditor::layoutDock()
                                                              &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox,
                                                              &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel,
                                                              &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3],
-                                                             &chordVariationBtn, &chordLibBtn, &chordLenNew, &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2], &chordSmart, &voicingView })
+                                                             &chordVariationBtn, &chordLibBtn, &chordLenNew, &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2], &chordSmart, &voicingView, &chordExpertBtn })
         c->setVisible (false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
     showCtrl ("progMelody", false);
@@ -3560,6 +3572,9 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
     {
         // AKKORDE: links Tasten-Akkord + Wiedergabe, Mitte die Akkordfolge (RANDOM, Pads, Folge, Regler), rechts der Quintenkreis
         // unten: KREATIV (Spannung, Evolution, Chaos, Voicing, Melodie, Fraktal, Transformieren, Varianten A–D)
+        chordPanels[3] = {};
+        if (chordExpert)
+        {
         chordPanels[3] = area.removeFromBottom (104);
         area.removeFromBottom (8);
         {
@@ -3589,15 +3604,17 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             for (auto* c : std::initializer_list<juce::Component*> { &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3] })
             { c->setVisible (true); front (c); }
         }
+        }   // Ende Experte: KREATIV
         auto left = area.removeFromLeft (230);
         area.removeFromLeft (8);
         auto right = area.removeFromRight (std::min (270, area.getHeight()));
         area.removeFromRight (8);
-        panelChords = left.removeFromTop (196);
-        left.removeFromTop (8);
+        panelChords = {};
+        if (chordExpert) { panelChords = left.removeFromTop (196); left.removeFromTop (8); }   // Easy: Tasten-Akkord ausgeblendet
         chordPanels[0] = left;                                 // Wiedergabe
         chordPanels[1] = area;                                 // Akkordfolge
         chordPanels[2] = right;                                // Kreis
+        if (chordExpert)
         {
             auto r = panelChords.reduced (12, 8).withTrimmedTop (18);
             place ("chordType", r.removeFromTop (46));
@@ -3615,10 +3632,21 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             r.removeFromTop (4);
             place ("progThru", r.removeFromTop (24));
             r.removeFromTop (4);
-            auto tr = r.removeFromTop (76);
-            place ("progTransAmt", tr.removeFromRight (64));
-            place ("progTrans", tr.withTrimmedRight (6).withHeight (46).withY (tr.getY() + 8));
-            for (auto* id : { "progRhythm", "progThru", "progTrans", "progTransAmt" }) { showCtrl (id, true); frontId (id); }
+            if (chordExpert)
+            {
+                auto tr = r.removeFromTop (76);
+                place ("progTransAmt", tr.removeFromRight (64));
+                place ("progTrans", tr.withTrimmedRight (6).withHeight (46).withY (tr.getY() + 8));
+                for (auto* id : { "progTrans", "progTransAmt" }) { showCtrl (id, true); frontId (id); }
+            }
+            else
+            {
+                // Easy: Stil und Orgelpunkt direkt hier
+                place ("progStyle", r.removeFromTop (46)); r.removeFromTop (4);
+                place ("progPedal", r.removeFromTop (46));
+                for (auto* id : { "progStyle", "progPedal" }) { showCtrl (id, true); frontId (id); }
+            }
+            for (auto* id : { "progRhythm", "progThru" }) { showCtrl (id, true); frontId (id); }
             r.removeFromTop (6);
             voicingView.setBounds (r);
             voicingView.setVisible (r.getHeight() > 60);
@@ -3656,11 +3684,16 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             row3.removeFromRight (6);
             chordVariationBtn.setBounds (row3.removeFromRight (std::min (130, std::max (60, row3.getWidth() - 8))).reduced (0, 1));
             r.removeFromTop (4);
-            // unten: AKKORD-LÄNGEN | MELODIE AUS AKKORDEN (umschaltbar)
-            chordLowRect = r.removeFromBottom (std::min (196, std::max (0, r.getHeight() - 92)));
+            // unten: AKKORD-LÄNGEN | MELODIE AUS AKKORDEN | HARMONIE & STIL (umschaltbar) – nur in der Experten-Ansicht
+            chordLowRect = chordExpert ? r.removeFromBottom (std::min (196, std::max (0, r.getHeight() - 92))) : juce::Rectangle<int>();
             auto row4 = r;
             const int kw = 80;
             for (auto* id : { "progSurprise", "progColor", "progCourage" }) { place (id, row4.removeFromLeft (kw).withHeight (std::min (84, row4.getHeight()))); }
+            if (! chordExpert)
+            {
+                for (auto* id : { "progComplex", "progArc" }) { place (id, row4.removeFromLeft (kw).withHeight (std::min (84, row4.getHeight()))); showCtrl (id, true); frontId (id); }
+                row4 = row4.withHeight (std::min (row4.getHeight(), 84));
+            }
             row4.removeFromLeft (10);
             const int cw = row4.getWidth() / 3;
             place ("progAuto", row4.removeFromLeft (cw).withTrimmedRight (6).withHeight (46));
@@ -3668,6 +3701,8 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             place ("chordLen", row4.removeFromLeft (cw).withTrimmedRight (6).withHeight (46));
             for (auto* id : { "progSurprise", "progColor", "progCourage", "progAuto", "progAutoBars", "chordLen" }) { showCtrl (id, true); frontId (id); }
             syncChordLenBox();
+            if (chordExpert)
+            {
             // ---- unterer Bereich ----
             auto lr = chordLowRect.reduced (0, 2);
             auto tabsRow = lr.removeFromTop (24);
@@ -3734,12 +3769,19 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
                 for (auto* id : { "progMelody", "progMelMode", "progMelTones", "progMelDir", "progMelLen", "progMelDens", "progMelJump", "progMelRhy", "progMelGate" })
                 { showCtrl (id, true); frontId (id); }
             }
-            for (auto* c : std::initializer_list<juce::Component*> { &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2], &chordVariationBtn, &chordLibBtn }) { c->setVisible (true); front (c); }
+            }
+            for (auto* c : std::initializer_list<juce::Component*> { &chordVariationBtn, &chordLibBtn }) { c->setVisible (true); front (c); }
+            if (chordExpert) for (auto* c : std::initializer_list<juce::Component*> { &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2] }) { c->setVisible (true); front (c); }
         }
         {
             auto r = chordPanels[2].reduced (8, 8).withTrimmedTop (18);
-            wheelToggle.setBounds (r.removeFromBottom (26).withSizeKeepingCentre (120, 24));
+            auto bottom = r.removeFromBottom (26);
+            chordExpertBtn.setBounds (bottom.removeFromLeft (92).reduced (0, 1));
+            chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
+            wheelToggle.setBounds (bottom.withSizeKeepingCentre (120, 24));
             chordWheel.setBounds (r);
+            chordExpertBtn.setVisible (true);
+            front (&chordExpertBtn);
         }
         for (auto* c : std::initializer_list<juce::Component*> { &chordWheel, &progStrip, &plrButtons[0], &plrButtons[1], &plrButtons[2], &progBack, &progClear, &wheelToggle,
                                                                  &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel })
@@ -3818,8 +3860,8 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     }
     else
     {
-        drawPanel (g, panelChords, U ("AKKORD-MODUS (GENERATOR)"), green);
-        drawPanel (g, chordPanels[0], U ("WIEDERGABE"), green);
+        if (! panelChords.isEmpty()) drawPanel (g, panelChords, U ("AKKORD-MODUS (GENERATOR)"), green);
+        drawPanel (g, chordPanels[0], chordExpert ? U ("WIEDERGABE") : U ("WIEDERGABE & STIL  ·  EASY"), green);
         drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala"), green);
         if (! chordLowRect.isEmpty())
         {

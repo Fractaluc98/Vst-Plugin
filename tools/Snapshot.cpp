@@ -43,7 +43,7 @@ struct DesignGallery : juce::Component
     juce::Slider k1, k2, k3, k4;
     juce::Label l1, l2, l3, l4;
     juce::TextButton b1 { "Standard laden" }, b2 { "Aktiv" }, b3 { "Aus" };
-    juce::ToggleButton t1 { "Schalter aus" }, t2 { "Schalter an" }, t3 { "Nicht verfuegbar" };
+    juce::ToggleButton t1 { "Schalter aus" }, t2 { "Schalter an" }, t3 { juce::String::fromUTF8 ("Nicht verfügbar") };
     juce::ComboBox cb;
     DesignGallery()
     {
@@ -68,7 +68,7 @@ struct DesignGallery : juce::Component
         t3.setEnabled (false);
         cb.addItemList ({ "100 %", "115 %", "130 %" }, 1); cb.setSelectedId (1);
         for (auto* c : std::initializer_list<juce::Component*> { &b1, &b2, &b3, &t1, &t2, &t3, &cb }) addAndMakeVisible (c);
-        setSize (900, 420);
+        setSize (900, 440);
     }
     ~DesignGallery() override { setLookAndFeel (nullptr); }
     juce::Rectangle<int> pKnobs, pControls, pColours;
@@ -76,7 +76,7 @@ struct DesignGallery : juce::Component
     {
         using namespace Design;
         auto a = getLocalBounds().reduced (S::lg);
-        auto row = a.removeFromTop (S::titleH + S::labelH + S::knob + S::valueH + S::md);
+        auto row = a.removeFromTop (S::titleH + 3 * S::controlH + 2 * S::md + S::md);
         pKnobs = row.removeFromLeft (420); row.removeFromLeft (S::md); pControls = row;
         a.removeFromTop (S::md); pColours = a;
         auto k = panelContent (pKnobs);
@@ -102,7 +102,7 @@ struct DesignGallery : juce::Component
         using namespace Design;
         g.fillAll (C::bg);
         panel (g, pKnobs, "Regler");
-        panel (g, pControls, "Tasten, Schalter, Menue");
+        panel (g, pControls, juce::String::fromUTF8 ("Tasten, Schalter, Menü"));
         panel (g, pColours, "Farben");
         // Modulationsring wie im Plugin (LFO-Farbe) um den vierten Regler
         {

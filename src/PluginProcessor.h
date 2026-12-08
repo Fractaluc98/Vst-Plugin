@@ -264,6 +264,7 @@ public:
     void resetAllToDefaults();
     std::atomic<bool> lfoSyncReq { false };          // alle LFOs gemeinsam neu starten (Einstellungen)
     std::array<std::atomic<float>, psy::lfo::numLfos> lfoValUi, lfoPhaseUi;
+    std::array<std::atomic<float>, psy::lfo::numLfos> lfoRawUi;   // Welle vor Depth/Offset (für die Kurven-Anzeige)
     std::array<std::atomic<float>, psy::lfo::numSlots> slotValUi;
     std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;

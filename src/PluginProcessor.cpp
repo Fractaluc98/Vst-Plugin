@@ -502,6 +502,7 @@ FractalKeysProcessor::FractalKeysProcessor()
         curveCache[(size_t) a] = lfoCurves[(size_t) a];
         lfoValUi[(size_t) a] = 0.0f;
         lfoPhaseUi[(size_t) a] = 0.0f;
+        lfoRawUi[(size_t) a] = 0.0f;
         auto ptr = [this, a] (const char* suf) { return apvts.getRawParameterValue ("lfo" + juce::String (a + 1) + suf); };
         auto& L = lfoPtr[(size_t) a];
         L.shape = ptr ("Shape"); L.sync = ptr ("Sync"); L.hzMode = ptr ("HzMode"); L.hz = ptr ("Hz"); L.smooth = ptr ("Smooth");
@@ -964,7 +965,8 @@ bool FractalKeysProcessor::isBass() const { return (Category) param ("cat") == C
 bool FractalKeysProcessor::usesStandardBassLength() const { return isBass() && param ("patRate") == 3; }   // 3 = 1/16
 psy::Pattern FractalKeysProcessor::outputPattern (const psy::Pattern& p) const
 {
-    return usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
+    auto out = usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
+    return isBass() ? psy::withFullBassVelocity (out) : out;
 }
 
 Pattern FractalKeysProcessor::makeBassPattern()
@@ -2976,6 +2978,7 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
             valUni[(size_t) i] = s.on ? psy::lfo::applyOutput (su, raw) : 0.0f;
         }
         lfoValUi[(size_t) i] = val[(size_t) i];
+        lfoRawUi[(size_t) i] = s.on ? raw : 0.0f;
         lfoPhaseUi[(size_t) i] = (float) (pos + s.phase - std::floor (pos + s.phase));
     }
     lfoRetrig = false;
@@ -5024,7 +5027,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     outEvents.clear();
 
     // --- Pattern vom GUI übernehmen ---
-    const int normNow = usesStandardBassLength() ? 1 : 0;
+    const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0);   // Bit 1 = Standardlänge, Bit 2 = volle Velocity
     if (audioPatternVersion != patternVersion.load() || audioPatternNorm != normNow)
     {
         const juce::SpinLock::ScopedTryLockType sl (patternLock);
@@ -5032,10 +5035,10 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             audioPattern = pattern;
             audioCycles = patternCycles;   // Kopie im Audio-Thread nur bei Pattern-Änderung
-            if (normNow == 1)
+            if (normNow != 0)
             {
-                audioPattern = psy::withStandardBassLength (audioPattern);
-                for (auto& c : audioCycles) c = psy::withStandardBassLength (c);
+                audioPattern = outputPattern (audioPattern);
+                for (auto& c : audioCycles) c = outputPattern (c);
             }
             audioPatternVersion = patternVersion.load();
             audioPatternNorm = normNow;

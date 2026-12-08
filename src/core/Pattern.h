@@ -891,6 +891,15 @@ inline Pattern withStandardBassLength (Pattern p)
     return p;
 }
 
+// Bassline: alle normalen Noten mit voller Velocity (100 %). Rolls (2er, 3er, 4er) bleiben unverändert,
+// damit ihre ansteigende bzw. fallende Rampe erhalten bleibt. Nur Ausgabe – das gespeicherte Pattern bleibt, wie es ist.
+inline Pattern withFullBassVelocity (Pattern p)
+{
+    for (auto& s : p.steps)
+        if (s.on && std::abs (s.ratchet) <= 1) s.velocity = 1.0f;
+    return p;
+}
+
 inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0)
 {
     std::vector<NoteEvent> out;

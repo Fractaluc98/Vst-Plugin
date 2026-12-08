@@ -16,7 +16,7 @@ struct MidiRun
     FractalKeysProcessor& proc;
     int ons = 0, offs = 0;
     std::set<int> sounding;
-    std::vector<int> onNotes;
+    std::vector<int> onNotes, onVels;
     explicit MidiRun (FractalKeysProcessor& p) : proc (p) {}
     void block (const std::vector<juce::MidiMessage>& in = {})
     {
@@ -27,12 +27,12 @@ struct MidiRun
         for (const auto meta : midi)
         {
             const auto m = meta.getMessage();
-            if (m.isNoteOn()) { ++ons; onNotes.push_back (m.getNoteNumber()); sounding.insert (m.getNoteNumber()); }
+            if (m.isNoteOn()) { ++ons; onNotes.push_back (m.getNoteNumber()); onVels.push_back (m.getVelocity()); sounding.insert (m.getNoteNumber()); }
             else if (m.isNoteOff()) { ++offs; sounding.erase (m.getNoteNumber()); }
         }
     }
     void run (int n) { for (int i = 0; i < n; ++i) block(); }
-    void reset() { ons = offs = 0; onNotes.clear(); }
+    void reset() { ons = offs = 0; onNotes.clear(); onVels.clear(); }
 };
 
 static int runMidiTests()
@@ -215,6 +215,42 @@ static int runMidiTests()
         check (mn < -0.05f && mx > 0.05f, "Bipolar: Modulation in beide Richtungen");
         p.toggleParamPolarity ("progSpread");
         check (! p.slotIsBipolar (slot), "Shift+Alt-Umschalten: bipolar -> unipolar");
+    }
+    {   // Phase 1: Bass-Presets spielen normale Noten mit 100 % Velocity, Rolls behalten ihre Rampe
+        int plain = -1, rolled = -1;
+        const auto& bl = psy::bassPresets();
+        for (int i = 0; i < (int) bl.size() && (plain < 0 || rolled < 0); ++i)
+        {
+            psy::Pattern pt;
+            if (! psy::Pattern::deserialise (bl[(size_t) i].pattern, pt)) continue;
+            bool roll = false;
+            for (auto& st : pt.steps) if (st.on && std::abs (st.ratchet) > 1) roll = true;
+            if (roll && rolled < 0) rolled = i;
+            if (! roll && plain < 0) plain = i;
+        }
+        for (int which : { plain, rolled })
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.loadBassPreset (which);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
+            MidiRun r (p);
+            r.block ({ on (48) }); r.run (300);
+            int full = 0, less = 0;
+            for (int v : r.onVels) (v == 127 ? full : less)++;
+            if (which == plain) check (r.ons > 0 && less == 0, "Bass: Preset ohne Rolls - alle Noten mit 100 % Velocity");
+            else check (full > 0 && less > 0, "Bass: Preset mit Rolls - normale Noten 100 %, Roll-Rampe bleibt");
+        }
+        {   // Lead bleibt unverändert (nicht alles auf 127)
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (300);
+            bool anyLess = false;
+            for (int v : r.onVels) if (v < 127) anyLess = true;
+            check (r.ons > 0 && anyLess, "Lead: Velocity unveraendert (nicht auf 100 % gesetzt)");
+        }
     }
     std::printf ("MIDI-Tests: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;

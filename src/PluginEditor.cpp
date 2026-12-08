@@ -3041,11 +3041,11 @@ void FractalKeysEditor::resized()
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (80));
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
-        // Werkzeuge oben neben den Seiten: MATRIX · AKKORDE · EINSTELLUNGEN (öffnen ihr Fenster unten, nochmal klicken = zu)
+        // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
         t.removeFromLeft (18);
-        const int topOrder[] = { 3, 2, 4 };
-        const int topW[] = { 112, 120, 150 };
-        const char* topNames[] = { "MATRIX", "AKKORDE", "EINSTELLUNGEN" };
+        const int topOrder[] = { 2, 3, 4 };
+        const int topW[] = { 120, 112, 150 };
+        const char* topNames[] = { "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
             const int i = topOrder[k];

@@ -1708,27 +1708,19 @@ public:
         g.drawText (s.unipolar ? "1" : "+1", (int) in.getX() + 2, (int) in.getY(), 30, 12, juce::Justification::topLeft);
         g.drawText (s.unipolar ? "0" : "-1", (int) in.getX() + 2, (int) in.getBottom() - 12, 30, 12, juce::Justification::bottomLeft);
         g.drawText (s.unipolar ? "UNIPOLAR" : "BIPOLAR", in.toNearestInt().removeFromTop (12), juce::Justification::topRight);
-        // Kurve
+        // Kurve (x = Position im Zyklus ohne Phase; die Phase verschiebt die Welle)
         juce::Path wave, fill;
         const bool random = psy::lfo::Engine::isRandom (s.shape);
+        const float phNow = proc.lfoPhaseUi[(size_t) idx].load();                       // enthält die Phase
+        const float xNow = phNow - s.phase - std::floor (phNow - s.phase);              // Position auf der x-Achse
+        if (random) recordHistory (xNow, proc.lfoRawUi[(size_t) idx].load(), s.on);
         for (int k = 0; k <= 300; ++k)
         {
             const double ph = (double) k / 300.0;
             float v;
-            if (random)
-            {
-                static const float demo[] = { 0.6f, -0.3f, 0.9f, -0.7f, 0.2f };
-                const int seg = (int) (ph * 4.0) % 4;
-                const double f = ph * 4.0 - std::floor (ph * 4.0);
-                const float a = demo[seg], b = demo[seg + 1];
-                static const float st8[] = { 0.7f, -0.4f, 0.2f, -0.9f, 0.5f, 0.9f, -0.2f, -0.6f };
-                if (s.shape == psy::lfo::SteppedRandom) v = st8[std::min (7, (int) (ph * 8.0))];
-                else if (s.shape == psy::lfo::Noise) v = std::sin ((float) k * 12.9898f) * 0.8f;
-                else v = s.shape == psy::lfo::SampleHold ? b : s.shape == psy::lfo::SampleHoldSmooth ? a + (b - a) * (float) (0.5 - 0.5 * std::cos (f * 3.14159))
-                                                                                                   : a + (b - a) * (float) std::min (1.0, f / 0.35);
-            }
+            if (random) v = history[(size_t) std::min (kHist - 1, (int) (ph * kHist))];   // echte, zuletzt gespielte Werte
             else v = psy::lfo::Engine::shapeAt (s.shape, ph + s.phase, curve, s.width);
-            if (s.quant >= 2) { const float q = (float) (s.quant - 1); v = std::round ((v + 1.0f) * 0.5f * q) / q * 2.0f - 1.0f; }
+            if (! random && s.quant >= 2) { const float q = (float) (s.quant - 1); v = std::round ((v + 1.0f) * 0.5f * q) / q * 2.0f - 1.0f; }
             const float x = in.getX() + in.getWidth() * (float) ph;
             const float y = yOf ((v + 1.0f) * 0.5f);
             if (k == 0) { wave.startNewSubPath (x, y); fill.startNewSubPath (x, in.getBottom()); fill.lineTo (x, y); }
@@ -1759,13 +1751,16 @@ public:
             }
         }
         // laufender Punkt
-        const float ph = proc.lfoPhaseUi[(size_t) idx].load();
         float dv;
-        if (random) dv = proc.lfoValUi[(size_t) idx].load();
-        else dv = psy::lfo::Engine::shapeAt (s.shape, ph, curve, s.width);
+        if (random) dv = proc.lfoRawUi[(size_t) idx].load();
+        else
+        {
+            dv = psy::lfo::Engine::shapeAt (s.shape, phNow, curve, s.width);
+            if (s.quant >= 2) { const float q = (float) (s.quant - 1); dv = std::round ((dv + 1.0f) * 0.5f * q) / q * 2.0f - 1.0f; }
+        }
         if (s.on)
         {
-            const float px = in.getX() + in.getWidth() * (ph - (float) std::floor (ph));
+            const float px = in.getX() + in.getWidth() * xNow;
             g.setColour (juce::Colours::white.withAlpha (0.18f));
             g.drawVerticalLine ((int) px, in.getY(), in.getBottom());
             glowDot (g, { px, yOf ((dv + 1.0f) * 0.5f) }, 4.5f, juce::Colours::white, 1.3f);
@@ -1775,6 +1770,22 @@ public:
         g.drawText (s.shape == psy::lfo::Custom ? juce::String::fromUTF8 (pencil ? "Stift: frei zeichnen" : "Klick = Punkt · ziehen = verschieben · Doppelklick = löschen · Rechtsklick = Art")
                                                 : juce::String::fromUTF8 ("Klicken = als eigene Kurve bearbeiten"),
                     r.reduced (12.0f, 2.0f).toNearestInt(), juce::Justification::bottomRight);
+    }
+
+    // Zufallsformen: Verlauf der echten Werte über einen Zyklus (wird beim Malen fortgeschrieben)
+    static constexpr int kHist = 256;
+    std::array<float, kHist> history {};
+    int histLast = -1;
+    void recordHistory (float x01, float v, bool on)
+    {
+        const int cur = std::clamp ((int) (x01 * kHist), 0, kHist - 1);
+        if (! on) { history.fill (0.0f); histLast = -1; return; }
+        if (histLast < 0) { history[(size_t) cur] = v; histLast = cur; return; }
+        int i = histLast;
+        int guard = 0;
+        while (i != cur && guard++ < kHist) { i = (i + 1) % kHist; history[(size_t) i] = v; }   // bis zur aktuellen Position auffüllen
+        history[(size_t) cur] = v;
+        histLast = cur;
     }
 
     void mouseMove (const juce::MouseEvent& e) override

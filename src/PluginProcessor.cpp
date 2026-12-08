@@ -497,6 +497,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Pol", 1 }, "Matrix " + String (j) + String::fromUTF8 (" Polarität"),
                                                        StringArray { "Wie LFO", "Bipolar", "Unipolar" }, 0));
+    // ---- Phase 7b: Velocity pro ARP-Step (0 = wie bisher) – hinten angehängt ----
+    for (int i = 0; i < psy::kMaxArpSteps; ++i)
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpS" + String (i) + "V", 1 }, "Step " + String (i + 1) + " Velocity",
+                                                      NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
 
     return l;
 }
@@ -1206,6 +1210,7 @@ void FractalKeysProcessor::writeArpStep (int i, const psy::ArpStepDef& d)
     setP (id + "C", d.chance);
     setP (id + "O", (float) d.oct);
     setP (id + "L", d.len);
+    setP (id + "V", d.vel);
     setP (id + "E", d.enabled ? 1.0f : 0.0f);
 }
 
@@ -1218,6 +1223,7 @@ juce::String FractalKeysProcessor::arpRandomize()
     {
         auto d = randomArpStep (r);
         d.len = apvts.getRawParameterValue ("arpS" + juce::String (i) + "L")->load();   // eigene Längen bleiben
+        d.vel = apvts.getRawParameterValue ("arpS" + juce::String (i) + "V")->load();   // eigene Velocity bleibt
         if (i == 0) { d.action = 0; d.enabled = true; d.chance = 1.0f; }   // Step 1 trägt immer den Grundton
         writeArpStep (i, d);
     }
@@ -4720,6 +4726,7 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
         s.steps[i].oct    = (int) std::lround (apvts.getRawParameterValue (b + "O")->load());
         s.steps[i].enabled = apvts.getRawParameterValue (b + "E")->load() > 0.5f;
         s.steps[i].len     = apvts.getRawParameterValue (b + "L")->load();
+        s.steps[i].vel     = apvts.getRawParameterValue (b + "V")->load();
     }
     // Step-Sequenzer aus: der Arp läuft gleichmäßig im Pattern-Tempo durch die Töne (nur Shape, Oktaven, Transpose)
     if (! flag ("arpStepsOn"))
@@ -4822,8 +4829,9 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
             const double sw = (ev.step % 2 == 1) ? (double) value ("swing") * ev.lengthBeats * spb : 0.0;
             for (int n : ev.notes)
             {
-                if (sw < 1.0) seqNoteOn (n, vel, ev.gateBeats * noteLengthFactor() * spb, smp, channel);
-                else pendingOns.push_back ({ n, vel, ev.gateBeats * noteLengthFactor() * spb, sampleClock + smp + (int64_t) sw });
+                const float v = ev.velocity >= 0.0f ? ev.velocity : vel;   // Phase 7b: eigene Step-Velocity
+                if (sw < 1.0) seqNoteOn (n, v, ev.gateBeats * noteLengthFactor() * spb, smp, channel);
+                else pendingOns.push_back ({ n, v, ev.gateBeats * noteLengthFactor() * spb, sampleClock + smp + (int64_t) sw });
             }
             if (! ev.notes.empty()) lastArpNotes = ev.notes;
         }
@@ -5087,7 +5095,7 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
             {
                 const auto ev = eng.next (pool, s, currentKey(), rng, [] (int r) { return rateToBeats (r); });
                 if (! ev.tie)
-                    for (int n : ev.notes) out.push_back ({ beat, ev.gateBeats * noteLengthFactor(), n, 0.85f });
+                    for (int n : ev.notes) out.push_back ({ beat, ev.gateBeats * noteLengthFactor(), n, ev.velocity >= 0.0f ? ev.velocity : 0.85f });
                 beat += ev.lengthBeats;
             }
         }
@@ -5130,7 +5138,7 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
         {
             lastStart = out.size();
             for (int note : ev.notes)
-                out.push_back ({ beat, ev.gateBeats * noteLengthFactor(), note, 0.85f });
+                out.push_back ({ beat, ev.gateBeats * noteLengthFactor(), note, ev.velocity >= 0.0f ? ev.velocity : 0.85f });
         }
         beat += ev.lengthBeats;
     }

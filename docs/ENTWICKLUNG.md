@@ -148,3 +148,33 @@ generator journey ok
 
 - Ein zentrales Tooltip-Fenster (vorher wurden die vorhandenen Tooltips nie angezeigt), Ein/Aus in EINSTELLUNGEN. Haltepunkt: Liste der Regler zur Freigabe, danach die Texte.
 
+
+## Phase 8 (Teil 2) – Tooltip-Texte
+
+- Neue zentrale Liste `src/Tooltips.h` (getrennt von der Hinweiszeile `describe()`): 179 Texte, je 1–2 Sätze, an den echten Auswahlwerten geprüft. LFO 1–4 und Akkord-Ebene über Platzhalter (`lfo*`, `cl*`).
+- Selbsterklärende Regler ohne Tooltip (Grundton, Skala, Kanal, Lautstärke, Velocity Min/Max, Akkordfolge spielen, Werte in ARP-Tabelle und Piano-Roll).
+- Test `tests/tooltips_test.cpp`: höchstens 2 Sätze, höchstens 220 Zeichen, jede ID ist ein echter Parameter.
+
+## Phase 7b – Velocity pro ARP-Step
+
+- `ArpStepDef.vel` (0 = wie bisher), `ArpEvent.velocity` (< 0 = bisherige Velocity). Parameter `arpS0V`…`arpS15V` hinten im Layout angehängt, Standard 0.
+- ARP-Ansicht: Zeile VELOCITY unter LÄNGE (senkrechte Balken wie beim Virus). Klick/Ziehen = Höhe, über mehrere Steps malen, Doppel-/Rechtsklick = wie bisher, Mausrad. RANDOMIZE behält die Velocity.
+- Live: eigene Velocity ersetzt den Anschlag der Taste; Export (Akkordfolge/ARP): ersetzt die Standard-Velocity 0,85.
+- Tests: `tests/arpstepvel_test.cpp` (Zufall, Chance, Töne, Raster und Längen identisch), MIDI-Test im CI (Standard = alle gleich, eigene Werte 127/38).
+
+## Masterplan-Erweiterung nach den Referenz-Notizen (Vital, Surge, Odin, Stochas, Arpligner, Helm, JUCE)
+
+Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vorhanden und gestrichen: Timing aus PPQ mit Sample-Zeitstempeln, Noten-Buchhaltung/PANIC, Seeds (Reise, Helix, Generatoren), Play Probability, Matrix mit Polarität, Bypass (= Stumm) und Kurve, Polymetrik (STIMMEN), LFO-Punktkurve/One-Shot/S&H, gewichtete Intervall-Wahl, CC-Ziel, getrennte Zähler im ARP (Aktionen Weiter/Zurück).
+
+| Phase | Inhalt | Quelle | Aufwand | Risiko |
+|---|---|---|---|---|
+| D1 | Design-Vorschlag mit Bildern aller Seiten | Vital, Surge, Odin | mittel | keins (nur Bilder) |
+| 10 | Beziehungs-Engine (Plan zuerst) | eigener Plan | groß | mittel, Standard aus |
+| 11 | ARP-Zufall reproduzierbar (Hash aus Seed/Step), globaler Dichte-Regler (0 = unverändert) | Stochas | mittel | gering |
+| 12 | Würfel-Modus „gewichtet“ (Grundton häufiger, eigene Tonfolgen-Länge), Standard aus | Stochas, Odin | mittel | mittel |
+| 13 | LFO-Form „Step-Folge“ (Loop-Länge, Shuffle), Quellen „Wechsel“ und „Zufall pro Note“, Skalierungsquelle pro Slot | Surge, Odin | mittel | gering |
+| 14 | Build-up-Kurven: LFO-Längen 16/32 Takte, Kurvenart „Treppe“ | Surge MSEG | klein | gering |
+| Design | Umsetzung Seite für Seite nach Freigabe | DESIGN-NOTIZEN | groß | mittel |
+| 9 | Schluss-Prüfung | – | klein | – |
+| ohne Termin | eigener Synth, Live-Transpose, gemeinsame Harmonie-Spur mehrerer Instanzen | Vital, Arpligner | – | – |
+| vor Verkauf | **JUCE-Lizenz klären (AGPLv3 oder kommerziell)** | JUCE | – | – |

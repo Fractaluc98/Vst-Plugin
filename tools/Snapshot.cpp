@@ -426,6 +426,31 @@ static int runMidiTests()
         }
     }
     std::printf ("MIDI-Tests: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
+    {   // Phase 7b: Velocity pro ARP-Step. Ohne eigene Werte = Anschlag der Taste (wie bisher), mit Werten = eigene Velocity
+        auto runArp = [&] (bool own)
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", FractalKeysProcessor::ModGenerator); p.setParamIndex ("mode", 0);
+            setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 4.0f);
+            for (int i = 0; i < 4; ++i) { setFloat (p, ("arpS" + juce::String (i) + "A").toRawUTF8(), 0.0f); setFloat (p, ("arpS" + juce::String (i) + "C").toRawUTF8(), 1.0f); }
+            if (own) { setFloat (p, "arpS0V", 1.0f); setFloat (p, "arpS2V", 0.3f); }
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (200);
+            const auto vels = r.onVels;
+            r.block ({ off (60) }); r.run (40);
+            check (r.sounding.empty(), own ? "ARP-Velocity: Note-Off sauber (eigene Werte)" : "ARP-Velocity: Note-Off sauber (Standard)");
+            return vels;
+        };
+        const auto a = runArp (false);
+        bool allKey = ! a.empty();
+        for (int v : a) if (v != a.front()) allKey = false;
+        check (allKey, "ARP-Velocity: ohne eigene Werte alle Noten mit gleicher Velocity wie bisher");
+        const auto b = runArp (true);
+        int full = 0, soft = 0, same = 0;
+        for (int v : b) { if (v == 127) ++full; else if (std::abs (v - 38) <= 1) ++soft; else if (! a.empty() && v == a.front()) ++same; }
+        check (full > 0 && soft > 0 && same > 0 && full + soft + same == (int) b.size(), "ARP-Velocity: Step 1 = 127, Step 3 = 38, uebrige wie bisher");
+    }
     return fails;
 }
 

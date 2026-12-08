@@ -36,6 +36,7 @@ struct ArpStepDef
     int oct = 0;           // -2..+2
     bool enabled = true;   // Step aus = spielt nie
     float len = 0.0f;      // Phase 7: eigene Notenlänge als Anteil der Step-Länge; 0 = globales Gate (wie bisher)
+    float vel = 0.0f;      // Phase 7b: eigene Velocity 0..1 (wie beim Virus); 0 = wie bisher (Anschlag der Taste bzw. Standard)
 };
 
 struct ArpSettings
@@ -61,6 +62,7 @@ struct ArpEvent
     int step = 0;
     bool disabled = false;       // Step ist ausgeschaltet
     bool skipped = false;        // durch die Chance übersprungen
+    float velocity = -1.0f;      // Phase 7b: < 0 = bisherige Velocity, sonst eigene Velocity des Steps (0..1)
 };
 
 class StepArpEngine
@@ -85,6 +87,7 @@ public:
         ev.step = stepIdx;
         ev.lengthBeats = st.rate < 0 ? s.globalBeats : rateBeats (st.rate);
         ev.gateBeats = ev.lengthBeats * std::clamp (st.len > 0.001f ? (double) st.len : s.gate, 0.02, 1.5);
+        if (st.vel > 0.001f) ev.velocity = std::clamp (st.vel, 0.01f, 1.0f);
 
         const int size = (int) pool.size();
         if (! st.enabled) ev.disabled = true;

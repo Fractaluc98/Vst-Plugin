@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
+#include "Tooltips.h"
 
 using namespace psy;
 using namespace PsyColours;
@@ -805,8 +806,8 @@ ArpStepView::Layout ArpStepView::layout() const
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     L.x0 = r.getX() + 72.0f;                  // links: Zeilen-Beschriftung
     L.colW = (r.getRight() - L.x0) / (float) psy::kMaxArpSteps;
-    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f, 40.0f };
-    for (int i = 0; i < 8; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
+    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f, 40.0f, 36.0f };   // letzte: VELOCITY (Phase 7b)
+    for (int i = 0; i < 9; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
     L.rows[RowPreview] = r;
     return L;
 }
@@ -830,6 +831,14 @@ namespace StepCol   // eindeutige Zustandsfarben für die Step-Schalter
     const juce::Colour off     { 0xff3a4660 };   // grau: aus
     const juce::Colour playing { 0xffffd23f };   // gelb: spielt gerade
     const juce::Colour skipped { 0xffff5a5a };   // rot: durch Chance übersprungen
+}
+static const juce::Colour velCol { 0xffb18cff };   // Phase 7b: VELOCITY-Zeile
+
+// Phase 7b: Höhe in der VELOCITY-Zeile -> Wert 0.05..1 (in 1/20-Schritten)
+float ArpStepView::velocityAt (float y) const
+{
+    const auto r = layout().rows[RowVelocity].reduced (0.0f, 4.0f);
+    return juce::jlimit (0.05f, 1.0f, std::round ((r.getBottom() - y) / r.getHeight() * 20.0f) / 20.0f);
 }
 
 float ArpStepView::stepParam (int step, const char* field) const
@@ -928,8 +937,8 @@ void ArpStepView::paint (juce::Graphics& g)
     }
 
     // Zeilen-Beschriftung mit Akzent
-    const char* rowNames[] = { "", "STEP", "AN / AUS", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "LÄNGE", "VORSCHAU" };
-    const juce::Colour rowCol[] = { dim, dim, StepCol::on, cyan, text, magenta, green, cyan, gold };
+    const char* rowNames[] = { "", "STEP", "AN / AUS", "AKTION", "TEMPO", "CHANCE", "OKTAVE", "LÄNGE", "VELOCITY", "VORSCHAU" };
+    const juce::Colour rowCol[] = { dim, dim, StepCol::on, cyan, text, magenta, green, cyan, velCol, gold };
     for (int i = 1; i < numRows; ++i)
     {
         const auto rr = L.rows[i];
@@ -1111,6 +1120,37 @@ void ArpStepView::paint (juce::Graphics& g)
         }
     }
 
+    // Phase 7b: Velocity pro Step als senkrechter Balken (wie beim Virus). Leer gestrichelt = wie bisher (Anschlag der Taste).
+    // Klick/Ziehen = Höhe (über mehrere Steps malen), Doppelklick/Rechtsklick = zurück auf „wie bisher“
+    for (int c = 0; c < psy::kMaxArpSteps; ++c)
+    {
+        const float alpha = c < numSteps ? 1.0f : 0.3f;
+        auto rv = juce::Rectangle<float> (L.x0 + (float) c * L.colW, L.rows[RowVelocity].getY(), L.colW, L.rows[RowVelocity].getHeight()).reduced (4.0f, 2.0f);
+        g.setColour (juce::Colour (0xff070c1c).withAlpha (alpha));
+        g.fillRoundedRectangle (rv, 3.0f);
+        const float vel = stepParam (c, "V");
+        auto inner = rv.reduced (2.0f);
+        if (vel > 0.001f)
+        {
+            g.setColour (velCol.withAlpha (0.8f * alpha));
+            g.fillRoundedRectangle (inner.removeFromBottom (std::max (2.0f, inner.getHeight() * vel)), 2.0f);
+            g.setColour (juce::Colours::white.withAlpha (alpha));
+            g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+            g.drawText (juce::String (juce::roundToInt (vel * 127.0f)), rv, juce::Justification::centredTop);
+        }
+        else
+        {
+            juce::Path p; p.addRoundedRectangle (inner, 2.0f);
+            juce::Path d; const float dl[] = { 3.0f, 3.0f };
+            juce::PathStrokeType (1.0f).createDashedStroke (d, p, dl, 2);
+            g.setColour (dim.withAlpha (0.6f * alpha));
+            g.fillPath (d);
+            g.setColour (dim.withAlpha (alpha));
+            g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+            g.drawText ("-", rv, juce::Justification::centred);
+        }
+    }
+
     // Vorschau wie ein Oszilloskop: was der Arp aus Grundton/Grundakkord macht (2 Takte)
     auto pr = L.rows[RowPreview].withTrimmedTop (4.0f).withTrimmedBottom (2.0f);
     pr.setX (L.x0 + 2.0f);
@@ -1282,6 +1322,14 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
         if (onInfo) onInfo (juce::String::fromUTF8 ("Step ") + juce::String (col + 1) + juce::String::fromUTF8 (" Länge: ") + juce::String (juce::roundToInt (v * 100.0f)) + juce::String::fromUTF8 (" % der Step-Länge (Doppelklick = global)"));
         return;
     }
+    if (row == RowVelocity)
+    {
+        if (e.mods.isPopupMenu() || e.getNumberOfClicks() > 1) { setStepParam (col, "V", 0.0f); if (onInfo) onInfo (juce::String::fromUTF8 ("Step ") + juce::String (col + 1) + juce::String::fromUTF8 (": Velocity wie bisher (Anschlag)")); return; }
+        dragCol = col; dragRow = row;
+        setStepParam (col, "V", velocityAt (e.position.y));
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Step ") + juce::String (col + 1) + juce::String::fromUTF8 (" Velocity: ") + juce::String (juce::roundToInt (stepParam (col, "V") * 127.0f)) + juce::String::fromUTF8 (" (Doppelklick = wie bisher)"));
+        return;
+    }
     if (row == RowChance || row == RowOct)
     {
         dragCol = col; dragRow = row;
@@ -1327,6 +1375,13 @@ void ArpStepView::mouseDrag (const juce::MouseEvent& e)
         const float v = juce::jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
         setStepParam (col, "C", std::round (v * 20.0f) / 20.0f);
     }
+    else if (dragRow == RowVelocity)
+    {
+        // über mehrere Steps ziehen = Velocity "malen"
+        const auto L = layout();
+        const int col = juce::jlimit (0, psy::kMaxArpSteps - 1, (int) std::floor ((e.position.x - L.x0) / L.colW));
+        setStepParam (col, "V", velocityAt (e.position.y));
+    }
     else if (dragRow == RowLength)
     {
         // seitlich ziehen = Balken länger/kürzer (wie beim Klick)
@@ -1357,6 +1412,11 @@ void ArpStepView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWh
         setStepParam (col, "O", (float) juce::jlimit (-2, 2, (int) std::lround (stepParam (col, "O")) + dir));
     else if (row == RowChance)
         setStepParam (col, "C", juce::jlimit (0.0f, 1.0f, stepParam (col, "C") + 0.05f * (float) dir));
+    else if (row == RowVelocity)
+    {
+        const float cur = stepParam (col, "V");
+        setStepParam (col, "V", juce::jlimit (0.05f, 1.0f, (cur > 0.001f ? cur : 0.8f) + 0.05f * (float) dir));
+    }
     else if (row == RowLength)
     {
         const float cur = stepParam (col, "L");
@@ -6135,11 +6195,13 @@ void FractalKeysEditor::applyTooltips (bool on)
 {
     if (! on) { tipWindow.reset(); return; }
     if (tipWindow == nullptr) tipWindow = std::make_unique<juce::TooltipWindow> (this, 800);
+    // Teil 2: Texte aus der zentralen Liste (Tooltips.h); selbsterklärende Regler bleiben ohne Tooltip
     for (auto& kv : ctrls)
     {
         auto* tc = dynamic_cast<juce::SettableTooltipClient*> (kv.second.comp.get());
-        if (tc == nullptr || tc->getTooltip().isNotEmpty()) continue;
-        const auto t = describe (kv.first);
-        if (t.isNotEmpty()) tc->setTooltip (t);
+        if (tc == nullptr) continue;
+        const std::string id = kv.first.toStdString();
+        if (fk::tooltipSuppressed (id)) { tc->setTooltip ({}); continue; }
+        if (const char* t = fk::tooltipFor (id)) tc->setTooltip (juce::String::fromUTF8 (t));
     }
 }

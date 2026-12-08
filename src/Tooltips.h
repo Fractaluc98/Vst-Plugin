@@ -1,0 +1,233 @@
+#pragma once
+// Phase 8 (Teil 2): Tooltip-Texte. Eine zentrale Liste, getrennt von describe() (Hinweiszeile).
+// Regeln: selbsterklärende Regler bekommen keinen Eintrag (kein Tooltip);
+// einfache Regler einen Satz, komplexe musikalische Regler höchstens zwei Sätze.
+// Regler, die es mehrfach gibt (LFO 1–4, Akkord-Ebene), stehen einmal mit „*“ als Platzhalter.
+#include <map>
+#include <string>
+
+namespace fk
+{
+inline const std::map<std::string, const char*>& tooltipTexts()
+{
+    static const std::map<std::string, const char*> t = {
+        // ---- Kopfzeile ----
+        { "keymap",       "Einrasten korrigiert Töne außerhalb der Skala. „Nur weiße Tasten“ legt die Skala auf die weißen Tasten, C ist der Grundton." },
+        { "inRoot",       "Woher der Grundton beim Spielen kommt: erste, tiefste oder letzte Taste oder der erkannte Akkord." },
+        { "noteLen",      "Macht alle erzeugten Noten kürzer oder länger." },
+        { "octShift",     "Verschiebt die gesamte Ausgabe um ganze Oktaven." },
+        { "preview",      "Spielt die Ausgabe mit dem eingebauten Vorhör-Klang, ohne externen Synth." },
+        { "hostSync",     "An: Tempo kommt von Cubase/Ableton. Aus: eigenes Tempo." },
+        { "freeBpm",      "Tempo, wenn „Tempo vom Host“ aus ist." },
+        { "swing",        "Verschiebt jeden zweiten Step nach hinten." },
+
+        // ---- GENERATOR ----
+        { "genLevel",     "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },
+        { "genComplex",   "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },
+        { "genPhrase",    "Länge des rhythmischen Satzes, der sich wiederholt." },
+        { "genLength",    "Gesamtlänge des Patterns; 16 Steps sind bei 1/16 ein Takt." },
+        { "genTone",      "Welche Töne der Rhythmus bekommt: ein Ton, Oktaven, Grundton-Quinte-Oktave oder Melodie. Der Rhythmus bleibt dabei gleich." },
+        { "genBassTone",  "Welche Töne die Bassline nutzt: nur Grundton, Oktave in der Mitte, Grundton-Quinte-Oktave, melodisch oder Beat-Wechsel. Würfeln bleibt in der gewählten Stufe." },
+        { "genRhythm",    "Rhythmus aus Zellen (erst Rhythmus, dann Töne) oder Zufall pro Step." },
+        { "genStructure", "Wie Phrasen sich wiederholen: gleich, als Frage und Antwort oder leicht verändert." },
+        { "genAnswer",    "Gleich: jede Phrase identisch. Antwort: jede zweite Phrase beginnt gleich und endet anders." },
+        { "genRoll",      "Grundmuster der Bassline: Rolling, Offbeat, Broken oder Triolen." },
+        { "genFill",      "Übergang am Ende von Takt oder Phrase. Bei „Zufall“ ist jeder Fill anders." },
+        { "genFillLen",   "Wie viele Beats der Fill dauert." },
+        { "genFillWhere", "Ob der Fill nur am Ende, alle 2 Takte oder in jedem Takt kommt." },
+        { "genContour",   "Richtung, in die das Motiv durch die Skala wandert." },
+        { "genMotif",     "Wie viele Töne das wandernde Motiv hat." },
+        { "genAccent",    "Wie stark die Noten auf den Beats betont werden." },
+        { "genJump",      "Wie oft größere Sprünge und Oktav-Spitzen vorkommen. Bei Bassline: wie oft sie nach oben in die Melodie springt." },
+        { "genAnchor",    "Wie oft die Note auf der Kick auf dem Grundton bleibt; hoch hält den Bass stabil." },
+        { "genGlide",     "Lässt Töne ineinander gleiten und sendet dazu MIDI-CC 5. In Serum Portamento per MIDI Learn auf CC 5 legen." },
+        { "genLegato",    "Bei wie vielen Noten der Glide angewendet wird." },
+        { "genGateRand",  "Wie unterschiedlich lang die Noten sind." },
+        { "genEnding",    "Die Phrase endet mit einer längeren Note und kommt so zur Ruhe." },
+        { "genEvolve",    "Am Anfang statisch, gegen Ende mehr Bewegung." },
+        { "genTension",   "Spannungstöne vor der Rückkehr zum Grundton." },
+        { "genRatchet",   "Zerhackt Noten in schnelle 32stel/64stel, vor allem am Phrasenende." },
+        { "genShift",     "Wie oft ganze Beats auf einen benachbarten Grundton rücken (nur bei Töne = Beat-Wechsel)." },
+        { "genBar2",      "Takt 2 wie Takt 1 mit anderem Ende oder mit mehr Variation." },
+        { "bassDiceFree", "Würfeln kombiniert Bass-Bausteine frei statt nach den gelernten Mustern. Klingt ungewöhnlicher, aber weniger vertraut." },
+        { "genStaccato",  "Links lange, rechts kurze, knackige Noten." },
+        { "genDensity",   "Links mehr Pausen, rechts mehr Noten." },
+        { "patRate",      "Notenwert pro Step; T = Triole." },
+        { "expEvolve",    "Jede Wiederholung im exportierten Clip bekommt eine eigene Variante." },
+        { "liveEvolve",   "Beim Spielen laufen 8 Varianten nacheinander." },
+        { "patAuto",      "Spielt das Pattern mit dem Song, ohne dass eine Taste gehalten wird." },
+        { "lvStrength",   "Wie stark die Variation von deiner Melodie abweicht." },
+        { "lvWhat",       "Was sich ändern darf: Töne, Rhythmus oder beides." },
+        { "lvShape",      "Wie sich die Variation über die Länge verteilt." },
+        { "lvCplx",       "Wie viele kleine Änderungen gleichzeitig passieren." },
+        { "lvRange",      "Wie weit sich Töne von der Vorlage entfernen dürfen." },
+
+        // ---- KOSMOS ----
+        { "musterMode",   "Strict: die Mutter-Skala pur. Constrain: nur Töne aus deiner Skala; Hybrid: fremde Töne als Akzent auf leichten Zählzeiten." },
+        { "musterPole",   "Plus läuft der Stern aufwärts, Minus gespiegelt abwärts." },
+        { "mzFig",        "Wie die Töne des Musters gespielt werden: linear, in Terzsprüngen, in Gruppen, fraktal, gespiegelt oder als Echo." },
+        { "mzDir",        "Laufrichtung durch die Töne, z. B. hoch, runter, Spirale aus der Mitte oder Zufallsweg." },
+        { "mzRhy",        "Rhythmus, auf dem die Figur liegt." },
+        { "mzChaos",      "Wie stark die Figur bei jedem Durchlauf abweicht." },
+        { "mzEvo",        "Wie stark sich das Muster über die Zeit entwickelt." },
+        { "mzVary",       "Wechselt mit der Zeit zwischen Varianten desselben Musters." },
+        { "mzDens",       "Anteil der Steps mit Note." },
+        { "mrBars",       "Wie viele Takte jedes Kapitel der Kosmos-Reise dauert." },
+        { "mrArc",        "Spannungsverlauf über die Kapitel der Kosmos-Reise." },
+        { "geoForm",      "Geometrische Form, deren Punkte zu Tönen und Rhythmus werden." },
+        { "geoSym",       "Wie viele Symmetrie-Achsen die Form hat; mehr Achsen ergeben mehr Wiederholung." },
+        { "geoRot",       "Dreht die Form; dadurch beginnt die Tonfolge an einer anderen Stelle." },
+        { "geoExp",       "Zieht die Form auseinander oder zusammen: größere oder kleinere Tonsprünge." },
+        { "geoDist",      "Verzerrt die Form und bricht die Regelmäßigkeit auf." },
+        { "geoCplx",      "Wie verschlungen die Form ist; höher ergibt eine bewegtere Tonfolge." },
+        { "geoEvo",       "Wie stark sich die Form mit der Zeit verändert." },
+        { "cl*Type",      "Welcher Akkord zu jeder Note dazukommt: Dreiklang, Quinte, Sus4, Sus2 oder Septakkord aus deiner Skala." },
+        { "cl*Dens",      "Bei welchen Noten ein Akkord dazukommt: jede Note, nur betonte Viertel oder nur am Taktanfang." },
+        { "cl*Pos",       "Ob die Akkordtöne über oder unter der gespielten Note liegen." },
+        { "journeyBars",  "Wie viele Takte jedes Kapitel der Stern-Reise dauert." },
+        { "journeyChaos", "0 spielt die Reise wie gebaut, die Mitte erfindet neue Melodien aus den Sternentönen. 100 % ist ganz neu mit Ratchets, immer in deiner Skala." },
+        { "journeyEvolve","Mit Chaos über 0 klingt jeder Durchlauf ein Stück anders." },
+        { "journeySoft",  "Begrenzt Zusammenklänge auf höchstens 4 Töne, damit es weniger schräg klingt." },
+        { "journeyArc",   "Spannungsverlauf über alle Kapitel der Reise." },
+        { "journeyVar",   "Wie unterschiedlich die Kapitel untereinander sind." },
+        { "journeyMotif", "Ein wiederkehrendes Motiv verbindet die Kapitel." },
+        { "helixMode",    "Spirale: Tonleiter für den ARP. Pitch: neuer Ton pro Schritt; Rhythmic: Ton bleibt, Rhythmus wandert; Dual: zwei gespiegelte Stimmen." },
+        { "helixDir",     "Ob die Helix aufwärts, abwärts, pendelnd oder zufällig läuft." },
+        { "helixInt",     "Größter Schritt in Skalenstufen: 1 nur Nachbartöne, 7 bis zur Oktave." },
+        { "helixIntB",    "Größter Schritt von Stimme B in Skalenstufen." },
+        { "helixProb",    "Wie wahrscheinlich eine Note wirklich klingt." },
+        { "helixRep",     "Pitch/Dual: Ton bleibt gleich. Rhythmic: schnelle Rolls." },
+        { "helixDens",    "Anteil der Schritte mit Note; Zählzeiten bleiben fast immer." },
+        { "helixVel",     "Die Lautstärke folgt der Drehung der Helix, eine Umdrehung pro Takt." },
+        { "helixRProb",   "Wie viele Schritte im Rhythmus angeschlagen werden." },
+
+        // ---- DIALOG ----
+        { "dlgMode",      "Antwort auf deine Phrase, Wege aus einer gehaltenen Note oder Gegenstimme live zu deinem Spiel." },
+        { "dlgType",      "Art der Antwort, z. B. Variation, Umkehrung, Spiegel oder Oktav-Antwort." },
+        { "dlgClean",     "Rückt deine Phrase aufs Raster, fasst Akkord-Getippe zu einer Note zusammen und glättet große Sprünge." },
+        { "dlgChaos",     "Links bleibt die Antwort nah an deiner Phrase, rechts wird sie frei und überraschend." },
+        { "dlgEvolve",    "Jede Antwort entwickelt sich ein Stück weiter, statt gleich zu bleiben." },
+        { "dlgFreeze",    "Hält die letzte Antwort fest, statt bei jeder Phrase eine neue zu erzeugen." },
+        { "dlgPath",      "Welcher der vier Wege aus der gespielten Note erklingt." },
+        { "dlgPathLen",   "Wie lang der Weg ist." },
+        { "dlgDist",      "Wie weit sich der Weg in Halbtönen von deiner Phrase entfernt." },
+        { "dlgExport",    "Original: deine Noten. Response: die Antwort; Complete: beides mit den echten Abständen." },
+        { "dlgTwoTracks", "Complete wird als zwei Spuren exportiert: deine Noten und die Antwort." },
+        { "dlgThru",      "Deine eigenen Noten sind mit zu hören." },
+
+        // ---- STIMMEN ----
+        { "vgMode",       "Wie die Stimmen zusammenspielen: alle zusammen, abwechselnd, nacheinander, als Ruf und Antwort oder schichtweise aufbauend." },
+        { "vgSeg",        "Nach wie vielen Takten die aktiven Stimmen wechseln." },
+        { "vgRotate",     "Verschiebt, welche Stimmen gerade spielen." },
+        { "vgHarm",       "Wie stark die Stimmen auf Akkordtöne und Zusammenklang achten." },
+        { "vgTension",    "Wie viele reibende Intervalle zwischen den Stimmen erlaubt sind." },
+        { "vgEvoSpeed",   "Wie schnell sich die Motive über die Zeit verändern." },
+        { "vgMutProb",    "Wahrscheinlichkeit, dass ein Motiv bei einer Wiederholung mutiert." },
+        { "vgComplex",    "Wie verschachtelt Rhythmus und Tonfolge der Motive sind." },
+        { "vgRepeat",     "Wie oft ein Motiv unverändert wiederkommt, bevor es sich ändert." },
+        { "vgVariation",  "Wie stark sich Wiederholungen voneinander unterscheiden." },
+        { "vgMemory",     "Wie viele frühere Motive gemerkt werden und zurückkehren können." },
+        { "vgRecursion",  "Wie oft ein Motiv in sich selbst verschachtelt wird; höher klingt fraktaler." },
+        { "vgMethod",     "Mathematisches Verfahren, nach dem neue Motive entstehen." },
+        { "vgDensEvo",    "Die Dichte steigt und fällt langsam wie eine Welle." },
+        { "vgOverlap",    "Wie stark sich Noten verschiedener Stimmen überlappen dürfen." },
+        { "vgSilence",    "Wie oft ganze Abschnitte bewusst still bleiben." },
+        { "vgRest",       "Anteil der Pausen innerhalb der Motive." },
+        { "vgNoteProb",   "Wie wahrscheinlich jede einzelne Note wirklich klingt." },
+        { "vgChaos",      "Wie stark die Stimmen bei jeder Wiederholung abweichen." },
+        { "vgDens",       "Links mehr Pausen, rechts mehr Noten in allen Stimmen." },
+        { "vgRateMul",    "Ändert das Tempo aller Stimmen gemeinsam." },
+        { "voicesThru",   "Deine eigenen Noten sind mit zu hören." },
+        { "vTracks",      "Beim Export bekommt jede Stimme eine eigene Spur." },
+
+        // ---- AKKORDE ----
+        { "progSurprise", "Wie weit neue Akkordfolgen vom Erwarteten abweichen." },
+        { "progColor",    "Mehr Akkorde mit sus, 7 und add9 statt reiner Dreiklänge." },
+        { "progCourage",  "Erlaubt Ausflüge zu entfernteren Akkorden der Skala." },
+        { "progTension",  "Wie viel Spannung die Folge aufbaut, bevor sie sich auflöst." },
+        { "progEvolve",   "Die Folge verändert sich mit jeder Runde ein wenig." },
+        { "progChaos",    "Wie zufällig Akkorde und Längen gewählt werden." },
+        { "progVoicing",  "Anordnung der Akkordtöne; gleiche Töne klingen je nach Voicing heller, dunkler oder breiter." },
+        { "chordSpread",  "Offene Lage: die Akkordtöne liegen weiter auseinander." },
+        { "progJourney",  "Führt die Folge über 4, 8 oder 16 Runden durch Anfang, Entwicklung, Höhepunkt und Auflösung." },
+        { "progTrans",    "Übergang zwischen zwei Akkorden, z. B. Durchgangston, chromatische Annäherung oder vorbereitender Ton." },
+        { "progTransAmt", "Wie stark die Übergänge zu hören sind." },
+        { "chordLen",     "Grundlänge jedes Akkords." },
+        { "progLenMode",  "Wie die Akkordlängen entstehen: wie eingestellt, alle gleich, Zufall, Muster oder progressiv." },
+        { "progLenRand",  "Wie stark die Längen vom Grundwert abweichen." },
+        { "progLenQ",     "Raster, auf dem Akkordwechsel landen." },
+        { "progLenVary",  "Die Längen werden in jeder Runde neu ausgewürfelt." },
+        { "progMelMode",  "Ob die Melodie über den Akkorden oder statt der Akkorde gespielt wird." },
+        { "progMelTones", "Aus welchen Akkordtönen die Melodie gebaut wird, z. B. alle, nur Grundton oder Grundton und Quinte." },
+        { "progMelDir",   "Richtung der Melodie über einem Akkord." },
+        { "progMelJump",  "Wie oft die Melodie springt statt in Schritten zu gehen." },
+        { "progMelRhy",   "Wie stark der Rhythmus der Melodie variiert." },
+        { "progStyle",    "Setzt passende Startwerte für einen Stil, z. B. Dark Psy oder Hitech. Die Skala bleibt unverändert." },
+        { "progPedal",    "Ein gleichbleibender Basston liegt unter wechselnden Akkorden und erzeugt Spannung." },
+        { "progComplex",  "Links einfachere, rechts reichere Akkorde; in der Mitte wie bisher." },
+        { "progArc",      "Spannungsverlauf über die Folge, z. B. Aufbau zum Ende hin." },
+        { "progRhyVar",   "Wie stark der Anschlag-Rhythmus der Akkorde variiert." },
+        { "progMutStr",   "Wie viel Smart Mutation verändert; der Charakter der Folge bleibt erhalten." },
+        { "progAuto",     "Wechselt die Akkordfolge automatisch nach einer festen Zahl von Takten." },
+        { "progFollow",   "Melodien anderer Seiten folgen den gerade gespielten Akkorden." },
+
+        // ---- ARP ----
+        { "arpTrans",     "Richtung, in die der ARP nach jedem Durchlauf transponiert." },
+        { "arpLaunchQ",   "Auf welchem Raster der ARP nach einem Tastendruck startet, damit er im Takt bleibt." },
+        { "arpRetrig",    "Startet die Step-Folge bei jeder neuen Taste von vorn." },
+        { "arpShift",     "Nach jedem Durchlauf um so viele Skalenstufen höher oder tiefer." },
+        { "arpRange",     "Nach wie vielen Durchläufen das Transponieren wieder bei 0 beginnt; 0 = immer weiter." },
+        { "arpRepeats",   "Wie oft die Steps durchlaufen, danach ist Stille; ∞ = endlos." },
+        { "arpOffset",    "Bei welchem Step der ARP beginnt." },
+        { "arpChance",    "Wahrscheinlichkeit für jede ARP-Note." },
+        { "arpRate",      "Notenwert pro ARP-Ton." },
+        { "arpGate",      "Wie lang jede ARP-Note klingt." },
+        { "arpTrip",      "Triolen statt gerader Notenwerte." },
+        { "arpDot",       "Punktierte Notenwerte." },
+        { "arpHzMode",    "Tempo in Hz statt im Songtempo." },
+        { "arpThru",      "Die gehaltenen Originalnoten klingen mit." },
+        { "arpEvoAmt",    "Wie stark EVOLVE die Steps bei jedem Durchlauf verändert." },
+
+        // ---- LFO (für alle vier) ----
+        { "lfo*Retrig",   "Frei: läuft mit dem Song. Pro Taste: startet bei jeder Note neu; One Shot läuft einmal durch und bleibt stehen." },
+        { "lfo*Width",    "Verschiebt die Mitte der Welle bzw. die Pulsbreite." },
+        { "lfo*Smooth",   "Rundet harte Sprünge der Welle ab." },
+        { "lfo*Delay",    "Wartezeit in Beats, bevor der LFO nach dem Start loslegt." },
+        { "lfo*Rise",     "Blendet den LFO über diese Zeit in Beats langsam ein." },
+        { "lfo*Fall",     "Blendet den LFO über diese Zeit in Beats wieder aus." },
+        { "lfo*Rand",     "Mischt Zufall in die Welle." },
+        { "lfo*Quant",    "Teilt die Welle in Stufen; 0 = stufenlos." },
+        { "lfo*Phase",    "Startpunkt innerhalb der Welle." },
+        { "lfo*Offset",   "Verschiebt die ganze Welle nach oben oder unten." },
+        { "lfo*Uni",      "Unipolar: Welle nur positiv statt um die Mitte." },
+        { "lfo*HzMode",   "Tempo in Hz statt im Songtempo." },
+        { "lfoRateAll",   "Ändert das Tempo aller LFOs gemeinsam." },
+        { "lfoSpread",    "Versetzt die Phasen der vier LFOs gegeneinander." },
+
+        // ---- MATRIX ----
+        { "modDepthAll",  "Skaliert die Stärke aller Modulationen gemeinsam." },
+        { "modSlew",      "Glättet alle Modulationen, damit Werte weich statt sprunghaft wechseln." },
+    };
+    return t;
+}
+
+// Platzhalter auflösen: lfo3Smooth → lfo*Smooth, clStType → cl*Type. Ohne Eintrag: nullptr (= kein Tooltip).
+inline const char* tooltipFor (const std::string& id)
+{
+    const auto& t = tooltipTexts();
+    if (auto it = t.find (id); it != t.end()) return it->second;
+    if (id.size() > 4 && id.compare (0, 3, "lfo") == 0 && id[3] >= '1' && id[3] <= '9')
+        if (auto it = t.find ("lfo*" + id.substr (4)); it != t.end()) return it->second;
+    if (id.size() > 4 && id.compare (0, 2, "cl") == 0)
+        if (auto it = t.find ("cl*" + id.substr (4)); it != t.end()) return it->second;
+    return nullptr;
+}
+
+// Regler, die bewusst keinen Tooltip zeigen (selbsterklärend), auch wenn im Code früher einer gesetzt war
+inline bool tooltipSuppressed (const std::string& id)
+{
+    static const char* c[] = { "root", "scale", "channel", "previewVol", "velMin", "velMax", "progOn" };
+    for (auto* s : c) if (id == s) return true;
+    return false;
+}
+} // namespace fk

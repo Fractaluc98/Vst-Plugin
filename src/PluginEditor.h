@@ -7,6 +7,7 @@
 #include "ArpPages.h"
 #include "ChordPlusViews.h"
 #include "FractalArt.h"
+#include "Design.h"
 #include <map>
 
 // Farbwelt "Eiskristall im Gegenlicht": Nachtblau, Eisblau, Frostweiß, Prisma-Lavendel, Sonnengold
@@ -538,6 +539,8 @@ private:
 
     FractalKeysProcessor& proc;
     PsyLook look;
+    Design::Look designLook;                       // Design-System (Phase 2): zuerst nur Musterseite EINSTELLUNGEN
+    std::vector<juce::Component*> designComps() ;   // Bedienelemente der Musterseite
     std::map<juce::String, Ctrl> ctrls;
 
     juce::TextButton modeButtons[3];
@@ -796,6 +799,7 @@ private:
     void pickParamForSlot (int slot, juce::Component* anchor);
     // EINSTELLUNGEN-Fenster
     juce::Rectangle<int> setPanels[5];
+    juce::Rectangle<int> setHints[5];
     juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
                      setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
     juce::ComboBox uiScaleBox;

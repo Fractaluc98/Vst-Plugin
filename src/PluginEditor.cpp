@@ -2007,6 +2007,13 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     }
     for (auto* c : std::initializer_list<juce::Component*> { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox })
         addChildComponent (c);
+    // Musterseite EINSTELLUNGEN im neuen Design (Design.h)
+    setSyncAll.setButtonText (U ("Alle LFOs synchronisieren"));
+    setClearMods.setButtonText (U ("Alle Modulationen entfernen"));
+    setSaveStd.setButtonText (U ("Als Standard speichern"));
+    setLoadStd.setButtonText (U ("Standard laden"));
+    setFactory.setButtonText (U ("Werkseinstellungen"));
+    for (auto* c : designComps()) c->setLookAndFeel (&designLook);
     for (int v = 1; v <= 5; ++v)
     {
         const juce::String p = "v" + juce::String (v);
@@ -2568,7 +2575,21 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
 FractalKeysEditor::~FractalKeysEditor()
 {
     stopTimer();
+    for (auto* c : designComps()) c->setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
+}
+
+std::vector<juce::Component*> FractalKeysEditor::designComps()
+{
+    std::vector<juce::Component*> v { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox };
+    for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" })
+    {
+        auto it = ctrls.find (id);
+        if (it == ctrls.end()) continue;
+        if (it->second.comp != nullptr) v.push_back (it->second.comp.get());
+        if (it->second.label != nullptr) v.push_back (it->second.label.get());
+    }
+    return v;
 }
 
 void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& textLabel)
@@ -3373,41 +3394,43 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
     }
     else if (which == 5)
     {
-        const int pw = (area.getWidth() - 4 * 8) / 5;
-        for (int k = 0; k < 5; ++k) { setPanels[k] = area.removeFromLeft (pw); area.removeFromLeft (8); }
-        auto inner = [this] (int k) { return setPanels[k].reduced (10, 8).withTrimmedTop (20); };
+        // Musterseite im Design-System: Bereiche so hoch wie ihr Inhalt, oben ausgerichtet, 4er-Raster
+        using namespace Design;
+        area.reduce (S::lg, S::lg);
+        const int gap = S::md;
+        const int pw = (area.getWidth() - 4 * gap) / 5;
+        const int knobBlock = S::labelH + S::knob + S::valueH;          // Name + Regler + Wert
+        const int ph = S::titleH + S::controlH + S::md + knobBlock + S::sm + 44 + S::md;
+        for (int k = 0; k < 5; ++k) { setPanels[k] = area.removeFromLeft (pw).withHeight (ph); setHints[k] = {}; area.removeFromLeft (gap); }
+        auto knobAt = [&] (const char* id, juce::Rectangle<int> r) { place (id, r.withSizeKeepingCentre (std::min (r.getWidth(), 96), knobBlock)); };
         {
-            auto r = inner (0);
-            place ("hostSync", r.removeFromTop (28));
-            r.removeFromTop (6);
-            place ("freeBpm", r.removeFromTop (92).withSizeKeepingCentre (96, 92));
+            auto r = panelContent (setPanels[0]);
+            place ("hostSync", r.removeFromTop (S::controlH));
+            r.removeFromTop (S::md);
+            knobAt ("freeBpm", r.removeFromTop (knobBlock));
+            r.removeFromTop (S::sm);
+            setHints[0] = r;
+        }
+        for (int k : { 1, 2 })
+        {
+            auto r = panelContent (setPanels[k]);
+            auto row = r.removeFromTop (knobBlock);
+            knobAt (k == 1 ? "lfoRateAll" : "modDepthAll", row.removeFromLeft (row.getWidth() / 2));
+            knobAt (k == 1 ? "lfoSpread" : "modSlew", row);
+            r.removeFromTop (S::lg);
+            (k == 1 ? setSyncAll : setClearMods).setBounds (r.removeFromTop (S::controlH));
         }
         {
-            auto r = inner (1);
-            auto k = r.removeFromTop (92);
-            place ("lfoRateAll", k.removeFromLeft (k.getWidth() / 2));
-            place ("lfoSpread", k);
-            r.removeFromTop (8);
-            setSyncAll.setBounds (r.removeFromTop (28));
+            auto r = panelContent (setPanels[3]);
+            setHints[3] = r.removeFromTop (S::labelH);
+            uiScaleBox.setBounds (r.removeFromTop (S::controlH));
         }
         {
-            auto r = inner (2);
-            auto k = r.removeFromTop (92);
-            place ("modDepthAll", k.removeFromLeft (k.getWidth() / 2));
-            place ("modSlew", k);
-            r.removeFromTop (8);
-            setClearMods.setBounds (r.removeFromTop (28));
-        }
-        {
-            auto r = inner (3);
-            r.removeFromTop (16);
-            uiScaleBox.setBounds (r.removeFromTop (28));
-        }
-        {
-            auto r = inner (4);
-            setSaveStd.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
-            setLoadStd.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
-            setFactory.setBounds (r.removeFromTop (28));
+            auto r = panelContent (setPanels[4]);
+            setSaveStd.setBounds (r.removeFromTop (S::controlH)); r.removeFromTop (S::sm);
+            setLoadStd.setBounds (r.removeFromTop (S::controlH)); r.removeFromTop (S::sm);
+            setFactory.setBounds (r.removeFromTop (S::controlH)); r.removeFromTop (S::md);
+            setHints[4] = r;
         }
         for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) { showCtrl (id, true); frontId (id); }
         showCtrl ("freeBpm", true);
@@ -3596,10 +3619,13 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
 {
     g.addTransform (juce::AffineTransform::translation ((float) -rect.getX(), (float) -rect.getY()));
     const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? juce::Colour (0xffc9d1ec) : green;
-    g.setColour (bg);
+    g.setColour (which == 5 ? Design::C::bg : bg);
     g.fillRect (rect);
-    g.setColour (accent.withAlpha (0.6f));
-    g.fillRect (rect.getX(), rect.getY(), rect.getWidth(), 2);
+    if (which != 5)
+    {
+        g.setColour (accent.withAlpha (0.6f));
+        g.fillRect (rect.getX(), rect.getY(), rect.getWidth(), 2);
+    }
     if (which == 1)
     {
         const char* t[] = { "GLOBAL", "PATTERN", "TRANSPOSE", "PLAYBACK", "RETRIGGER" };
@@ -3630,15 +3656,13 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     }
     else if (which == 5)
     {
-        const char* t[] = { "TEMPO / HOST", "LFO GLOBAL", "MODULATION", "OBERFLÄCHE", "STANDARD" };
-        for (int k = 0; k < 5; ++k) drawPanel (g, setPanels[k], U (t[k]), juce::Colour (0xffc9d1ec));
-        g.setColour (dim);
-        g.setFont (juce::FontOptions (11.0f));
-        g.drawFittedText (U ("Größe des Fensters"), setPanels[3].reduced (10, 8).withTrimmedTop (20).removeFromTop (16), juce::Justification::left, 1);
-        g.drawFittedText (U ("Standard = Zustand, den du jederzeit wieder laden kannst. Werkseinstellungen setzen alles zurück."),
-                          setPanels[4].reduced (10, 8).withTrimmedTop (20 + 3 * 28 + 14), juce::Justification::topLeft, 4);
-        g.drawFittedText (U ("Aus = eigenes Tempo statt Host-BPM (Transport bleibt vom Host)."),
-                          setPanels[0].reduced (10, 8).withTrimmedTop (20 + 28 + 6 + 92 + 4), juce::Justification::topLeft, 3);
+        const char* t[] = { "Tempo / Host", "LFO global", "Modulation", "Oberfläche", "Standard" };
+        for (int k = 0; k < 5; ++k) Design::panel (g, setPanels[k], U (t[k]));
+        g.setColour (Design::C::textDim);
+        g.setFont (Design::T::font (Design::T::label));
+        g.drawText (U ("Größe des Fensters"), setHints[3], juce::Justification::centredLeft);
+        Design::hint (g, U ("Aus = eigenes Tempo statt Host-BPM. Der Transport kommt weiter vom Host."), setHints[0]);
+        Design::hint (g, U ("Standard = dein gespeicherter Zustand. Werkseinstellungen setzen alles zurück."), setHints[4]);
     }
     else
     {

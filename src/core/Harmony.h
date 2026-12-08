@@ -360,22 +360,71 @@ inline std::vector<int> voiceLead (const Chord& c, const std::vector<int>& prev,
 }
 
 // ---------------- Akkord-Rhythmus ----------------
-enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, ArpRhythm, NumRhythms };   // ArpRhythm = der ARP spielt die Akkorde
+enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, ArpRhythm,   // ArpRhythm = der ARP spielt die Akkorde
+             // ab hier: Chord-Rhythm-Generator (neu, hinten angehängt -> alte Projekte unverändert)
+             RQuarter, REighth, RSixteenth, RSyncopated, RDotted, RTriplets, RRandom, RAccentShift, NumRhythms };
 inline const std::vector<const char*>& rhythmNames()
 {
     static const std::vector<const char*> n = { "Gehalten (Fläche)", "Psy-Stabs (Offbeat)", "Trance-Gate (16tel)", "Pumpen", "Gebrochen (auf und ab)",
                                                 "Arpeggio aufwärts (16tel)", "Arpeggio abwärts (16tel)", "Arpeggio 8tel", "Stabs 3-3-2",
-                                                "ARP (Arpeggiator spielt die Akkorde)" };
+                                                "ARP (Arpeggiator spielt die Akkorde)",
+                                                "Viertel", "Achtel", "Sechzehntel", "Synkopiert", "Punktiert (3/16)", "Triolen",
+                                                "Zufalls-Rhythmus", "Akzent wandert" };
     return n;
 }
 struct Hit { double start; double len; int voice; float vel; };   // voice -1 = alle Töne
 // Schläge innerhalb eines Akkords (Länge in Beats), relativ zum Akkord-Anfang
-inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices)
+// seed: nur für Zufalls-Rhythmus / Akzent wandert (z. B. Akkord-Nummer + Runde); alle alten Rhythmen ignorieren ihn
+inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices, uint32_t seed = 0)
 {
     std::vector<Hit> out;
     const int sixteenths = std::max (1, (int) std::lround (lenBeats * 4.0));
+    auto mix = [] (uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; };
     switch (rhythm)
     {
+        case RQuarter:
+            for (int i = 0; i < sixteenths; i += 4) out.push_back ({ i * 0.25, 0.8, -1, i % 16 == 0 ? 1.0f : 0.82f });
+            break;
+        case REighth:
+            for (int i = 0; i < sixteenths; i += 2) out.push_back ({ i * 0.25, 0.4, -1, i % 4 == 0 ? 0.95f : 0.72f });
+            break;
+        case RSixteenth:
+            for (int i = 0; i < sixteenths; ++i) out.push_back ({ i * 0.25, 0.19, -1, i % 4 == 0 ? 0.95f : (i % 2 == 0 ? 0.78f : 0.62f) });
+            break;
+        case RSyncopated:
+        {
+            static const int pos[] = { 0, 3, 6, 10, 12 };      // 16tel-Raster pro Takt: 1, 1e+, 2+, 3+ , 4
+            for (int i = 0; i < sixteenths; ++i)
+                for (int p : pos) if (i % 16 == p) out.push_back ({ i * 0.25, p == 0 ? 0.6 : 0.4, -1, p == 0 || p == 6 ? 1.0f : 0.8f });
+            break;
+        }
+        case RDotted:
+            for (int i = 0; i < sixteenths; i += 3) out.push_back ({ i * 0.25, 0.6, -1, i % 12 == 0 ? 1.0f : 0.8f });
+            break;
+        case RTriplets:
+            for (int k = 0; k * (1.0 / 3.0) < lenBeats - 1e-6; ++k)
+                out.push_back ({ k / 3.0, 0.26, -1, k % 3 == 0 ? 0.95f : 0.72f });
+            break;
+        case RRandom:
+        {
+            // immer auf der Eins, dazwischen 16tel mit wechselnder Dichte – pro seed (Akkord/Runde) gleich
+            for (int i = 0; i < sixteenths; ++i)
+            {
+                const uint32_t h = mix (seed * 2654435761u + (uint32_t) i * 40503u + 17u);
+                const float u = (float) (h & 0xffffu) / 65536.0f;
+                const float p = i == 0 ? 1.0f : (i % 4 == 0 ? 0.7f : (i % 2 == 0 ? 0.45f : 0.28f));
+                if (u < p) out.push_back ({ i * 0.25, (h >> 20) % 3u == 0u ? 0.45 : 0.2, -1, i % 4 == 0 ? 0.95f : 0.7f });
+            }
+            break;
+        }
+        case RAccentShift:
+        {
+            // 8tel-Puls, der Akzent wandert jede Runde/jeden Akkord eine 8tel weiter
+            const int shift = (int) (seed % 8u);
+            for (int i = 0; i < sixteenths; i += 2)
+                out.push_back ({ i * 0.25, 0.35, -1, ((i / 2) % 8 == shift || (i / 2) % 8 == (shift + 3) % 8) ? 1.0f : 0.6f });
+            break;
+        }
         case PsyStabs:
             for (int i = 0; i < sixteenths; ++i) if (i % 4 == 2) out.push_back ({ i * 0.25, 0.18, -1, 0.9f });
             break;
@@ -429,11 +478,13 @@ inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices)
 
 inline double lenToBeats (int len, double defaultBeats)
 {
-    switch (len) { case 1: return 2.0; case 2: return 4.0; case 3: return 8.0; case 4: return 16.0; default: return defaultBeats; }
+    switch (len) { case 1: return 2.0; case 2: return 4.0; case 3: return 8.0; case 4: return 16.0;
+                   case 5: return 1.0; case 6: return 3.0; case 7: return 6.0;   // neu (Code 5..7, passt in die gespeicherten 3 Bit)
+                   default: return defaultBeats; }
 }
 inline const std::vector<const char*>& lenNames()
 {
-    static const std::vector<const char*> n = { "Standard", "½ Takt", "1 Takt", "2 Takte", "4 Takte" };
+    static const std::vector<const char*> n = { "Standard (Knob)", "½ Takt", "1 Takt", "2 Takte", "4 Takte", "¼ Takt", "¾ Takt", "1½ Takte" };
     return n;
 }
 } // namespace psy::harmony

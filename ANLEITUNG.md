@@ -81,6 +81,50 @@ Ist der ARP an, spielt stattdessen der Arp das Muster. Stern-Reise und Helix hab
 - **Akkorde hören** und **Melodien folgen den Akkorden** (KOSMOS-Spieler, Stern-Reise, Helix wandern mit dem Akkord) – getrennt schaltbar.
 - Der Quintenkreis bleibt; passende Akkorde leuchten, fremde sind gedimmt.
 
+### AKKORDE – Erweiterungen (Dezember 2026, Standard = Klang wie bisher)
+**Chord Length** (Knob, unten im Bereich AKKORD-LÄNGEN): stufenlos von 1/8 Takt bis 4 Takte, rastet auf musikalische Längen ein.
+Die alte Auswahl „Länge pro Akkord“ (½ / 1 / 2 Takte) bleibt und stellt den Knob ein. Per LFO, Matrix und Host-Automation steuerbar.
+- **Längen-Modus**: *Pro Akkord* (wie bisher – Rechtsklick auf einen Akkord → Länge, jetzt auch ¼, ¾ und 1½ Takte) · *Fest* (alle wie der Knob) ·
+  *Zufall* (zwischen Minimum und Maximum, **Zufall** = Intensität) · *Muster* (lang-lang-kurz-kurz …) · *Progressiv* (von lang nach kurz, jede 2. Runde zurück).
+- **Raster** (1/16 … 1 Takt) quantisiert die Zufalls-Längen, **Jede Runde neu** würfelt pro Durchlauf neu, **NEUE LÄNGEN** würfelt sofort.
+- Gesperrte Akkorde (LOCK) behalten immer ihre eigene Länge.
+
+**Spread** (Knob in KREATIV): 0 % = eng (Close Voicing), 50 % = wie bisher, 100 % = weit auseinander (äußere Stimmen zuerst, in Oktaven –
+die Harmonie bleibt). Neue Voicings: *Eng*, *Zufall (jeder Akkord anders)*, *Voice Leading streng* (kleinste Bewegung zum vorigen Akkord).
+Der **VOICING-KOSMOS** (links unter WIEDERGABE) zeigt live, wie sich die Töne auseinanderziehen: innen tief, außen hoch, Winkel = Quintenzirkel,
+Pfeile = Weg von der normalen Lage zur Spread-Lage. Der KOSMOS-Bereich selbst ist unverändert.
+
+**Melodie aus Akkorden** (Bereich MELODIE AUS AKKORDEN): Raster 8tel/16tel, **Modus** *Über den Akkorden* (wie bisher) oder *Statt der Akkorde*
+(nur die Melodie klingt, keine gehaltenen Flächen). **Töne** (alle / Grundton / Terz / Quinte / Septime / Grundton + Quinte), **Richtung**
+(Phrase / aufwärts / abwärts / abwechselnd / Zufall), **Notenlänge** (Raster, Legato, gemischt), **Dichte**, **Sprünge**, **Rhythmik**, **Gate**.
+
+**Akkord-Rhythmus**: neu Viertel, Achtel, Sechzehntel, Synkopiert, Punktiert, Triolen, Zufalls-Rhythmus, Akzent wandert – die Folge bleibt gleich,
+passt zu jeder Akkordlänge.
+**Übergänge** (WIEDERGABE): Durchgangston, Chromatische Annäherung, Vorbereitender Ton, Melodische Verbindung, Rhythmischer Fill, Gemischt –
+**Stärke** = wie oft. Die Folge selbst wird nicht verändert.
+**Harmonische Reise** (KREATIV): über 4/8/16 Runden Anfang (ruhig) → Entwicklung → Höhepunkt (Septimen, mehr Spannung, etwas weiter) → Auflösung
+(letzter Akkord zurück zur Tonika). Nutzt Spannung und Chaos als Höhe des Bogens – keine extra Regler.
+
+**VARIATION ▾**: nur einen Akkord tauschen, zwei benachbarte verändern, Harmonische Variation, Mehr Spannung, Experimentell, Weiterentwickeln
+(immer nur freie Akkorde), **Varianten B/C/D automatisch aus A** (A = Original bleibt) und **RANDOM / MUTATE wirken auf …**
+Akkorde (wie bisher) · Akkord-Längen · Voicing · Rhythmus · Melodie · Alles.
+
+### MELODY & CHORD LIBRARY (Knopf LIBRARY auf der Seite AKKORDE)
+Eigene Bibliothek für Melodien und Akkordfolgen – komplett getrennt von den Bassline-Presets (eigener Ordner Dokumente/FractalKeys/Melody-Chord-Library).
+- Reiter **MELODIEN** / **AKKORDE**, Filter: Genre, Tonart, BPM, Stimmung, nur ★-Favoriten. Doppelklick oder **LADEN**, **< >** schaltet durch und lädt.
+- **VORSCHAU** spielt das Preset einmal über den MIDI-Ausgang (und Vorhören). **★ FAVORIT** merkt es dir.
+- Laden: *Melodie + Akkorde* / *nur Melodie* / *nur Akkorde*; **Tonart** = in deine Tonart transponieren oder Original übernehmen; **Oktave**; **Tempo**
+  (die Presets laufen immer im Projekt-Tempo, halbe/doppelte Geschwindigkeit wählbar). Melodien landen im GENERATOR-Pattern, Akkorde in der Akkordfolge.
+- **MIDI IMPORTIEREN …**: erkennt Melodie, Akkorde und Bassline-Spuren. Basslines werden aussortiert, Melodie und Akkorde als eigene Presets gespeichert.
+- **AKTUELLES SPEICHERN**: aktuelles Pattern (Reiter Melodien) bzw. aktuelle Akkordfolge (Reiter Akkorde) unter einem Namen sichern.
+- Werks-Presets: eigene Kompositionen (Psytrance, Hi-Tech, Forest, Progressive, Melodic Techno, Trance, Dark, Cinematic, Arpeggios, Experimental) – frei mitlieferbar.
+
+### Modulation: Bipolar / Unipolar pro Zuweisung (wie Serum)
+**Shift + Alt** (Mac: **Shift + Option**) + Klick auf einen modulierten Regler schaltet seine Modulation zwischen **bipolar** (−100 … +100 %, Ring nach
+beiden Seiten) und **unipolar** (0 … +100 %, Ring in eine Richtung) um. Auch im Rechtsklick-Menü pro LFO und in der MATRIX (Spalte **POL**:
+Wie LFO → BI → UNI). Die Stärke-Balken der Matrix laufen jetzt von der Mitte aus; das LFO-Fenster listet alle Ziele mit Stärke und BI/UNI.
+Neue Ziele: **Spread** und **Chord Length** (wie jeder Regler: LFO-Griff daraufziehen oder Rechtsklick → Modulieren mit).
+
 ### STERN-REISE 2.0 (alles zuschaltbar, Standard = wie bisher)
 **NEUE REISE** würfelt eine komplett andere Reise (Name wie „Andromeda 4812“): Kapitel-Reihenfolge, Strahlen, Rhythmen, Tempo, Oktaven.
 < > Verlauf, FAV + / REISEN ▾ (Dokumente/FractalKeys/Reisen.txt). **Vielfalt** = wie anders, **Bogen** = Spannungsbogen (ruhig → Höhepunkt → Breakdown),

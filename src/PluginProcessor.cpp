@@ -399,7 +399,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("progCourage", "Akkorde: Mut", 0.0f, 1.0f, 0.2f);
     // Akkorde: kreative Erweiterungen (Standard = Klang wie bisher)
     real ("progTension", "Akkorde: Spannung", 0.0f, 1.0f, 0.0f);
-    choice ("progVoicing", "Akkorde: Voicing", toSA (psy::chordfx::voicingNames()), 0);
+    choice ("progVoicing", "Akkorde: Voicing", toSA (psy::chordplus::allVoicingNames()), 0);   // neue Arten hinten angehängt
     real ("progEvolve", "Akkorde: Evolution", 0.0f, 1.0f, 0.0f);
     real ("progChaos", "Akkorde: Chaos", 0.0f, 1.0f, 0.0f);
     choice ("progMelody", "Akkorde: Melodie aus Akkorden", StringArray { "Aus", "8tel", "16tel" }, 0);
@@ -435,6 +435,47 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x", "16x" }, 2);
     boolean ("expEvolve", "Entwicklung im Clip", true);
     boolean ("liveEvolve", "Entwicklung live", false);
+
+    // ---- Akkord-Section: Erweiterungen (Dezember 2026) – alles hinten angehängt, Standard = Klang wie bisher ----
+    {
+        namespace cp = psy::chordplus;
+        // Chord Length: stufenlos regelbar, rastet auf musikalische Längen ein (1/8 Takt … 4 Takte)
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "progLenK", 1 }, String::fromUTF8 ("Akkorde: Chord Length"),
+                                                      NormalisableRange<float> (0.0f, 1.0f, 0.001f), cp::stepToKnob (5),
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                                      { return String::fromUTF8 (cp::lenStepNames()[(size_t) cp::knobToStep (v)]); })));
+        choice ("progLenMode", "Akkorde: Längen-Modus", toSA (cp::lenModeNames()), 0);
+        choice ("progLenMin", "Akkorde: Länge Minimum", toSA (cp::lenStepNames()), 3);
+        choice ("progLenMax", "Akkorde: Länge Maximum", toSA (cp::lenStepNames()), 7);
+        real ("progLenRand", "Akkorde: Zufalls-Intensität", 0.0f, 1.0f, 0.6f);
+        choice ("progLenQ", "Akkorde: Längen-Raster", toSA (cp::quantNames()), 2);
+        boolean ("progLenVary", "Akkorde: Längen jede Runde neu", true);
+        // Voicing Spread: 0 = eng, 50 % = wie bisher, 100 % = weit
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { "progSpread", 1 }, String::fromUTF8 ("Akkorde: Voicing Spread"),
+                                                      NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f,
+                                                      AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+                                                      {
+                                                          if (std::abs (v - 0.5f) < 0.01f) return String::fromUTF8 ("Mitte");
+                                                          return (v < 0.5f ? String::fromUTF8 ("Eng ") : String::fromUTF8 ("Weit ")) + String (juce::roundToInt (std::abs (v - 0.5f) * 200.0f)) + "%";
+                                                      })));
+        // Melodie aus Akkorden: über oder statt der Akkorde + Feinheiten
+        choice ("progMelMode", "Akkorde: Melodie-Modus", toSA (cp::melModeNames()), 0);
+        choice ("progMelTones", "Akkorde: Melodie-Töne", toSA (cp::melToneNames()), 0);
+        choice ("progMelDir", "Akkorde: Melodie-Richtung", toSA (cp::melDirNames()), 0);
+        real ("progMelDens", "Akkorde: Melodie-Dichte", 0.0f, 1.0f, 1.0f);
+        real ("progMelJump", "Akkorde: Melodie-Sprünge", 0.0f, 1.0f, 0.0f);
+        real ("progMelRhy", "Akkorde: Melodie-Rhythmus-Variation", 0.0f, 1.0f, 0.0f);
+        real ("progMelGate", "Akkorde: Melodie-Gate", 0.1f, 1.0f, 0.9f);
+        choice ("progMelLen", "Akkorde: Melodie-Notenlänge", toSA (cp::melLenNames()), 0);
+        // Übergänge und Harmonische Reise
+        choice ("progTrans", "Akkorde: Übergänge", toSA (cp::transitionNames()), 0);
+        real ("progTransAmt", "Akkorde: Übergänge Stärke", 0.0f, 1.0f, 0.7f);
+        choice ("progJourney", "Akkorde: Harmonische Reise", toSA (cp::journeyNames()), 0);
+    }
+    // ---- Modulation: Polarität pro Zuweisung (wie Serum) – „Wie LFO“ = bisheriges Verhalten ----
+    for (int j = 1; j <= psy::lfo::numSlots; ++j)
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Pol", 1 }, "Matrix " + String (j) + String::fromUTF8 (" Polarität"),
+                                                       StringArray { "Wie LFO", "Bipolar", "Unipolar" }, 0));
 
     return l;
 }
@@ -473,6 +514,7 @@ FractalKeysProcessor::FractalKeysProcessor()
         auto ptr = [this, j] (const char* suf) { return apvts.getRawParameterValue ("m" + juce::String (j + 1) + suf); };
         auto& M = slotPtr[(size_t) j];
         M.src = ptr ("Src"); M.tgt = ptr ("Tgt"); M.cc = ptr ("CC"); M.amt = ptr ("Amt"); M.byp = ptr ("Byp"); M.crv = ptr ("Crv");
+        slotPol[(size_t) j] = ptr ("Pol");
         modOffset[(size_t) j] = 0.0f;
         modSmoothed[(size_t) j] = 0.0f;
     }
@@ -488,6 +530,19 @@ FractalKeysProcessor::FractalKeysProcessor()
     pattern = isLead() ? makeLeadPattern() : generator.generate (currentGeneratorSettings(), currentKey().size());
     history.push (pattern);
     patternVersion++;
+    apvts.addParameterListener ("chordLen", this);
+}
+
+FractalKeysProcessor::~FractalKeysProcessor() { apvts.removeParameterListener ("chordLen", this); }
+
+void FractalKeysProcessor::parameterChanged (const juce::String& id, float newValue)
+{
+    if (id != "chordLen") return;
+    if (auto* k = apvts.getParameter ("progLenK"))
+    {
+        const float v = psy::chordplus::stepToKnob (psy::chordplus::stepOfOldChoice ((int) std::lround (newValue)));
+        if (std::abs (k->convertFrom0to1 (k->getValue()) - v) > 0.0005f) k->setValueNotifyingHost (k->convertTo0to1 (v));
+    }
 }
 
 bool FractalKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -597,6 +652,32 @@ void FractalKeysProcessor::removeSlot (int j)
 void FractalKeysProcessor::setSlotBypass (int j, bool b) { setParamValue (apvts, "m" + juce::String (j + 1) + "Byp", b ? 1.0f : 0.0f); }
 void FractalKeysProcessor::setSlotAmount (int j, float a) { setParamValue (apvts, "m" + juce::String (j + 1) + "Amt", juce::jlimit (-1.0f, 1.0f, a)); }
 
+// Polarität einer Zuweisung: „Wie LFO“ folgt dem Unipolar-Schalter des LFO
+bool FractalKeysProcessor::slotIsBipolar (int j) const
+{
+    if (j < 0 || j >= psy::lfo::numSlots) return true;
+    const int pol = (int) std::lround (apvts.getRawParameterValue ("m" + juce::String (j + 1) + "Pol")->load());
+    if (pol == 1) return true;
+    if (pol == 2) return false;
+    const int src = (int) std::lround (slotPtr[(size_t) j].src->load()) - 1;
+    if (src < 0 || src >= psy::lfo::numLfos) return true;
+    return lfoPtr[(size_t) src].uni->load() < 0.5f;
+}
+
+void FractalKeysProcessor::setSlotPolarity (int j, int pol) { setParamValue (apvts, "m" + juce::String (j + 1) + "Pol", (float) juce::jlimit (0, 2, pol)); }
+
+// Shift + Alt (Mac: Shift + Option) am Regler: alle Zuweisungen dieses Reglers zwischen bipolar und unipolar umschalten
+juce::String FractalKeysProcessor::toggleParamPolarity (const juce::String& paramId)
+{
+    ModInfo mi[psy::lfo::numSlots];
+    const int n = paramMods (paramId, mi, psy::lfo::numSlots);
+    if (n == 0) return U8 ("Keine Modulation auf diesem Regler – zuerst einen LFO daraufziehen.");
+    const bool toUni = mi[0].bipolar;
+    for (int k = 0; k < n; ++k) setSlotPolarity (mi[k].slot, toUni ? 2 : 1);
+    return toUni ? U8 ("Modulation UNIPOLAR: 0 … +100 % (nur in eine Richtung).")
+                 : U8 ("Modulation BIPOLAR: −100 … +100 % (um den Reglerwert herum).");
+}
+
 bool FractalKeysProcessor::setSlotSource (int j, int lfo)
 {
     if (lfo >= 0 && (int) std::lround (slotPtr[(size_t) j].tgt->load()) == 6 && wouldFeedback (lfo, slotParamId (j), j)) return false;
@@ -629,6 +710,8 @@ int FractalKeysProcessor::paramMods (const juce::String& paramId, ModInfo* out, 
         out[n].lfo = src - 1;
         out[n].amt = M.amt->load();
         out[n].now = modSmoothed[(size_t) j].load();
+        out[n].pol = (int) std::lround (apvts.getRawParameterValue ("m" + juce::String (j + 1) + "Pol")->load());
+        out[n].bipolar = slotIsBipolar (j);
         out[n].bypass = M.byp->load() > 0.5f;
         ++n;
     }
@@ -1368,10 +1451,177 @@ int FractalKeysProcessor::chordFollowShift() const
     return d;
 }
 
+// Standard-Länge der Akkorde: der stufenlose Chord-Length-Knob (die alte Auswahl ½/1/2 Takte stellt ihn ein)
 double FractalKeysProcessor::chordLenBeats() const
 {
-    static const double b[] = { 2.0, 4.0, 8.0 };
-    return b[juce::jlimit (0, 2, param ("chordLen"))];
+    return psy::chordplus::knobToBeats (value ("progLenK"));
+}
+
+psy::chordplus::LenSettings FractalKeysProcessor::lenSettings() const
+{
+    psy::chordplus::LenSettings s;
+    s.mode = param ("progLenMode");
+    s.knobBeats = chordLenBeats();
+    s.minStep = param ("progLenMin");
+    s.maxStep = param ("progLenMax");
+    s.intensity = value ("progLenRand");
+    s.quant = param ("progLenQ");
+    s.vary = flag ("progLenVary");
+    s.seed = progLenSeed.load();
+    return s;
+}
+
+std::vector<double> FractalKeysProcessor::chordLensForUi (const std::vector<Chord>& prog) const
+{
+    std::array<double, maxProg> L {};
+    const int n = psy::chordplus::computeLens (prog, lenSettings(), progRunning ? progCycleUi.load() : 0, L);
+    return std::vector<double> (L.begin(), L.begin() + n);
+}
+
+juce::String FractalKeysProcessor::newLenSeed()
+{
+    progLenSeed = (uint32_t) juce::Random::getSystemRandom().nextInt (0x7fffffff) | 1u;
+    apvts.state.setProperty ("progLenSeed", (int) progLenSeed.load(), nullptr);
+    return U8 ("Neue Längen (Zufall/Muster) gewürfelt.");
+}
+
+juce::StringArray FractalKeysProcessor::diceTargetNames()
+{
+    return { U8 ("Akkorde"), U8 ("Akkord-Längen"), U8 ("Voicing"), U8 ("Rhythmus"), U8 ("Melodie"), U8 ("Alles") };
+}
+
+// RANDOM / MUTATE gezielt auf eine Eigenschaft (gesperrte Akkorde bleiben immer, wie sie sind)
+juce::String FractalKeysProcessor::diceTarget (int target, bool mutate)
+{
+    namespace cp = psy::chordplus;
+    auto& rng = progRngUi;
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    auto setF = [this] (const char* id, float v) { setParamValue (apvts, id, v); };
+    juce::StringArray done;
+    const bool all = target == 5;
+    if (target == 0 || all)
+    {
+        if (mutate) mutateProgression(); else randomProgression();
+        done.add (U8 ("Akkorde"));
+    }
+    if (target == 1 || all)
+    {
+        auto p = getProgression();
+        if (! p.empty())
+        {
+            if (mutate) cp::mutateLenCode (p, chordLenBeats(), rng);
+            else cp::randomLenCodes (p, param ("progLenMin"), param ("progLenMax"), rng);
+            setProgression (p);
+            if (param ("progLenMode") != cp::LPerChord && ! mutate) newLenSeed();
+            done.add (U8 ("Längen"));
+        }
+    }
+    if (target == 2 || all)
+    {
+        if (mutate) setF ("progSpread", juce::jlimit (0.0f, 1.0f, value ("progSpread") + (uni (rng) < 0.5f ? -0.15f : 0.15f)));
+        else
+        {
+            setParamIndex ("progVoicing", (int) (rng() % (uint32_t) cp::NumAllVoicings));
+            setF ("progSpread", 0.2f + 0.7f * uni (rng));
+        }
+        done.add (U8 ("Voicing"));
+    }
+    if (target == 3 || all)
+    {
+        // nie den ARP-Rhythmus würfeln (der schaltet den Arpeggiator ein)
+        auto pick = [&rng] { int r; do r = (int) (rng() % (uint32_t) psy::harmony::NumRhythms); while (r == psy::harmony::ArpRhythm); return r; };
+        int r = param ("progRhythm");
+        if (mutate) { r = r + ((rng() & 1u) ? 1 : -1); if (r < 0) r = psy::harmony::NumRhythms - 1; if (r >= psy::harmony::NumRhythms) r = 0; if (r == psy::harmony::ArpRhythm) r = psy::harmony::ArpRhythm + 1; }
+        else r = pick();
+        setParamIndex ("progRhythm", r);
+        done.add (U8 ("Rhythmus"));
+    }
+    if (target == 4 || all)
+    {
+        if (mutate)
+        {
+            setF ("progMelJump", juce::jlimit (0.0f, 1.0f, value ("progMelJump") + (uni (rng) - 0.5f) * 0.4f));
+            setF ("progMelDens", juce::jlimit (0.3f, 1.0f, value ("progMelDens") + (uni (rng) - 0.5f) * 0.3f));
+            setParamIndex ("progMelDir", (int) (rng() % 5u));
+        }
+        else
+        {
+            if (param ("progMelody") == 0) setParamIndex ("progMelody", 1 + (int) (rng() % 2u));
+            setParamIndex ("progMelTones", (int) (rng() % 6u));
+            setParamIndex ("progMelDir", (int) (rng() % 5u));
+            setF ("progMelDens", 0.5f + 0.5f * uni (rng));
+            setF ("progMelJump", 0.6f * uni (rng));
+            setF ("progMelRhy", 0.5f * uni (rng));
+        }
+        done.add (U8 ("Melodie"));
+    }
+    return (mutate ? U8 ("MUTATE: ") : U8 ("RANDOM: ")) + done.joinIntoString (", ") + U8 (" – gesperrte Akkorde bleiben.");
+}
+
+juce::String FractalKeysProcessor::chordVariation (int op)
+{
+    namespace cp = psy::chordplus;
+    auto p = getProgression();
+    if (p.empty()) return U8 ("Noch keine Akkordfolge.");
+    if (cp::freeIdx (p).empty()) return U8 ("Alle Akkorde sind gesperrt – nichts zu verändern.");
+    const auto key = currentKey();
+    if (op == 0)
+    {
+        mutateProgression();
+        return U8 ("Ein Akkord getauscht.");
+    }
+    if (op == 1)
+    {
+        if (! cp::changeAdjacent (p, key, value ("progCourage"), value ("progColor"), progRngUi)) return U8 ("Keine zwei freien Nachbar-Akkorde.");
+        setProgression (p);
+        return U8 ("Zwei benachbarte Akkorde verändert.");
+    }
+    const int kind = juce::jlimit (0, 3, op - 2);
+    auto alt = cp::alternative (p, key, kind, progRngUi);
+    if (alt.size() > (size_t) maxProg) alt.resize ((size_t) maxProg);
+    setProgression (alt);
+    return U8 (cp::altNames()[(size_t) kind]) + U8 (" – nur freie Akkorde verändert. < > blättert zurück.");
+}
+
+// Varianten B/C/D automatisch aus A (A = Original; ist A leer, wird die aktuelle Folge zu A)
+juce::String FractalKeysProcessor::makeAltVersions()
+{
+    namespace cp = psy::chordplus;
+    auto a = apvts.state.getProperty ("progVar0").toString();
+    if (a.isEmpty())
+    {
+        a = progressionString();
+        if (a.isEmpty()) return U8 ("Noch keine Akkordfolge.");
+        apvts.state.setProperty ("progVar0", a, nullptr);
+    }
+    const auto orig = progressionFromString (a);
+    const int kinds[] = { cp::AltHarmonic, cp::AltTension, cp::AltExperimental };
+    for (int v = 0; v < 3; ++v)
+    {
+        auto alt = cp::alternative (orig, currentKey(), kinds[v], progRngUi);
+        if (alt.size() > (size_t) maxProg) alt.resize ((size_t) maxProg);
+        juce::StringArray parts;
+        for (auto& c : alt) parts.add (juce::String (c.pack()));
+        apvts.state.setProperty ("progVar" + juce::String (v + 1), parts.joinIntoString (","), nullptr);
+    }
+    return U8 ("Varianten: A = Original, B = harmonische Variation, C = mehr Spannung, D = experimentell.");
+}
+
+// Klang eines Akkords mit Voicing + Spread (für die Voicing-Ansicht), ohne Transponierung
+std::vector<int> FractalKeysProcessor::voicingPreview (int idx, float spreadOverride) const
+{
+    const auto prog = getProgression();
+    if (prog.empty()) return {};
+    const int i = posMod (idx, (int) prog.size());
+    std::vector<int> prev;
+    if (i > 0) prev = psy::harmony::voiceLead (prog[(size_t) i - 1], {}, 57);
+    auto v = psy::harmony::voiceLead (prog[(size_t) i], prev, 57);
+    psy::chordfx::Fx fx;
+    const int vs = param ("progVoicing");
+    fx.tension = value ("progTension");
+    fx.voicing = vs < psy::chordfx::NumVoicings ? vs : 0;
+    auto out = psy::chordfx::apply (v, prog[(size_t) i].root, 0, currentKey(), fx, 0, i);
+    return psy::chordplus::postVoicing (out, vs, spreadOverride >= 0.0f ? spreadOverride : value ("progSpread"), prev.empty() ? v : prev, 0, i);
 }
 
 MusterSettings FractalKeysProcessor::currentMuster() const
@@ -2695,7 +2945,7 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
     if (lfoSyncReq.exchange (false)) { lfoHzPos = {}; lfoFreePos = {}; }
     const double rateAll = (double) gRateAll->load();
     const float spread = gSpread->load();
-    std::array<float, psy::lfo::numLfos> val {};
+    std::array<float, psy::lfo::numLfos> val {}, valBi {}, valUni {};
     for (int i = 0; i < psy::lfo::numLfos; ++i)
     {
         auto s = lfoSettings (i);
@@ -2718,6 +2968,13 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
         const float raw = lfoEng[(size_t) i].process (s, pos, keyMode || s.delay > 0.0 || s.rise > 0.0 ? sinceTrig : 1e9, dt,
                                                       curveCache[(size_t) i], sinceRelease);
         val[(size_t) i] = s.on ? psy::lfo::applyOutput (s, raw) : 0.0f;
+        {
+            // dieselbe Welle als bipolar bzw. unipolar – für Zuweisungen mit eigener Polarität
+            auto sb = s; sb.unipolar = false;
+            auto su = s; su.unipolar = true;
+            valBi[(size_t) i] = s.on ? psy::lfo::applyOutput (sb, raw) : 0.0f;
+            valUni[(size_t) i] = s.on ? psy::lfo::applyOutput (su, raw) : 0.0f;
+        }
         lfoValUi[(size_t) i] = val[(size_t) i];
         lfoPhaseUi[(size_t) i] = (float) (pos + s.phase - std::floor (pos + s.phase));
     }
@@ -2739,7 +2996,9 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
         if (src <= 0 || M.byp->load() > 0.5f) slotValUi[(size_t) j] = 0.0f;
         else
         {
-            const float v = psy::lfo::bendCurve (val[(size_t) (src - 1)], M.crv->load()) * M.amt->load();
+            const int pol = (int) std::lround (slotPol[(size_t) j]->load());
+            const float lv = pol == 1 ? valBi[(size_t) (src - 1)] : pol == 2 ? valUni[(size_t) (src - 1)] : val[(size_t) (src - 1)];
+            const float v = psy::lfo::bendCurve (lv, M.crv->load()) * M.amt->load();
             slotValUi[(size_t) j] = v;
             switch (tgt)
             {
@@ -3597,6 +3856,307 @@ juce::String FractalKeysProcessor::importMidiFile (const juce::File& file)
     return importMelody (notes, nullptr, file.getFileNameWithoutExtension());
 }
 
+// ============================================================================
+//  Melody & Chord Library – eigener Ordner, eigene Dateien, nichts gemeinsam mit den Bassline-Presets
+// ============================================================================
+juce::File FractalKeysProcessor::chordLibraryFolder()
+{
+    auto dir = presetFolder().getParentDirectory().getChildFile ("Melody-Chord-Library");
+    dir.createDirectory();
+    return dir;
+}
+
+static juce::var libPresetToVar (const psy::library::Preset& p)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("name", juce::String::fromUTF8 (p.name.c_str()));
+    o->setProperty ("genre", juce::String::fromUTF8 (p.genre.c_str()));
+    o->setProperty ("mood", juce::String::fromUTF8 (p.mood.c_str()));
+    o->setProperty ("scale", juce::String::fromUTF8 (p.scale.c_str()));
+    o->setProperty ("root", p.root);
+    o->setProperty ("minor", p.minor);
+    o->setProperty ("bpm", p.bpm);
+    o->setProperty ("kind", p.kind);
+    o->setProperty ("rhythm", p.rhythm);
+    juce::Array<juce::var> mel, ch;
+    for (auto& n : p.melody) mel.add (juce::Array<juce::var> { n.start, n.len, n.note, (double) n.vel });
+    for (auto& c : p.chords) ch.add (juce::Array<juce::var> { c.chord.pack(), c.beats });
+    o->setProperty ("melody", mel);
+    o->setProperty ("chords", ch);
+    return juce::var (o);
+}
+
+static bool libPresetFromVar (const juce::var& v, psy::library::Preset& p)
+{
+    if (! v.isObject()) return false;
+    p = {};
+    p.factory = false;
+    p.name = v["name"].toString().toStdString();
+    p.genre = v["genre"].toString().toStdString();
+    p.mood = v["mood"].toString().toStdString();
+    p.scale = v["scale"].toString().toStdString();
+    p.root = juce::jlimit (0, 11, (int) v["root"]);
+    p.minor = (bool) v["minor"];
+    p.bpm = juce::jlimit (20, 400, (int) v["bpm"]);
+    p.kind = juce::jlimit (0, 2, (int) v["kind"]);
+    p.rhythm = v.hasProperty ("rhythm") ? (int) v["rhythm"] : -1;
+    if (auto* a = v["melody"].getArray())
+        for (auto& e : *a)
+            if (auto* q = e.getArray(); q != nullptr && q->size() >= 4)
+                p.melody.push_back ({ (double) (*q)[0], std::max (0.02, (double) (*q)[1]), juce::jlimit (0, 127, (int) (*q)[2]), (float) (double) (*q)[3] });
+    if (auto* a = v["chords"].getArray())
+        for (auto& e : *a)
+            if (auto* q = e.getArray(); q != nullptr && q->size() >= 2)
+                p.chords.push_back ({ Chord::unpack ((int) (*q)[0]), std::max (0.25, (double) (*q)[1]) });
+    if (p.chords.size() > (size_t) 16) p.chords.resize (16);
+    return ! p.name.empty() && (! p.melody.empty() || ! p.chords.empty());
+}
+
+std::vector<psy::library::Preset> FractalKeysProcessor::userLibraryPresets() const
+{
+    std::vector<psy::library::Preset> out;
+    auto files = chordLibraryFolder().findChildFiles (juce::File::findFiles, true, "*.fkmc");
+    files.sort();
+    for (auto& f : files)
+    {
+        psy::library::Preset p;
+        if (libPresetFromVar (juce::JSON::parse (f.loadFileAsString()), p)) out.push_back (p);
+    }
+    return out;
+}
+
+juce::String FractalKeysProcessor::saveLibraryPreset (const psy::library::Preset& p) const
+{
+    const auto sub = p.kind == psy::library::KChords ? "Akkorde" : p.kind == psy::library::KMelody ? "Melodien" : "Melodie+Akkorde";
+    auto dir = chordLibraryFolder().getChildFile (sub);
+    dir.createDirectory();
+    auto f = dir.getChildFile (juce::File::createLegalFileName (juce::String::fromUTF8 (p.name.c_str()))).withFileExtension ("fkmc");
+    f = f.getNonexistentSibling (false);
+    return f.replaceWithText (juce::JSON::toString (libPresetToVar (p))) ? U8 ("Gespeichert in der Library: ") + f.getFileNameWithoutExtension()
+                                                                          : U8 ("Konnte nicht speichern.");
+}
+
+juce::StringArray FractalKeysProcessor::libraryFavourites()
+{
+    juce::StringArray fav;
+    fav.addLines (chordLibraryFolder().getChildFile ("Favoriten.txt").loadFileAsString());
+    fav.removeEmptyStrings();
+    return fav;
+}
+
+void FractalKeysProcessor::setLibraryFavourite (const juce::String& name, bool fav)
+{
+    auto list = libraryFavourites();
+    list.removeString (name);
+    if (fav) list.add (name);
+    chordLibraryFolder().getChildFile ("Favoriten.txt").replaceWithText (list.joinIntoString ("\n"));
+}
+
+// what: 0 = nur Melodie, 1 = nur Akkorde, 2 = beides. ownKey: in die eingestellte Tonart transponieren (sonst Original-Tonart übernehmen)
+juce::String FractalKeysProcessor::loadLibraryPreset (const psy::library::Preset& p, int what, bool ownKey, int octave, double timeScale)
+{
+    namespace lib = psy::library;
+    const bool wantMel = (what == 0 || what == 2) && ! p.melody.empty();
+    const bool wantCh = (what == 1 || what == 2) && ! p.chords.empty();
+    if (! wantMel && ! wantCh) return U8 ("Dieses Preset enthält das Gewünschte nicht.");
+    lib::LoadOptions o;
+    o.octave = octave;
+    o.timeScale = timeScale;
+    Key target = currentKey();
+    if (ownKey) o.transpose = lib::shiftTo (p.root, target.root);
+    else
+    {
+        target.root = p.root;
+        const int sc = scaleIndexByName (p.scale);
+        if (sc >= 0) target.scale = sc;
+        setParamIndex ("root", target.root);
+        setParamIndex ("scale", target.scale);
+    }
+    juce::StringArray info;
+    if (wantCh)
+    {
+        auto ch = lib::chordsFor (p, o);
+        if (ch.size() > (size_t) maxProg) ch.resize ((size_t) maxProg);
+        setProgression (ch);
+        setParamIndex ("progLenMode", psy::chordplus::LPerChord);   // Längen genau wie im Preset
+        if (p.rhythm >= 0) setParamIndex ("progRhythm", p.rhythm);
+        info.add (juce::String ((int) ch.size()) + U8 (" Akkorde"));
+    }
+    if (wantMel)
+    {
+        std::vector<MelodyNote> notes;
+        for (auto& n : lib::melodyFor (p, o)) notes.push_back ({ n.start, n.len, n.note, n.vel });
+        Key k = target;
+        importMelody (notes, &k, juce::String::fromUTF8 (p.name.c_str()));
+        info.add (U8 ("Melodie im GENERATOR-Pattern"));
+        // Melodie wurde über genau diese Akkorde geschrieben: nicht zusätzlich den Akkorden folgen lassen
+        if (wantCh) setParamValue (apvts, "progFollow", 0.0f);
+    }
+    lastPresetName = juce::String::fromUTF8 (p.name.c_str());
+    return U8 ("Library: ") + lastPresetName + U8 (" geladen (") + info.joinIntoString (" + ") + U8 (") · ")
+           + juce::String (noteNames()[(size_t) target.root]) + (ownKey ? U8 (" (deine Tonart)") : U8 (" (Original-Tonart)"));
+}
+
+// MIDI-Datei analysieren: Melodie / Akkorde erkennen, Basslines aussortieren, als eigene Library-Presets speichern
+juce::String FractalKeysProcessor::importLibraryMidi (const juce::File& file, psy::library::Analysis* out, std::vector<psy::library::Preset>* made)
+{
+    namespace lib = psy::library;
+    juce::FileInputStream in (file);
+    juce::MidiFile mf;
+    if (! in.openedOk() || ! mf.readFrom (in) || mf.getTimeFormat() <= 0) return U8 ("Konnte die MIDI-Datei nicht lesen.");
+    const int tpq = mf.getTimeFormat();
+    std::vector<std::vector<lib::LNote>> tracks;
+    double bpm = 0.0;
+    for (int t = 0; t < mf.getNumTracks(); ++t)
+    {
+        juce::MidiMessageSequence sq (*mf.getTrack (t));
+        sq.updateMatchedPairs();
+        // eine Spur kann mehrere Kanäle enthalten: pro Kanal trennen (Kanal 10 = Drums ignorieren)
+        std::array<std::vector<lib::LNote>, 17> byCh;
+        for (int i = 0; i < sq.getNumEvents(); ++i)
+        {
+            auto* ev = sq.getEventPointer (i);
+            if (ev->message.isTempoMetaEvent() && bpm <= 0.0) bpm = 60.0 / std::max (1e-6, ev->message.getTempoSecondsPerQuarterNote());
+            if (! ev->message.isNoteOn() || ev->message.getChannel() == 10) continue;
+            const double st = ev->message.getTimeStamp() / tpq;
+            double en = st + 0.25;
+            if (ev->noteOffObject != nullptr) en = ev->noteOffObject->message.getTimeStamp() / tpq;
+            byCh[(size_t) juce::jlimit (0, 16, ev->message.getChannel())].push_back ({ st, std::max (0.02, en - st), ev->message.getNoteNumber(), ev->message.getFloatVelocity() });
+        }
+        for (auto& v : byCh) if (! v.empty()) tracks.push_back (v);
+    }
+    auto a = lib::analyze (tracks);
+    if (out != nullptr) *out = a;
+    const auto base = file.getFileNameWithoutExtension().toStdString();
+    lib::Preset p;
+    p.factory = false;
+    p.genre = "Eigene (Import)";
+    p.mood = "";
+    p.root = a.key.root;
+    p.minor = a.key.minor;
+    p.scale = a.key.minor ? "Moll (Aeolisch)" : "Dur (Ionisch)";
+    p.bpm = bpm > 0.0 ? juce::roundToInt (bpm) : 140;
+    juce::StringArray saved;
+    if (a.hasMelody())
+    {
+        auto m = p; m.name = base + " (Melodie)"; m.kind = lib::KMelody; m.melody = a.melody;
+        saved.add (saveLibraryPreset (m).fromFirstOccurrenceOf (": ", false, false));
+        if (made != nullptr) made->push_back (m);
+    }
+    if (a.hasChords())
+    {
+        auto c = p; c.name = base + " (Akkorde)"; c.kind = lib::KChords; c.chords = a.chords;
+        saved.add (saveLibraryPreset (c).fromFirstOccurrenceOf (": ", false, false));
+        if (made != nullptr) made->push_back (c);
+    }
+    juce::String msg = U8 ("Import: ") + juce::String ((int) tracks.size()) + U8 (" Spuren · Melodie: ") + (a.hasMelody() ? juce::String ((int) a.melody.size()) + U8 (" Noten") : U8 ("keine"))
+                       + U8 (" · Akkorde: ") + (a.hasChords() ? juce::String ((int) a.chords.size()) : U8 ("keine"));
+    if (a.bassTracks > 0) msg += U8 (" · ") + juce::String (a.bassTracks) + U8 (" Bassline-Spur(en) aussortiert");
+    if (saved.isEmpty()) msg += U8 (" – nichts gespeichert.");
+    return msg;
+}
+
+// aktuelles Pattern / aktuelle Akkordfolge als Library-Preset (kind: 0 Melodie, 1 Akkorde, 2 beides)
+psy::library::Preset FractalKeysProcessor::currentAsLibraryPreset (int kind) const
+{
+    namespace lib = psy::library;
+    lib::Preset p;
+    p.factory = false;
+    const auto key = currentKey();
+    p.root = key.root;
+    p.scale = allScales()[(size_t) key.scale].name;
+    p.minor = key.isInScale (key.root + 3) && ! key.isInScale (key.root + 4);
+    p.bpm = juce::roundToInt (lastBpm.load());
+    p.kind = kind;
+    p.genre = "Eigene";
+    if (kind != lib::KChords)
+    {
+        const auto pat = getPattern();
+        const double stepB = stepLengthBeats ("patRate");
+        const int base = exportBaseDegree();
+        for (int i = 0; i < pat.length(); ++i)
+        {
+            const auto& st = pat.steps[(size_t) i];
+            if (! st.on) continue;
+            p.melody.push_back ({ i * stepB, std::max (0.05, (double) st.gate * stepB), juce::jlimit (0, 127, key.degreeToNote (base + st.degree)), st.velocity });
+        }
+    }
+    if (kind != lib::KMelody)
+        for (auto& c : getProgression()) p.chords.push_back ({ c, chordBeats (c) });
+    return p;
+}
+
+// ---------------- Vorschau: spielt das Preset einmal über den MIDI-Ausgang (und das Vorhören) ----------------
+void FractalKeysProcessor::libPreviewStart (const psy::library::Preset& p, int what)
+{
+    std::vector<LibPrevNote> v;
+    if (what != 1) for (auto& n : p.melody) v.push_back ({ n.start, n.len, n.note, n.vel });
+    if (what != 0)
+    {
+        double b = 0.0;
+        for (auto& c : p.chords)
+        {
+            for (int n : psy::harmony::voiceLead (c.chord, {}, 57)) v.push_back ({ b, c.beats * 0.95, n, 0.7f });
+            b += c.beats;
+        }
+    }
+    std::sort (v.begin(), v.end(), [] (const LibPrevNote& a, const LibPrevNote& b) { return a.start < b.start; });
+    {
+        const juce::SpinLock::ScopedLockType sl (libPrevLock);
+        libPrevPending = std::move (v);
+    }
+    libPrevNew = true;
+}
+
+void FractalKeysProcessor::runLibPreview (int numSamples, double spb, int channel, bool killAll)
+{
+    auto stopAll = [this, channel] (int at)
+    {
+        for (auto& o : libPrevOffs) directNoteOff (o.note, at, channel);
+        libPrevOffs.clear();
+        libPrevNotes.clear();
+        libPrevNext = 0;
+        libPreviewing = false;
+    };
+    if (killAll) { libPrevOffs.clear(); libPrevNotes.clear(); libPrevNext = 0; libPreviewing = false; }
+    if (libPrevStopReq.exchange (false)) stopAll (0);
+    if (libPrevNew.load())
+    {
+        const juce::SpinLock::ScopedTryLockType sl (libPrevLock);
+        if (sl.isLocked())
+        {
+            stopAll (0);
+            libPrevNotes.swap (libPrevPending);
+            libPrevPending.clear();
+            libPrevNew = false;
+            libPrevPos = 0.0;
+            libPrevNext = 0;
+            libPrevEnd = 0.0;
+            for (auto& n : libPrevNotes) libPrevEnd = std::max (libPrevEnd, n.start + n.len);
+            libPreviewing = ! libPrevNotes.empty();
+        }
+    }
+    if (! libPreviewing.load() && libPrevOffs.empty()) return;
+    const double from = libPrevPos, to = libPrevPos + numSamples / spb;
+    // Note-Offs
+    for (auto it = libPrevOffs.begin(); it != libPrevOffs.end();)
+    {
+        const int64_t rel = it->time - sampleClock;
+        if (rel < numSamples) { directNoteOff (it->note, (int) juce::jlimit<int64_t> (0, numSamples - 1, rel), channel); it = libPrevOffs.erase (it); }
+        else ++it;
+    }
+    // Note-Ons
+    while (libPreviewing.load() && libPrevNext < libPrevNotes.size() && libPrevNotes[libPrevNext].start < to)
+    {
+        const auto& n = libPrevNotes[libPrevNext++];
+        const int at = juce::jlimit (0, numSamples - 1, (int) std::lround ((n.start - from) * spb));
+        directNoteOn (n.note, n.vel, at, channel);
+        libPrevOffs.push_back ({ n.note, sampleClock + at + std::max<int64_t> (1, (int64_t) (n.len * spb)) });
+    }
+    libPrevPos = to;
+    if (libPrevPos > libPrevEnd + 0.01 && libPrevNext >= libPrevNotes.size()) libPreviewing = false;
+}
+
 juce::String FractalKeysProcessor::loadFactoryMelody (int index)
 {
     const auto& all = factoryMelodies();
@@ -4152,10 +4712,17 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
 }
 
 // Akkordfolge ohne Arp: Block-Akkorde, jeder so lang wie eingestellt
+void FractalKeysProcessor::computeProgLens (const std::vector<Chord>& prog, int cycle)
+{
+    auto s = lenSettings();
+    progLensN = psy::chordplus::computeLens (prog, s, cycle, progLens);
+}
+
 void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int sampleFrom, double spb, int channel, bool hear)
 {
+    namespace cp = psy::chordplus;
     const auto& keys = activeKeys();
-    if (keys.empty()) { progRunning = false; playingChord = -1; progCurrentRoot = -1; return; }
+    if (keys.empty()) { progRunning = false; playingChord = -1; progCurrentRoot = -1; progJourneyPhaseUi = -1; return; }
     auto prog = getProgression();
     if (prog.empty()) return;
     const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
@@ -4167,19 +4734,39 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         progLastIdx = -1;
         progVoicing.clear();
         progPlay.clear();
+        progPrevPlayed.clear();
         progLastCycle = -1;
+        progLastTransIdx = -1;
         progMelPrev = -1;
         progSongStep = 0;
         progSongA = prog;
         progSongB.clear();
+        progCycleStart = progStartBeat;
+        progCycle = 0;
     }
-    if (progStartBeat > beatTo + 64.0 || progStartBeat < beatFrom - 100000.0) { progStartBeat = beatFrom; progAutoStart = beatFrom; }
+    if (progStartBeat > beatTo + 64.0 || progStartBeat < beatFrom - 100000.0) { progStartBeat = beatFrom; progAutoStart = beatFrom; progCycleStart = beatFrom; progCycle = 0; }
     const int transpose = inputRootNote (keys) - (60 + currentKey().root);
     const int rhythm = param ("progRhythm");
     const int autoMode = param ("progAuto");
     static const double autoBeats[] = { 16.0, 32.0, 64.0 };
     const double autoLen = autoBeats[juce::jlimit (0, 2, param ("progAutoBars"))];
     const float vel = keys.back().velocity;
+    // Melodie aus Akkorden: über oder statt der Akkorde
+    const bool melInstead = param ("progMelMode") == cp::MInstead;
+    int melRate = param ("progMelody");
+    if (melInstead && melRate == 0) melRate = 1;   // „statt der Akkorde“ braucht eine Melodie: 8tel
+    cp::MelSettings ms;
+    ms.tones = param ("progMelTones");
+    ms.dir = param ("progMelDir");
+    ms.density = value ("progMelDens");
+    ms.jump = value ("progMelJump");
+    ms.rhythm = value ("progMelRhy");
+    const float melGate = value ("progMelGate");
+    const int melLenMode = param ("progMelLen");
+    const int transType = param ("progTrans");
+    const float transAmt = value ("progTransAmt");
+    const int journeySel = param ("progJourney");
+    const int voicingSel = param ("progVoicing");
     // Raster: 16tel
     for (double g = std::ceil (beatFrom * 4.0 - 1e-6) / 4.0; g < beatTo - 1e-9; g += 0.25)
     {
@@ -4197,30 +4784,54 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 else if (f == 'B') { if (progSongB.empty()) progSongB = makeNewProgression (progSongA, progRngRt, nullptr); next = progSongB; }
                 else next = makeNewProgression (progSongA, progRngRt, nullptr);
             }
-            if (! next.empty()) { setProgressionRt (next); prog = next; progStartBeat = g; progLastIdx = -1; }
+            if (! next.empty()) { setProgressionRt (next); prog = next; progStartBeat = g; progLastIdx = -1; progCycleStart = g; progCycle = 0; }
         }
-        // welcher Akkord?
+        // Runde und Akkord bestimmen. Längen können sich pro Runde ändern (Zufall/Muster/Progressiv),
+        // deshalb läuft die Runde als Zustand mit; bei konstanten Längen identisch zu „Position modulo Gesamtlänge“.
+        if (g < progCycleStart - 1e-6 || g - progCycleStart > 100000.0) { progCycleStart = progStartBeat; progCycle = 0; }   // DAW sprang zurück
+        computeProgLens (prog, progCycle);
         double total = 0.0;
-        for (auto& c : prog) total += chordBeats (c);
+        for (int i = 0; i < progLensN; ++i) total += progLens[(size_t) i];
         if (total <= 0.0) break;
-        const double pos = g - progStartBeat;
-        double within = pos - std::floor (pos / total + 1e-9) * total;
+        for (int guard = 0; g - progCycleStart >= total - 1e-6 && guard < 100000; ++guard)
+        {
+            progCycleStart += total;
+            ++progCycle;
+            computeProgLens (prog, progCycle);
+            total = 0.0;
+            for (int i = 0; i < progLensN; ++i) total += progLens[(size_t) i];
+            if (total <= 0.0) break;
+        }
+        if (total <= 0.0) break;
+        progCycleUi = progCycle;
+        const double within = g - progCycleStart;
         int idx = 0;
         double cStart = 0.0;
-        for (; idx < (int) prog.size(); ++idx)
+        for (; idx < progLensN; ++idx)
         {
-            const double L = chordBeats (prog[(size_t) idx]);
+            const double L = progLens[(size_t) idx];
             if (within < cStart + L - 1e-6) break;
             cStart += L;
         }
-        idx = juce::jlimit (0, (int) prog.size() - 1, idx);
-        const auto& c = prog[(size_t) idx];
-        const double L = chordBeats (c);
-        const int cycle = (int) std::floor (pos / total + 1e-9);
+        idx = juce::jlimit (0, progLensN - 1, idx);
+        Chord c = prog[(size_t) idx];
+        const double L = progLens[(size_t) idx];
+        const int cycle = progCycle;
+        // Harmonische Reise: ruhig -> Spannung -> Höhepunkt -> Auflösung (nutzt Spannung/Chaos, keine eigenen Regler)
+        const auto jr = cp::journey (journeySel, cycle);
+        progJourneyPhaseUi = jr.phase;
+        if (jr.phase == cp::JPeak && c.ext == 0 && c.kind == 0)
+            psy::harmony::colourize (c, currentKey(), currentKey().nearestDegree (c.root + 60), 1);           // Höhepunkt: komplexere Akkorde
+        if (jr.lastRound && idx == progLensN - 1 && progLensN > 1)
+        {
+            const auto tonic = psy::harmony::diatonic (currentKey(), 0);                                    // Auflösung: zurück zum Ruhepunkt
+            c.root = tonic.root; c.minor = tonic.minor; c.kind = tonic.kind; c.ext = 0;
+        }
         if (idx != progLastIdx || cycle != progLastCycle)
         {
-            if (idx != progLastIdx)
+            if (idx != progLastIdx || jr.phase >= 0)
             {
+                if (! progPlay.empty()) progPrevPlayed = progPlay;
                 progVoicing = psy::harmony::voiceLead (c, progVoicing, 57 + transpose);
                 progLastIdx = idx;
                 playingChord = idx;
@@ -4230,10 +4841,20 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
             progLastCycle = cycle;
             psy::chordfx::Fx fx;
             fx.tension = value ("progTension");
-            fx.voicing = param ("progVoicing");
+            fx.voicing = voicingSel < psy::chordfx::NumVoicings ? voicingSel : 0;
             fx.evolve = value ("progEvolve");
             fx.chaos = value ("progChaos");
+            float spread = value ("progSpread");
+            if (jr.phase >= 0)
+            {
+                const float peak = fx.tension > 0.01f ? fx.tension : 0.7f;
+                fx.tension = peak * jr.curve;
+                fx.chaos = juce::jlimit (0.0f, 1.0f, fx.chaos * (0.5f + jr.curve));
+                spread = juce::jlimit (0.0f, 1.0f, spread + 0.15f * jr.curve);
+            }
             progPlay = psy::chordfx::apply (progVoicing, posMod (c.root + transpose, 12), transpose, currentKey(), fx, cycle, idx);
+            if (voicingSel >= psy::chordfx::NumVoicings || std::abs (spread - 0.5f) >= 0.01f)
+                progPlay = cp::postVoicing (progPlay, voicingSel, spread, progPrevPlayed.empty() ? progVoicing : progPrevPlayed, cycle, idx);
         }
         if (! hear) continue;
         const float chaos = value ("progChaos");
@@ -4242,39 +4863,72 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         int smp = sampleFrom + (int) std::lround ((std::max (g, beatFrom) - beatFrom) * spb);
         smp = juce::jlimit (sampleFrom, std::max (sampleFrom, sampleTo - 1), smp);
         const auto& play = progPlay.empty() ? progVoicing : progPlay;
-        for (const auto& h : psy::harmony::hits (rhythm, L, (int) play.size()))
+        // Note jetzt oder (zwischen den 16teln, z. B. Triolen) ein paar Samples später
+        auto playAt = [&] (int note, float v, double lenBeats, double offsetBeats)
         {
-            if (std::abs (h.start - rel) > 1e-6) continue;
-            float v = juce::jlimit (0.05f, 1.0f, vel * h.vel);
-            if (chaos > 0.001f)
+            if (offsetBeats < 1e-6) { seqNoteOn (juce::jlimit (0, 127, note), v, lenBeats * spb, smp, channel); return; }
+            pendingOns.push_back ({ juce::jlimit (0, 127, note), v, lenBeats * spb, sampleClock + smp + (int64_t) std::llround (offsetBeats * spb) });
+        };
+        if (! melInstead)
+        {
+            const uint32_t rseed = (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u;
+            for (const auto& h : psy::harmony::hits (rhythm, L, (int) play.size(), rseed))
             {
-                // Chaos: manche Schläge fallen weg (nie der erste), Lautstärke lebt
-                const uint32_t hh = psy::chordfx::hash ((uint32_t) s16 * 2246822519u + 77u);
-                if (rel > 1e-6 && psy::chordfx::unit (hh) < chaos * 0.2f) continue;
-                v = juce::jlimit (0.05f, 1.0f, v * (1.0f - chaos * 0.25f * psy::chordfx::unit (hh >> 7)));
+                const double off = h.start - rel;
+                if (off < -1e-6 || off >= 0.25 - 1e-6) continue;   // gehört in diese 16tel
+                float v = juce::jlimit (0.05f, 1.0f, vel * h.vel);
+                if (chaos > 0.001f)
+                {
+                    // Chaos: manche Schläge fallen weg (nie der erste), Lautstärke lebt
+                    const uint32_t hh = psy::chordfx::hash ((uint32_t) s16 * 2246822519u + 77u + (uint32_t) std::llround (off * 12.0));
+                    if (h.start > 1e-6 && psy::chordfx::unit (hh) < chaos * 0.2f) continue;
+                    v = juce::jlimit (0.05f, 1.0f, v * (1.0f - chaos * 0.25f * psy::chordfx::unit (hh >> 7)));
+                }
+                const double len = std::min (h.len, L - h.start);
+                if (h.voice < 0) for (int n : play) playAt (n, v, len, off);
+                else if (h.voice < (int) play.size()) playAt (play[(size_t) h.voice], v, len, off);
             }
-            const double len = std::min (h.len, L - rel) * spb;
-            if (h.voice < 0) for (int n : play) seqNoteOn (juce::jlimit (0, 127, n), v, len, smp, channel);
-            else if (h.voice < (int) play.size()) seqNoteOn (juce::jlimit (0, 127, play[(size_t) h.voice]), v, len, smp, channel);
         }
-        // Melodie aus den Akkorden (über dem Akkord)
-        if (const int mel = param ("progMelody"); mel > 0 && (mel == 2 || s16 % 2 == 0))
+        // Melodie aus den Akkorden (über bzw. statt der Akkorde)
+        if (melRate > 0 && (melRate == 2 || s16 % 2 == 0))
         {
-            const int step = mel == 1 ? s16 / 2 : s16;
-            const int m = psy::chordfx::melodyNote (play, progMelPrev, transpose, currentKey(), step, cycle, chaos);
+            const int step = melRate == 1 ? s16 / 2 : s16;
+            const int m = cp::melodyNote (play, posMod (c.root + transpose, 12), progMelPrev, transpose, currentKey(), step, cycle, chaos, ms);
             if (m >= 0)
             {
                 progMelPrev = m;
-                const double mlen = std::min ((mel == 1 ? 0.45 : 0.22), L - rel) * spb;
-                seqNoteOn (m, juce::jlimit (0.05f, 1.0f, vel * (step % 2 == 0 ? 0.9f : 0.72f)), mlen, smp, channel);
+                const double stepLen = melRate == 1 ? 0.5 : 0.25;
+                double ml = (melRate == 1 && ms.isDefault() && std::abs (melGate - 0.9f) < 0.005f) ? 0.45
+                          : (melRate == 2 && ms.isDefault() && std::abs (melGate - 0.9f) < 0.005f) ? 0.22 : stepLen * melGate;   // Standard = exakt wie bisher
+                if (melLenMode == 1) ml = stepLen * 0.98;
+                else if (melLenMode == 2 && (psy::chordfx::hash ((uint32_t) s16 * 2654435761u + 5u) & 3u) == 0u) ml = stepLen * 1.9;
+                const double mlen = std::min (ml, L - rel);
+                seqNoteOn (m, juce::jlimit (0.05f, 1.0f, vel * (step % 2 == 0 ? 0.9f : 0.72f)), mlen * spb, smp, channel);
             }
         }
-        // Orgelpunkt / Bass unter dem Akkord, einmal pro Akkord
-        if (std::abs (rel) < 1e-6 && c.bass >= 0 && ! progVoicing.empty())
+        // Orgelpunkt / Bass unter dem Akkord, einmal pro Akkord (nicht bei „nur Melodie“)
+        if (! melInstead && std::abs (rel) < 1e-6 && c.bass >= 0 && ! progVoicing.empty())
         {
             int b = progVoicing.front() - 12;
             b = b - posMod (b - c.bass, 12);
             seqNoteOn (juce::jlimit (0, 127, b), juce::jlimit (0.05f, 1.0f, vel * 0.9f), L * 0.97 * spb, smp, channel);
+        }
+        // Übergänge zum nächsten Akkord (die Folge selbst bleibt unverändert)
+        if (transType > 0 && progLensN > 1)
+        {
+            const int nIdx = (idx + 1) % progLensN;
+            const auto& nc = prog[(size_t) nIdx];
+            if (! nc.sameHarmony (c))
+            {
+                const auto nextV = psy::harmony::voiceLead (nc, progVoicing, 57 + transpose);
+                for (const auto& t : cp::transition (transType, transAmt, play, nextV, currentKey(), transpose, cycle, idx, L))
+                {
+                    const double at = L - t.before;
+                    const double off = at - rel;
+                    if (off < -1e-6 || off >= 0.25 - 1e-6) continue;
+                    playAt (t.note, juce::jlimit (0.05f, 1.0f, vel * t.vel), t.len, off);
+                }
+            }
         }
     }
 }
@@ -4286,13 +4940,20 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
     {
         // Akkordfolge: Block-Akkorde oder pro Akkord arpeggiert
         std::vector<NoteEvent> out;
-        const double L = chordLenBeats();
         const int transpose = (baseOctave() - 3) * 12;
         const bool arp = arpEngaged();
         const auto s = currentArpSettings();
         std::mt19937 rng (seed);
         int idx = 0;
-        for (double b0 = 0.0; b0 < totalBeats - 1e-6; b0 += L, ++idx)
+        // Längen pro Akkord und Runde (Pro Akkord / Fest / Zufall / Muster / Progressiv)
+        const auto progv = getProgression();
+        const auto ls = lenSettings();
+        std::array<double, maxProg> lens {};
+        int cyc = 0, k = 0;
+        int nl = psy::chordplus::computeLens (progv, ls, 0, lens);
+        if (nl <= 0) return out;
+        for (double b0 = 0.0, L = lens[0]; b0 < totalBeats - 1e-6; b0 += L, ++idx,
+             (++k >= nl ? (k = 0, nl = std::max (1, psy::chordplus::computeLens (progv, ls, ++cyc, lens))) : 0), L = lens[(size_t) k])
         {
             const auto chord = progressionChordNotes (idx, transpose);
             if (! arp) { for (int n : chord) out.push_back ({ b0, L * 0.97, n, 0.85f }); continue; }
@@ -4529,6 +5190,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         playingStep = -1;
     if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; hRunning = false; hPlaying = -1; }
 
+    runLibPreview (numSamples, spb, channel, killAll);   // Library-Vorschau (eigener kleiner Spieler)
     freeBeatAtBlockStart = blockBeat + numSamples / spb;
     sampleClock += numSamples;
 
@@ -4661,8 +5323,12 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
-        bool hasModule = false;
-        for (const auto& child : state) if (child.getProperty ("id").toString() == "module") hasModule = true;
+        bool hasModule = false, hasLenKnob = false;
+        for (const auto& child : state)
+        {
+            if (child.getProperty ("id").toString() == "module") hasModule = true;
+            if (child.getProperty ("id").toString() == "progLenK") hasLenKnob = true;
+        }
         apvts.replaceState (state);
         if (! hasModule)
         {
@@ -4671,10 +5337,13 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
             setParamIndex ("module", pg == 1 ? ModKosmos : pg == 3 ? ModDialog : pg == 4 ? ModVoices : ModGenerator);
         }
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
+        // ältere Projekte: Chord-Length-Knob aus der alten Auswahl „Länge pro Akkord“ übernehmen (gleiche Länge wie vorher)
+        if (! hasLenKnob) setParamValue (apvts, "progLenK", psy::chordplus::stepToKnob (psy::chordplus::stepOfOldChoice (param ("chordLen"))));
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");
         if (state.hasProperty ("gSeed")) gSeed = (uint32_t) (int) state.getProperty ("gSeed");
         if (state.hasProperty ("hSeed")) hSeed = (uint32_t) (int) state.getProperty ("hSeed");
         if (state.hasProperty ("kzSeed")) kzSeed = (uint32_t) (int) state.getProperty ("kzSeed");
+        if (state.hasProperty ("progLenSeed")) progLenSeed = (uint32_t) (int) state.getProperty ("progLenSeed");
         refreshParamMods();
         {
             // eigene Kurven (alte Projekte: 16er-Raster übernehmen)

@@ -1,6 +1,7 @@
 // Rendert die FractalKeys-Oberfläche als PNG (für die Design-Kontrolle im CI).
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
+#include "RegressionDump.h"
 #include <cstdio>
 #include <set>
 
@@ -125,6 +126,96 @@ static int runMidiTests()
         std::printf ("      Stimmen-Noten bei 1x: %d, bei 2x: %d\n", a, b);
         check (a > 0 && b > (int) (a * 1.5) && b < a * 3, "Stimmen: Tempo-Faktor 2x spielt etwa doppelt so schnell");
     }
+    // ---------------- Akkord-Erweiterungen (Dezember 2026) ----------------
+    auto chordProc = [&] (FractalKeysProcessor& p)
+    {
+        fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        setFloat (p, "progOn", 1.0f);
+        p.setProgression ({ { 6, true }, { 7, false }, { 2, false }, { 1, false } });
+    };
+    {   // 6) Melodie STATT der Akkorde: nur eine Stimme gleichzeitig, sauberes Ende
+        FractalKeysProcessor p; chordProc (p);
+        p.setParamIndex ("progMelMode", 1);
+        p.setParamIndex ("progMelody", 2);
+        MidiRun r (p);
+        r.block ({ on (66) });
+        size_t maxPoly = 0;
+        for (int i = 0; i < 300; ++i) { r.block(); maxPoly = std::max (maxPoly, r.sounding.size()); }
+        check (r.ons > 20, "Melodie statt Akkorde: Melodie spielt");
+        check (maxPoly <= 2, "Melodie statt Akkorde: keine Akkord-Flaechen (max. 2 Toene gleichzeitig)");
+        r.block ({ off (66) }); r.run (60);
+        check (r.sounding.empty(), "Melodie statt Akkorde: Note-Off sauber");
+    }
+    {   // 7) Zufalls-Längen + Triolen + Übergänge + Reise: alles klingt, nichts bleibt hängen
+        FractalKeysProcessor p; chordProc (p);
+        p.setParamIndex ("progLenMode", 2);
+        setFloat (p, "progLenRand", 1.0f);
+        p.setParamIndex ("progRhythm", psy::harmony::RTriplets);
+        p.setParamIndex ("progTrans", 6);
+        setFloat (p, "progTransAmt", 1.0f);
+        p.setParamIndex ("progJourney", 1);
+        setFloat (p, "progSpread", 0.9f);
+        p.setParamIndex ("progVoicing", 8);
+        MidiRun r (p);
+        r.block ({ on (66) }); r.run (1200);
+        check (r.ons > 100, "Zufalls-Laengen/Triolen/Uebergaenge/Reise: es klingt");
+        r.block ({ off (66) }); r.run (80);
+        check (r.sounding.empty(), "Zufalls-Laengen/Triolen/Uebergaenge/Reise: keine haengenden Noten");
+    }
+    {   // 8) Chord-Length-Knob: 1/4 Takt wechselt viel öfter als 4 Takte
+        auto changes = [&] (float knob)
+        {
+            FractalKeysProcessor p; chordProc (p);
+            setFloat (p, "progLenK", knob);
+            MidiRun r (p);
+            r.block ({ on (66) });
+            int ch = 0, last = -2;
+            for (int i = 0; i < 600; ++i) { r.block(); if (p.playingChord.load() != last) { ++ch; last = p.playingChord.load(); } }
+            r.block ({ off (66) }); r.run (40);
+            return ch;
+        };
+        const int fast = changes (psy::chordplus::stepToKnob (1)), slow = changes (psy::chordplus::stepToKnob (9));
+        std::printf ("      Akkordwechsel bei 1/4 Takt: %d, bei 4 Takten: %d\n", fast, slow);
+        check (fast > slow * 4, "Chord Length Knob wirkt (kurz = viele Wechsel)");
+        // alte Auswahl „Länge pro Akkord“ stellt den Knob ein
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("chordLen", 2);
+        check (psy::chordplus::knobToBeats (p.value ("progLenK")) == 8.0, "Alte Auswahl 'Laenge pro Akkord' stellt den Knob (2 Takte)");
+    }
+    {   // 9) Library-Vorschau: spielt ohne Taste, STOP beendet alles
+        FractalKeysProcessor p; fresh (p);
+        MidiRun r (p);
+        p.libPreviewStart (psy::library::factoryPresets()[0], 0);
+        r.run (200);   // ~2 Sekunden
+        check (r.ons > 4, "Library-Vorschau spielt");
+        p.libPreviewStop();
+        r.run (4);
+        check (r.sounding.empty(), "Library-Vorschau: STOP beendet alle Noten");
+        // Laden: Akkorde in die Folge, Melodie ins Pattern, Bassline-Presets bleiben unberührt
+        const auto& all = psy::library::factoryPresets();
+        const psy::library::Preset* both = nullptr;
+        for (auto& x : all) if (x.kind == psy::library::KBoth) { both = &x; break; }
+        p.loadLibraryPreset (*both, 2, true, 0, 1.0);
+        check (p.getProgression().size() == both->chords.size(), "Library: Akkorde geladen");
+        int on = 0; for (auto& st : p.getPattern().steps) if (st.on) ++on;
+        check (on > 4, "Library: Melodie im Pattern");
+    }
+    {   // 10) Polarität pro Zuweisung: unipolar bleibt >= 0, bipolar geht in beide Richtungen
+        FractalKeysProcessor p; fresh (p);
+        const int slot = p.assignLfoToParam (0, "progSpread");
+        setFloat (p, "lfo1Shape", 0.0f);
+        float mn = 1.0f, mx = -1.0f;
+        MidiRun r (p);
+        p.setSlotPolarity (slot, 2);
+        for (int i = 0; i < 400; ++i) { r.block(); mn = std::min (mn, p.modSmoothed[(size_t) slot].load()); }
+        check (mn >= -1e-4f, "Unipolar: Modulation nie negativ");
+        p.setSlotPolarity (slot, 1);
+        for (int i = 0; i < 400; ++i) { r.block(); mn = std::min (mn, p.modSmoothed[(size_t) slot].load()); mx = std::max (mx, p.modSmoothed[(size_t) slot].load()); }
+        check (mn < -0.05f && mx > 0.05f, "Bipolar: Modulation in beide Richtungen");
+        p.toggleParamPolarity ("progSpread");
+        check (! p.slotIsBipolar (slot), "Shift+Alt-Umschalten: bipolar -> unipolar");
+    }
     std::printf ("MIDI-Tests: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -132,6 +223,7 @@ static int runMidiTests()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 
@@ -271,6 +363,48 @@ int main (int argc, char** argv)
         f.deleteFile();
         if (auto os = f.createOutputStream())
             juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    // Akkord-Erweiterungen: Längen- und Melodie-Bereich, Library-Browser
+    for (int lt = 0; lt < 2; ++lt)
+    {
+        FractalKeysProcessor proc;
+        {
+            std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
+            pr[1].ext = 3; pr[2].len = 3; pr[3].locked = true; pr[0].len = 5;
+            proc.setProgression (pr);
+        }
+        setFloat (proc, "progOn", 1.0f);
+        proc.setParamIndex ("module", 4);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.apvts.state.setProperty ("page", 1, nullptr);
+        proc.apvts.state.setProperty ("chordLowTab", lt, nullptr);
+        setFloat (proc, "progSpread", 0.85f);
+        proc.setParamIndex ("progLenMode", lt == 0 ? 2 : 0);
+        proc.setParamIndex ("progJourney", 2);
+        proc.setParamIndex ("progTrans", 4);
+        if (lt == 1) { proc.setParamIndex ("progMelody", 1); proc.setParamIndex ("progMelMode", 1); }
+        proc.assignLfoToParam (0, "progSpread");
+        proc.assignLfoToParam (1, "progLenK");
+        proc.setSlotPolarity (1, 2);
+        proc.playingChord = 1;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_" + juce::String (23 + lt) + ".png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {
+        FractalKeysProcessor proc;
+        LibraryBrowser lb (proc, nullptr, nullptr);
+        lb.setSize (1120, 836);
+        auto img = lb.createComponentSnapshot (lb.getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_25.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     const int midiFails = runMidiTests();

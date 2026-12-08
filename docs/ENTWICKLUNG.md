@@ -83,3 +83,11 @@ generator journey ok
 - Intelligenz 0 → 100 % erhöht die Akkordtöne auf den Schlägen bei allen Generatoren.
 - Evolution 100 %: Abschnitte 0..7 (A, A', B, B', A'', C, C', A); Abschnitt B klingt bei jedem Generator anders als A.
 - Stern-Reise wechselt den Strahl pro Durchlauf (deshalb Abweichung auch bei Chaos 0).
+
+## Akkord-Erweiterungen (Dezember 2026)
+- `src/core/ChordPlus.h`: Längen (Knob, Modi, Min/Max, Raster), Spread + neue Voicings, Melodie-Optionen, Übergänge, Harmonische Reise, Variationen. Standardwerte = alter Klang.
+- `src/core/ChordLibrary.h`: Melody & Chord Library (Werks-Presets = eigene Kompositionen, MIDI-Analyse inkl. Bassline-Aussortierung, Filter). Eigener Ordner `Melody-Chord-Library`, nichts gemeinsam mit den Bassline-Presets.
+- `src/ChordPlusViews.h`: Voicing-Kosmos (Akkord-Seite) und Library-Browser.
+- Modulation: `m{n}Pol` = Polarität pro Zuweisung (Wie LFO / Bipolar / Unipolar), Shift+Alt-Klick am Regler.
+- Neue Parameter alle hinten im Layout angehängt; neue Rhythmen/Voicings hinten an die Listen angehängt; Längen-Codes 5..7 neu (passen in die 3 Bit).
+- Regression: `FractalKeysSnapshot --regdump` (tools/RegressionDump.h) muss mit dem alten Stand identisch sein (Akkord-Engine, 274 Bassline-Presets, KOSMOS, GENERATOR). Tests: tests/chordplus_test.cpp, tests/library_test.cpp.

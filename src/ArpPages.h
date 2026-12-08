@@ -1084,15 +1084,18 @@ public:
         g.setColour (dimC);
         if (prog.empty())
             g.drawText (juce::String::fromUTF8 ("Noch keine Akkorde – RANDOM, eine Stimmung, ein Pad oder den Kreis anklicken"), row, juce::Justification::centredLeft);
+        // Längen wie sie gerade klingen (Pro Akkord / Fest / Zufall / Muster / Progressiv)
+        const auto lens = proc.chordLensForUi (prog);
+        auto lenOf = [&] (size_t k) { return k < lens.size() ? lens[k] : proc.chordBeats (prog[k]); };
         double total = 0.0;
-        for (auto& c : prog) total += proc.chordBeats (c);
+        for (size_t k = 0; k < prog.size(); ++k) total += lenOf (k);
         boxes.clear();
         float x = row.getX();
         static const juce::Colour feelCol[] = { juce::Colour (0xffffc857), juce::Colour (0xff9b7bff), juce::Colour (0xff5b8cff),
                                                 juce::Colour (0xff4fe3c1), juce::Colour (0xffff5a6e), juce::Colour (0xff8fe3ff) };
         for (size_t k = 0; k < prog.size(); ++k)
         {
-            const float w = total > 0.0 ? (float) (proc.chordBeats (prog[k]) / total) * row.getWidth() : 0.0f;
+            const float w = total > 0.0 ? (float) (lenOf (k) / total) * row.getWidth() : 0.0f;
             auto b = juce::Rectangle<float> (x, row.getY(), std::max (8.0f, w - 4.0f), row.getHeight());
             x += w;
             const bool isPlaying = (int) k == playing;
@@ -1106,8 +1109,18 @@ public:
             g.drawFittedText (juce::String::fromUTF8 (psy::chordName (prog[k]).c_str()), b.withTrimmedBottom (14.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
             g.setFont (juce::FontOptions (9.0f));
             g.setColour (dimC);
-            g.drawText (juce::String::fromUTF8 (psy::harmony::roman (key, prog[k]).c_str()) + (prog[k].locked ? juce::String::fromUTF8 ("  · LOCK") : juce::String()),
-                        b.removeFromBottom (14.0f), juce::Justification::centred);
+            {
+                // Länge in Takten (z. B. 1, ½, 1½) unter dem Namen
+                const double bars = lenOf (k) / 4.0;
+                juce::String lt;
+                if (std::abs (bars - std::round (bars)) < 1e-6) lt = juce::String ((int) std::lround (bars));
+                else if (std::abs (bars * 2.0 - std::round (bars * 2.0)) < 1e-6) lt = (bars >= 1.0 ? juce::String ((int) bars) : juce::String()) + juce::String::fromUTF8 ("½");
+                else if (std::abs (bars * 4.0 - std::round (bars * 4.0)) < 1e-6) lt = (bars >= 1.0 ? juce::String ((int) bars) + " " : juce::String()) + juce::String ((int) std::lround (std::fmod (bars, 1.0) * 4.0)) + "/4";
+                else lt = juce::String (bars, 2);
+                g.drawText (juce::String::fromUTF8 (psy::harmony::roman (key, prog[k]).c_str()) + juce::String::fromUTF8 ("  · ") + lt
+                            + (prog[k].locked ? juce::String::fromUTF8 ("  · LOCK") : juce::String()),
+                            b.removeFromBottom (14.0f), juce::Justification::centred);
+            }
             boxes.push_back (juce::Rectangle<float> (x - w, row.getY(), w, row.getHeight()));
         }
         if (! tall) return;
@@ -1164,7 +1177,8 @@ private:
         m.addSectionHeader (juce::String::fromUTF8 (psy::chordName (prog[(size_t) k]).c_str()));
         m.addItem (1, prog[(size_t) k].locked ? juce::String::fromUTF8 ("Entsperren") : juce::String::fromUTF8 ("Sperren (LOCK)"));
         m.addItem (2, juce::String::fromUTF8 ("Durch verwandten Akkord ersetzen"));
-        for (int l = 0; l < (int) psy::harmony::lenNames().size(); ++l) len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);
+        for (int l : { 0, 5, 1, 6, 2, 7, 3, 4 })   // der Länge nach sortiert (Codes 5..7 sind neu)
+            len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);
         m.addSubMenu (juce::String::fromUTF8 ("Länge"), len);
         const char* cols[] = { "Dreiklang", "mit Septime", "add9", "sus4", "sus2" };
         for (int c = 0; c < 5; ++c) col.addItem (20 + c, juce::String::fromUTF8 (cols[c]));
@@ -1996,7 +2010,20 @@ public:
         lfoBtn.onClick = [this] { const int s = proc.param (("m" + juce::String (idx + 1) + "Src").toRawUTF8()); if (s > 0 && onJumpLfo) onJumpLfo (s - 1); };
         del.setTooltip (juce::String::fromUTF8 ("Verbindung entfernen"));
         del.onClick = [this] { proc.removeSlot (idx); if (onInfo) onInfo (juce::String::fromUTF8 ("Verbindung entfernt.")); repaint(); };
-        for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt, &crv, &byp, &jump, &lfoBtn, &del }) addAndMakeVisible (c);
+        // Polarität dieser Zuweisung (wie Serum): Klick = Wie LFO -> Bipolar -> Unipolar
+        pol.setTooltip (juce::String::fromUTF8 ("Polarität: BI = −100 … +100 % um den Reglerwert, UNI = 0 … +100 % (nur eine Richtung). "
+                                                "Klick schaltet um: Wie LFO → Bipolar → Unipolar. Am Regler: Shift + Alt (Mac: Shift + Option) + Klick."));
+        pol.onClick = [this]
+        {
+            const int cur = proc.param (("m" + juce::String (idx + 1) + "Pol").toRawUTF8());
+            proc.setSlotPolarity (idx, (cur + 1) % 3);
+            if (onInfo) onInfo (proc.slotIsBipolar (idx) ? juce::String::fromUTF8 ("Bipolar: −100 … +100 %") : juce::String::fromUTF8 ("Unipolar: 0 … +100 %"));
+            repaint();
+        };
+        // Stärke-Balken zeichnet die Zeile selbst (von der Mitte aus, bipolar/unipolar sichtbar)
+        amt.setColour (juce::Slider::backgroundColourId, juce::Colours::transparentBlack);
+        amt.setColour (juce::Slider::trackColourId, juce::Colours::transparentBlack);
+        for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt, &crv, &byp, &jump, &lfoBtn, &del, &pol }) addAndMakeVisible (c);
     }
     bool active() const { return proc.param (("m" + juce::String (idx + 1) + "Src").toRawUTF8()) > 0; }
     juce::String describe() const
@@ -2025,6 +2052,8 @@ public:
         byp.setBounds (r.removeFromRight (26));
         r.removeFromRight (2);
         crv.setBounds (r.removeFromRight (26));
+        r.removeFromRight (4);
+        pol.setBounds (r.removeFromRight (40).reduced (0, 2));
         r.removeFromRight (6);
         meter = r.removeFromRight (54);
         r.removeFromRight (6);
@@ -2044,7 +2073,37 @@ public:
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (juce::String (idx + 1), 6, 0, 18, getHeight(), juce::Justification::centred);
         tgt.setButtonText (targetText());
-        amt.setColour (juce::Slider::trackColourId, col.withAlpha (bypassed ? 0.15f : 0.45f));
+        {
+            // Stärke: Balken von der Mitte (0 %) aus; bipolar zusätzlich der Spiegel (± Bereich)
+            const bool bi = proc.slotIsBipolar (idx);
+            const int pv = proc.param ((pre + "Pol").toRawUTF8());
+            pol.setButtonText (bi ? "BI" : "UNI");
+            pol.setColour (juce::TextButton::buttonColourId, pv == 0 ? juce::Colour (0xff1a2236) : (bi ? juce::Colour (0xff23406e) : juce::Colour (0xff5a3d14)));
+            pol.setColour (juce::TextButton::textColourOffId, pv == 0 ? ArpLook::dimC : ArpLook::textC);
+            const auto ab = amt.getBounds().toFloat().reduced (0.0f, 3.0f);
+            const float a = (float) amt.getValue();
+            const float cx = ab.getCentreX(), hw = ab.getWidth() * 0.5f;
+            g.setColour (ArpLook::space0.withAlpha (0.7f));
+            g.fillRoundedRectangle (ab, 3.0f);
+            if (bi)
+            {
+                g.setColour (col.withAlpha (bypassed ? 0.08f : 0.2f));
+                g.fillRect (juce::Rectangle<float> (cx - hw * std::abs (a), ab.getY(), hw * 2.0f * std::abs (a), ab.getHeight()));
+            }
+            g.setColour (col.withAlpha (bypassed ? 0.15f : 0.6f));
+            g.fillRect (juce::Rectangle<float> (std::min (cx, cx + hw * a), ab.getY(), hw * std::abs (a), ab.getHeight()));
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.drawVerticalLine ((int) cx, ab.getY(), ab.getBottom());
+            // Richtung
+            if (std::abs (a) > 0.02f)
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.7f));
+                const float tx = cx + hw * a;
+                juce::Path tri;
+                tri.addTriangle (tx, ab.getCentreY() - 4.0f, tx, ab.getCentreY() + 4.0f, tx + (a > 0 ? 5.0f : -5.0f), ab.getCentreY());
+                g.fillPath (tri);
+            }
+        }
         for (auto* c : std::initializer_list<juce::Component*> { &tgt, &cc, &amt, &crv, &jump, &lfoBtn })
             c->setAlpha (s > 0 && ! bypassed ? 1.0f : 0.45f);
         // Live-Anzeige
@@ -2069,7 +2128,7 @@ private:
     FractalKeysProcessor& proc;
     int idx;
     juce::ComboBox src;
-    juce::TextButton tgt, jump { "Regler" }, lfoBtn { "LFO" }, del { "X" };
+    juce::TextButton tgt, jump { "Regler" }, lfoBtn { "LFO" }, del { "X" }, pol { "BI" };
     juce::Slider cc, amt, crv;
     PowerToggle byp;
     juce::Rectangle<int> meter;
@@ -2156,6 +2215,15 @@ public:
         g.setColour (col);
         const float h = m.getHeight() * 0.5f * std::abs (v);
         g.fillRect (m.getX(), v >= 0 ? m.getCentreY() - h : m.getCentreY(), m.getWidth(), h);
+        // Anzahl Ziele + Polarität (UNI-Schalter des LFO) als kleine Marke
+        int n = 0;
+        for (int j = 0; j < psy::lfo::numSlots; ++j)
+            if (proc.param (("m" + juce::String (j + 1) + "Src").toRawUTF8()) == idx + 1) ++n;
+        const bool uni = proc.flag (("lfo" + juce::String (idx + 1) + "Uni").toRawUTF8());
+        g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+        g.setColour (col.withAlpha (0.85f));
+        auto tag = getLocalBounds().toFloat().reduced (6.0f, 4.0f).removeFromRight (78.0f).removeFromLeft (36.0f);
+        g.drawText ((uni ? juce::String ("UNI") : juce::String ("BI")) + (n > 0 ? " " + juce::String (n) : juce::String()), tag, juce::Justification::centredRight);
     }
     void mouseDown (const juce::MouseEvent&) override { if (onSelect) onSelect(); }
     void mouseDoubleClick (const juce::MouseEvent&) override { name.showEditor(); }

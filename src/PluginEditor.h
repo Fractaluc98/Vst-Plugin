@@ -5,6 +5,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "ArpPages.h"
+#include "ChordPlusViews.h"
 #include "FractalArt.h"
 #include <map>
 
@@ -737,6 +738,21 @@ private:
     void moodMenuShow();
     void chordHistoryStep (int dir);
     juce::File userFile (const juce::String& name) const;
+    // ---- Akkord-Erweiterungen (Längen, Spread, Melodie, Übergänge, Reise, Variationen, Library) ----
+    VoicingView voicingView { proc };
+    juce::TextButton chordVariationBtn { juce::String::fromUTF8 ("VARIATION ▾") }, chordLibBtn { juce::String::fromUTF8 ("LIBRARY") },
+                     chordLenNew { juce::String::fromUTF8 ("NEUE LÄNGEN") };
+    juce::TextButton chordLowTabs[2];
+    int chordLowTab = 0;
+    juce::Rectangle<int> chordLowRect;
+    std::unique_ptr<LibraryBrowser> libBrowser;
+    void chordVariationMenu();
+    void showChordLibrary();
+    int diceTgt() const { return juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("progDiceTgt", 0)); }
+    void updateDiceLabels();
+    void setParamNotify (const juce::String& id, float value);
+    void syncChordLenBox();
+    static const std::vector<const char*>& chordPlusIds();
     // ---- STERN-REISE 2.0 ----
     juce::TextButton jNewTrip { "NEUE REISE" }, jWarp { juce::String::fromUTF8 ("WARP ▸") }, jPrev { "<" }, jNext { ">" },
                      jFav { "FAV +" }, jFavMenu { juce::String::fromUTF8 ("REISEN ▾") };

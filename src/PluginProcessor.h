@@ -24,16 +24,19 @@
 #include "core/MidiExport.h"
 #include "core/Helix.h"
 #include "core/Generators.h"
+#include "core/ChordPlus.h"
+#include "core/ChordLibrary.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
 #include <limits>
 
-class FractalKeysProcessor : public juce::AudioProcessor
+class FractalKeysProcessor : public juce::AudioProcessor,
+                            private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     FractalKeysProcessor();
-    ~FractalKeysProcessor() override = default;
+    ~FractalKeysProcessor() override;
 
     // --- AudioProcessor ---
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -115,6 +118,31 @@ public:
     void mutateProgression();
     void moodProgression (int mood);
     double chordBeats (const psy::Chord& c) const;
+    // ---- Akkord-Erweiterungen (ChordPlus) ----
+    psy::chordplus::LenSettings lenSettings() const;
+    std::vector<double> chordLensForUi (const std::vector<psy::Chord>& prog) const;   // so lang klingen die Akkorde gerade
+    std::atomic<int> progCycleUi { 0 }, progJourneyPhaseUi { -1 };
+    std::atomic<uint32_t> progLenSeed { 1 };
+    juce::String newLenSeed();
+    // RANDOM/MUTATE gezielt: 0 Akkorde, 1 Längen, 2 Voicing, 3 Rhythmus, 4 Melodie, 5 Alles
+    static juce::StringArray diceTargetNames();
+    juce::String diceTarget (int target, bool mutate);
+    // Variationen: 0 einen Akkord tauschen, 1 zwei benachbarte, 2..5 Alternative (siehe chordplus::altNames)
+    juce::String chordVariation (int op);
+    juce::String makeAltVersions();          // Varianten B/C/D aus A (Original bleibt)
+    std::vector<int> voicingPreview (int idx, float spreadOverride = -1.0f) const;   // für die Voicing-Ansicht (Message-Thread)
+    // ---- Melody & Chord Library (getrennt von den Bassline-Presets) ----
+    static juce::File chordLibraryFolder();
+    std::vector<psy::library::Preset> userLibraryPresets() const;
+    juce::String saveLibraryPreset (const psy::library::Preset& p) const;
+    juce::String loadLibraryPreset (const psy::library::Preset& p, int what, bool ownKey, int octave, double timeScale);
+    juce::String importLibraryMidi (const juce::File& file, psy::library::Analysis* out, std::vector<psy::library::Preset>* made);
+    psy::library::Preset currentAsLibraryPreset (int kind) const;
+    static juce::StringArray libraryFavourites();
+    static void setLibraryFavourite (const juce::String& name, bool fav);
+    void libPreviewStart (const psy::library::Preset& p, int what);
+    void libPreviewStop() { libPrevStopReq = true; }
+    std::atomic<bool> libPreviewing { false };
     int chordFollowShift() const;
     std::atomic<int> progVersion { 0 }, progCurrentRoot { -1 };
     // Stern-Reise 2.0
@@ -293,7 +321,11 @@ public:
     std::array<std::atomic<juce::RangedAudioParameter*>, psy::lfo::numSlots> modParam {};
     std::array<std::atomic<float>, psy::lfo::numSlots> modOffset {}, modSmoothed {};
     float modulatedRaw (std::atomic<float>* raw) const;
-    struct ModInfo { int slot = 0; int lfo = 0; float amt = 0; float now = 0; bool bypass = false; };
+    struct ModInfo { int slot = 0; int lfo = 0; float amt = 0; float now = 0; bool bypass = false; bool bipolar = true; int pol = 0; };
+    // Polarität pro Zuweisung (0 = wie LFO, 1 = bipolar, 2 = unipolar) – Shift+Alt am Regler schaltet um
+    bool slotIsBipolar (int slot) const;
+    void setSlotPolarity (int slot, int pol);
+    juce::String toggleParamPolarity (const juce::String& paramId);
     int paramMods (const juce::String& paramId, ModInfo* out, int maxOut) const;
     juce::String slotParamId (int slot) const;
     static int lfoOfParam (const juce::String& id);
@@ -377,6 +409,27 @@ private:
     int progLastIdx = -1, progSongStep = 0;
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
+    // Akkord-Erweiterungen (Audio-Thread)
+    double progCycleStart = 0.0;
+    int progCycle = 0;
+    std::array<double, maxProg> progLens {};
+    int progLensN = 0;
+    std::vector<int> progPrevPlayed;          // vorher gespielter Klang (Voice Leading streng)
+    std::array<std::atomic<float>*, psy::lfo::numSlots> slotPol {};
+    int progLastTransIdx = -1;
+    void computeProgLens (const std::vector<psy::Chord>& prog, int cycle);
+    // Library-Vorschau (eigener kleiner Spieler, unabhängig von den Sequenzern)
+    struct LibPrevNote { double start, len; int note; float vel; };
+    juce::SpinLock libPrevLock;
+    std::vector<LibPrevNote> libPrevPending, libPrevNotes;
+    std::atomic<bool> libPrevNew { false }, libPrevStopReq { false };
+    double libPrevPos = 0.0, libPrevEnd = 0.0;
+    size_t libPrevNext = 0;
+    struct LibPrevOff { int note; int64_t time; };
+    std::vector<LibPrevOff> libPrevOffs;
+    void runLibPreview (int numSamples, double spb, int channel, bool killAll);
+    // alte Auswahl „Länge pro Akkord“ (auch per Host-Automation) stellt den Chord-Length-Knob ein
+    void parameterChanged (const juce::String& id, float newValue) override;
     int progLastCycle = -1, progMelPrev = -1;
     int audioPatternNorm = -1;
     int lastModule = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren

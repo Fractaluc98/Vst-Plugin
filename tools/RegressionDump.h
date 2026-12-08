@@ -125,7 +125,7 @@ static uint64_t rdMix (uint64_t h, uint64_t x) { return (h ^ x) * 1099511628211u
 
 struct RdRun { int ons = 0; uint64_t hNotes = 1469598103934665603ull, hVel = 1469598103934665603ull; };
 
-static RdRun rdRunBlocks (FractalKeysProcessor& p, int blocks, int key = 66)
+static RdRun rdRunBlocks (FractalKeysProcessor& p, int blocks, std::vector<int> keys = { 66 })
 {
     RdRun r;
     int64_t clock = 0;
@@ -133,8 +133,8 @@ static RdRun rdRunBlocks (FractalKeysProcessor& p, int blocks, int key = 66)
     {
         juce::AudioBuffer<float> buf (2, 512);
         juce::MidiBuffer midi;
-        if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 100), 0);
-        if (b == blocks - 20) midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+        if (b == 0) for (int k : keys) midi.addEvent (juce::MidiMessage::noteOn (1, k, (juce::uint8) 100), 0);
+        if (b == blocks - 20) for (int k : keys) midi.addEvent (juce::MidiMessage::noteOff (1, k), 0);
         p.processBlock (buf, midi);
         for (const auto meta : midi)
         {
@@ -208,6 +208,7 @@ static int runRegressionDumpPhase0()
     {
         FractalKeysProcessor p; rdBase (p);
         p.gSeed.store (12345u);
+        for (int k = 0; k < FractalKeysProcessor::kNumGen; ++k) p.genStart (k);   // alle 13 Karten laufen lassen, sonst bleibt das Rendern leer
         for (int pass = 0; pass < 4; ++pass)
         {
             const auto all = p.renderGenerators (60, pass, true);
@@ -224,19 +225,13 @@ static int runRegressionDumpPhase0()
             }
         }
     }
-    // ARP: alle Richtungen (Vorschau-Render mit festem Seed) und Step-Sequenzen (Live-Ausgabe)
+    // ARP: Richtungen live mit gehaltenem Dreiklang (Zufall und Wahrscheinlichkeit nutzen die Systemzeit als Seed -> nicht vergleichbar, ausgelassen)
     for (int m = 0; m < (int) psy::arpModeNames().size(); ++m)
     {
+        if (m == 4 || m == 15) continue;
         FractalKeysProcessor p; rdBase (p);
         rdSetF (p, "arpOn", 1.0f); p.setParamIndex ("arpMode", m);
-        const auto ev = p.renderArp (16.0, 7u);
-        uint64_t h = 1469598103934665603ull;
-        for (const auto& e : ev)
-        {
-            h = rdMix (h, (uint64_t) std::llround (e.startSteps * 1000.0) * 2654435761ull + (uint64_t) std::llround (e.lengthSteps * 1000.0));
-            h = rdMix (h, (uint64_t) (e.note + 1000) * 31ull + (uint64_t) std::llround (e.velocity * 1000.0));
-        }
-        std::printf ("%-18s events=%4d hash=%016llx\n", ("arp.mode" + std::to_string (m)).c_str(), (int) ev.size(), (unsigned long long) h);
+        rdPrintRun ("arp.mode" + std::to_string (m), rdRunBlocks (p, 700, { 60, 64, 67 }));
     }
     for (int variant = 0; variant < 4; ++variant)
     {

@@ -3704,10 +3704,12 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             for (auto* id : { "progSurprise", "progColor", "progCourage" }) { place (id, row4.removeFromLeft (kw).withHeight (std::min (84, row4.getHeight()))); }
             if (! chordExpert)
             {
+                // Easy: fünf Regler in einer Reihe, die Auswahlfelder darunter in voller Breite
                 for (auto* id : { "progComplex", "progArc" }) { place (id, row4.removeFromLeft (kw).withHeight (std::min (84, row4.getHeight()))); showCtrl (id, true); frontId (id); }
-                row4 = row4.withHeight (std::min (row4.getHeight(), 84));
+                row4 = r.withTrimmedTop (std::min (r.getHeight(), 92)).withHeight (46);
             }
-            row4.removeFromLeft (10);
+            else
+                row4.removeFromLeft (10);
             const int cw = row4.getWidth() / 3;
             place ("progAuto", row4.removeFromLeft (cw).withTrimmedRight (6).withHeight (46));
             place ("progAutoBars", row4.removeFromLeft (cw).withTrimmedRight (6).withHeight (46));

@@ -404,6 +404,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("progChaos", "Akkorde: Chaos", 0.0f, 1.0f, 0.0f);
     choice ("progMelody", "Akkorde: Melodie aus Akkorden", StringArray { "Aus", "8tel", "16tel" }, 0);
     // Phase 4: Harmony Styles, Complexity, Spannungsbogen, Orgelpunkt, rhythmische Variation, Smart Mutation (Standard = wie bisher)
+    // Phase 6: Akkord-Ebene je Generator (Standard aus = Ausgabe unverändert)
+    for (int t = 0; t < NumLayerTargets; ++t)
+    {
+        const String pre (layerPrefix (t));
+        const char* nm[] = { "Stern", "Torus", "Geometrie", "Helix", "Generator-Zentrale" };
+        const String n = String::fromUTF8 ("Akkord-Ebene ") + nm[t];
+        boolean ((pre + "On").toRawUTF8(), (n + ": an").toRawUTF8(), false);
+        choice ((pre + "Type").toRawUTF8(), (n + ": Art").toRawUTF8(), toSA (psy::chordlayer::typeNames()), 0);
+        choice ((pre + "Dens").toRawUTF8(), (n + ": Dichte").toRawUTF8(), toSA (psy::chordlayer::densityNames()), 0);
+        choice ((pre + "Pos").toRawUTF8(), (n + ": Lage").toRawUTF8(), toSA (psy::chordlayer::positionNames()), 0);
+    }
     choice ("progStyle", "Akkorde: Harmony Style", toSA (psy::harmony::styleNames()), 0);
     real ("progComplex", "Akkorde: Complexity", 0.0f, 1.0f, 0.5f);
     real ("progArc", "Akkorde: Spannungsbogen", 0.0f, 1.0f, 0.0f);
@@ -1889,6 +1900,18 @@ void FractalKeysProcessor::runGenerators (double beatFrom, double beatTo, int sa
                     const float v = juce::jlimit (0.02f, 1.0f, e.vel * (1.0f + modVel));
                     const double len = e.length * std::max (0.1, 1.0 + 0.9 * (double) modLen);
                     for (int note : e.notes) genNoteOn (ch, note + 12 * octShift, v, len * spb, smp);
+                    // Phase 6: Akkord-Ebene der Generator-Zentrale (nur bei Einzeltönen, nur zusätzliche Töne)
+                    if (e.notes.size() == 1)
+                    {
+                        const auto ls = chordLayerSettings (LayerZentrale);
+                        if (psy::chordlayer::shouldLayer (ls, e.start))
+                        {
+                            const int base = e.notes.front() + 12 * octShift;
+                            const int c1 = juce::jlimit (1, 16, ch);
+                            for (int n : psy::chordlayer::addedNotes (currentKey(), base, ls))
+                                if (! genSounding[(size_t) c1 - 1][(size_t) n]) genNoteOn (ch, n, v * 0.8f, len * spb, smp);
+                        }
+                    }
                 }
                 ++nx;
             }
@@ -2091,7 +2114,19 @@ void FractalKeysProcessor::runHelix (double beatFrom, double beatTo, int sampleF
             for (int k = 0; k < e.ratchet; ++k)
                 pendingOns.push_back ({ e.note, v * (k == 0 ? 1.0f : 0.8f), e.length / e.ratchet * 0.8 * spb,
                                         sampleClock + smp + (int64_t) (k * e.length / e.ratchet * spb) });
-        else seqNoteOn (e.note, v, e.length * spb, smp, channel);
+        else
+        {
+            seqNoteOn (e.note, v, e.length * spb, smp, channel);
+            // Phase 6: Akkord-Ebene der Helix (nur zusätzliche Töne)
+            const auto ls = chordLayerSettings (LayerHelix);
+            if (psy::chordlayer::shouldLayer (ls, e.start))
+            {
+                const int keepLast = lastOutputNote.load();
+                for (int n : psy::chordlayer::addedNotes (currentKey(), e.note, ls))
+                    if (! seqSounding[(size_t) n]) seqNoteOn (n, v * 0.8f, e.length * spb, smp, channel);
+                lastOutputNote = keepLast;
+            }
+        }
         hPlaying = (int) hNext;
         ++hNext;
     }
@@ -2169,6 +2204,17 @@ int FractalKeysProcessor::kosmosHash (const std::vector<int>& pool) const
         for (auto* id : { "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" }) h = h * 31 + juce::roundToInt (value (id) * 200.0f);
     }
     return h ^ (int) kzSeed.load();
+}
+
+psy::chordlayer::Settings FractalKeysProcessor::chordLayerSettings (int target) const
+{
+    const juce::String pre (layerPrefix (target));
+    psy::chordlayer::Settings s;
+    s.on = apvts.getRawParameterValue (pre + "On")->load() > 0.5f;
+    s.type = (int) std::lround (apvts.getRawParameterValue (pre + "Type")->load());
+    s.density = (int) std::lround (apvts.getRawParameterValue (pre + "Dens")->load());
+    s.position = (int) std::lround (apvts.getRawParameterValue (pre + "Pos")->load());
+    return s;
 }
 
 void FractalKeysProcessor::kosmosDice()
@@ -2281,6 +2327,22 @@ void FractalKeysProcessor::runKosmos (double beatFrom, double beatTo, int sample
         seqNoteOn (st.note, v, gateSmp, smp, channel);
         if (st.note2 >= 0 && st.note2 != st.note)
             seqNoteOn (st.note2, ((float) vMin + st.vel2 * (float) (vMax - vMin)) / 127.0f, gateSmp, smp, channel);
+        // Phase 6: Akkord-Ebene (nur zusätzliche Töne; Melodie, Rhythmus und Längen bleiben)
+        {
+            const int mu = param ("arpMuster");
+            const int lt = mu == (int) Muster::Stern ? LayerStern : mu == (int) Muster::Torus ? LayerTorus : mu == (int) Muster::Geometrie ? LayerGeo : -1;
+            if (lt >= 0)
+            {
+                const auto ls = chordLayerSettings (lt);
+                if (psy::chordlayer::shouldLayer (ls, at - kzStart))
+                {
+                    const int keepLast = lastOutputNote.load();
+                    for (int n : psy::chordlayer::addedNotes (currentKey(), st.note, ls))
+                        if (! seqSounding[(size_t) n]) seqNoteOn (n, v * 0.8f, gateSmp, smp, channel);
+                    lastOutputNote = keepLast;
+                }
+            }
+        }
     }
 }
 
@@ -3769,8 +3831,13 @@ juce::File FractalKeysProcessor::writeGeneratorsMidiFile() const
     for (int k = 0; k < kNumGen; ++k)
     {
         std::vector<NoteEvent> notes;
+        const auto layer = chordLayerSettings (LayerZentrale);   // Phase 6: Akkord-Ebene auch im Export
         for (auto& e : all[(size_t) k])
+        {
             for (int x : e.notes) notes.push_back ({ e.start, e.length, x, e.vel });
+            if (e.notes.size() == 1 && psy::chordlayer::shouldLayer (layer, e.start))
+                for (int x : psy::chordlayer::addedNotes (currentKey(), e.notes.front(), layer)) notes.push_back ({ e.start, e.length, x, e.vel * 0.8f });
+        }
         if (notes.empty()) continue;
         const auto s = generatorSlot (k);
         tracks.push_back ({ "G" + juce::String (k + 1) + " " + juce::String::fromUTF8 (psy::gen::typeNames()[(size_t) s.type]) + " (" + psy::gen::outputNames()[(size_t) s.output] + ")", notes });
@@ -3805,12 +3872,17 @@ juce::File FractalKeysProcessor::writeDialogMidiFile() const
 juce::File FractalKeysProcessor::writeHelixMidiFile() const
 {
     std::vector<NoteEvent> a, b;
+    const auto layer = chordLayerSettings (LayerHelix);   // Phase 6: Akkord-Ebene auch im Export
     for (auto& e : renderHelix())
+    {
         for (int k = 0; k < std::max (1, e.ratchet); ++k)
         {
             const double len = e.length / std::max (1, e.ratchet);
             (e.voice == 0 ? a : b).push_back ({ e.start + k * len, len * (e.ratchet > 1 ? 0.8 : 1.0), e.note, e.vel });
         }
+        if (e.ratchet <= 1 && psy::chordlayer::shouldLayer (layer, std::fmod (e.start, 16.0)))
+            for (int x : psy::chordlayer::addedNotes (currentKey(), e.note, layer)) (e.voice == 0 ? a : b).push_back ({ e.start, e.length, x, e.vel * 0.8f });
+    }
     const bool dual = param ("helixMode") == psy::helix::Dual;
     if (dual && flag ("helixTwoTracks"))
         return writeTracksFile ({ { "Helix A", a }, { "Helix B", b } }, "FractalKeys Helix Dual 2 Spuren");

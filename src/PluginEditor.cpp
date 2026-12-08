@@ -2138,6 +2138,21 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("journeyRate", U ("Reise-Tempo"));
     // KOSMOS-Spieler
     addToggle ("kzThru", U ("Eigene Taste hören"));
+    // Phase 6: Akkord-Ebene für Stern, Torus, Geometrie und Helix (Generator-Zentrale ist im Plugin derzeit nicht erreichbar)
+    for (int t = 0; t < FractalKeysProcessor::LayerZentrale; ++t)
+    {
+        const juce::String pre (FractalKeysProcessor::layerPrefix (t));
+        addToggle (pre + "On", U ("Akkord-Ebene"));
+        addCombo (pre + "Type", U ("Akkord-Art"));
+        addCombo (pre + "Dens", U ("Dichte"));
+        addCombo (pre + "Pos", U ("Lage"));
+        if (auto* b = dynamic_cast<juce::Button*> (ctrls[pre + "On"].comp.get()))
+        {
+            b->setTooltip (U ("Fügt jeder Note Akkordtöne hinzu. Melodie, Rhythmus und Längen bleiben unverändert."));
+            b->onClick = [this, b] { showInfo (b->getToggleState() ? U ("Akkord-Ebene an: zusätzliche Akkordtöne, die Melodie bleibt gleich.") : U ("Akkord-Ebene aus.")); resized(); };
+        }
+        for (auto* suf : { "On", "Type", "Dens", "Pos" }) showCtrl (pre + suf, false);
+    }
     // GEOMETRIE
     addCombo ("geoForm", U ("Form"));
     addCombo ("geoSym", U ("Symmetrie"));
@@ -4552,6 +4567,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                       "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
+    for (int t = 0; t < FractalKeysProcessor::LayerZentrale; ++t)
+        for (auto* suf : { "On", "Type", "Dens", "Pos" }) showCtrl (juce::String (FractalKeysProcessor::layerPrefix (t)) + suf, false);
     for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
     for (auto* id : arpTopIds) showCtrl (id, false);
     for (auto* id : patIds)   showCtrl (id, genView);
@@ -4982,6 +4999,21 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
             auto left = a.removeFromLeft (250);
             a.removeFromLeft (10);
+            // Phase 6: Akkord-Ebene (eingeklappt: nur der Schalter; an: Art, Dichte, Lage)
+            auto placeLayer = [this] (int t, juce::Rectangle<int>& col)
+            {
+                const juce::String pre (FractalKeysProcessor::layerPrefix (t));
+                col.removeFromTop (6);
+                place (pre + "On", col.removeFromTop (26));
+                showCtrl (pre + "On", true);
+                const bool on = proc.flag ((pre + "On").toRawUTF8());
+                if (! on) return;
+                place (pre + "Type", col.removeFromTop (46));
+                auto row = col.removeFromTop (46);
+                place (pre + "Dens", row.removeFromLeft (row.getWidth() / 2).withTrimmedRight (4));
+                place (pre + "Pos", row);
+                for (auto* suf : { "Type", "Dens", "Pos" }) showCtrl (pre + suf, true);
+            };
             place ("arpMuster", left.removeFromTop (46));
             left.removeFromTop (6);
             if (reise)
@@ -5032,6 +5064,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 place ("musterPole", left.removeFromTop (26));
                 place ("musterMode", left.removeFromTop (46));
                 showCtrl ("helixMode", true);
+                if (hm != psy::helix::Spiral) placeLayer (FractalKeysProcessor::LayerHelix, left);   // Spirale läuft über den KOSMOS-Spieler
                 if (! knobs.empty())
                 {
                     auto kr = a.removeFromBottom (84);
@@ -5047,6 +5080,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 left.removeFromTop (6);
                 place ("kzThru", left.removeFromTop (26));
                 showCtrl ("kzThru", true);
+                placeLayer (FractalKeysProcessor::LayerGeo, left);
                 kzInfo = left.removeFromTop (220).withTrimmedTop (10);
             }
             else
@@ -5057,6 +5091,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 left.removeFromTop (6);
                 place ("kzThru", left.removeFromTop (26));
                 showCtrl ("kzThru", kosmosPlayerShown);
+                if (mu == (int) psy::Muster::Stern) placeLayer (FractalKeysProcessor::LayerStern, left);
+                if (mu == (int) psy::Muster::Torus) placeLayer (FractalKeysProcessor::LayerTorus, left);
                 kzInfo = left.removeFromTop (220).withTrimmedTop (10);
             }
             musterView.setBounds (a);

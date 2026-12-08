@@ -21,6 +21,7 @@
 #include "core/VoiceEngine.h"
 #include "core/Harmony.h"
 #include "core/HarmonyStyles.h"
+#include "core/ChordLayer.h"
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
 #include "core/Helix.h"
@@ -118,7 +119,11 @@ public:
     juce::String randomProgression();        // RANDOM-Knopf (Message-Thread)
     void mutateProgression();
     void smartMutateProgression();
-    void seedProgressionRng (uint32_t s) { progRngUi.seed (s); }   // nur für Tests/Messwerkzeug: reproduzierbares RANDOM           // Phase 4: Smart Mutation (Identität bleibt)
+    void seedProgressionRng (uint32_t s) { progRngUi.seed (s); }
+    // Phase 6: Akkord-Ebene (0 Stern, 1 Torus, 2 Geometrie, 3 Helix, 4 Generator-Zentrale)
+    enum LayerTarget { LayerStern = 0, LayerTorus, LayerGeo, LayerHelix, LayerZentrale, NumLayerTargets };
+    psy::chordlayer::Settings chordLayerSettings (int target) const;
+    static const char* layerPrefix (int target) { static const char* p[] = { "clSt", "clTo", "clGe", "clHe", "clZe" }; return p[juce::jlimit (0, 4, target)]; }   // nur für Tests/Messwerkzeug: reproduzierbares RANDOM           // Phase 4: Smart Mutation (Identität bleibt)
     bool applyHarmonyStyle (int style);     // Phase 4: Startwerte eines Harmony Styles setzen (nur bei echtem Wechsel)
     void moodProgression (int mood);
     double chordBeats (const psy::Chord& c) const;

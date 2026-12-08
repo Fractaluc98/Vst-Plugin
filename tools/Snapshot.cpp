@@ -312,6 +312,55 @@ static int runMidiTests()
         p.toggleParamPolarity ("progSpread");
         check (! p.slotIsBipolar (slot), "Shift+Alt-Umschalten: bipolar -> unipolar");
     }
+    {   // Phase 6: Akkord-Ebene – aus = unverändert; an = alle Grundnoten zur selben Zeit, nur zusätzliche Töne
+        struct Ev { int64_t t; int n; bool operator< (const Ev& o) const { return t < o.t || (t == o.t && n < o.n); } };
+        auto runLayer = [&] (int muster, int helixMode, const char* pre, bool on, std::multiset<Ev>& evs, bool& clean, psy::Key& key)
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", 1); setFloat (p, "kosmosOn", 1.0f);
+            p.setParamIndex ("arpMuster", muster);
+            if (helixMode >= 0) p.setParamIndex ("helixMode", helixMode);
+            setFloat (p, (juce::String (pre) + "On").toRawUTF8(), on ? 1.0f : 0.0f);
+            key = p.currentKey();
+            int64_t clock = 0;
+            std::set<int> snd;
+            for (int b = 0; b < 500; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 512);
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 66, (juce::uint8) 100), 0);
+                if (b == 440) midi.addEvent (juce::MidiMessage::noteOff (1, 66), 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOn()) { evs.insert ({ clock + meta.samplePosition, m.getNoteNumber() }); snd.insert (m.getNoteNumber()); }
+                    else if (m.isNoteOff()) snd.erase (m.getNoteNumber());
+                }
+                clock += 512;
+            }
+            clean = snd.empty();
+        };
+        struct T { const char* name; int muster; int hm; const char* pre; };
+        const T targets[] = { { "Stern", 1, -1, "clSt" }, { "Torus", 2, -1, "clTo" }, { "Geometrie", 8, -1, "clGe" }, { "Helix", 3, psy::helix::Pitch, "clHe" } };
+        for (const auto& t : targets)
+        {
+            std::multiset<Ev> a, b; bool ca = true, cb = true; psy::Key key;
+            runLayer (t.muster, t.hm, t.pre, false, a, ca, key);
+            runLayer (t.muster, t.hm, t.pre, true, b, cb, key);
+            bool subset = true;
+            auto bb = b;
+            for (const auto& e : a) { auto it = bb.find (e); if (it == bb.end()) { subset = false; break; } bb.erase (it); }
+            // Skalentöne der Grundnoten bekommen Skalentöne dazu: Anteil in der Skala darf nicht sinken
+            auto share = [&key] (const std::multiset<Ev>& v) { int in = 0; for (auto& e : v) in += key.isInScale (e.n) ? 1 : 0; return v.empty() ? 1.0 : (double) in / (double) v.size(); };
+            const bool inScale = share (bb) >= share (a) - 0.05;
+            const std::string n (t.name);
+            check (! a.empty() && subset, ("Akkord-Ebene " + n + ": alle Grundnoten zur selben Zeit erhalten").c_str());
+            check (! bb.empty() && inScale, ("Akkord-Ebene " + n + ": zusaetzliche Toene in der Skala").c_str());
+            check (ca && cb, ("Akkord-Ebene " + n + ": keine haengenden Noten").c_str());
+        }
+    }
     {   // Phase 4: Orgelpunkt und rhythmische Variation in der echten Ausgabe
         auto chordRun = [&] (int pedal, float rv, int& lowCount, int& ons, bool& clean)
         {

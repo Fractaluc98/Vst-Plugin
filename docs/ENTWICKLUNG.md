@@ -107,3 +107,11 @@ generator journey ok
 - S&H-Playhead: `LfoScope` zeichnet bei Zufallsformen den echten Verlauf des letzten Zyklus (`lfoRawUi`, Welle vor Depth/Offset); der Punkt sitzt mit Phase und Stufen auf der Kurve.
 - Tests: `tests/bassvelocity_test.cpp` (274 Presets), MIDI-Tests Bass mit/ohne Rolls und Lead unverändert. Regression: nur `bassMidi vel=` geändert (gewollt), Töne/Zeiten identisch.
 
+## Phase 2 (Masterplan V1.1) – Design-System und Musterseite (wartet auf visuelle Freigabe)
+
+- Neu: `src/Design.h` (Farben, Schrift, Abstände, Ecken, `Design::Look` für Regler, Tasten, Schalter, Menüs, Werte) und `docs/DESIGN.md` (Regeln).
+- Angewendet nur auf die Musterseite EINSTELLUNGEN (gleicher Inhalt, neue Optik; Bereiche so hoch wie ihr Inhalt; Tasten-Texte in normaler Schreibweise). Alle anderen Seiten unverändert.
+- Musterkarte aller Zustände als Screenshot `ui_26.png` (nur Test-Werkzeug).
+- Tests: Kern-Tests, MIDI-Tests, Regression identisch mit der Referenz; Windows-Build grün.
+- Nächster Schritt erst nach Freigabe: Design Seite für Seite in Phase 3, 5, 7 übernehmen.
+

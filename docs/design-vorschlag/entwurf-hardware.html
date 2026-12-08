@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>FractalKeys Design-Vorschlag</title>
+<style>
+/* ===== Design-Tokens (Vorschlag) – alle Masse und Farben nur hier ===== */
+:root{
+  --u:4px;                          /* Grundeinheit */
+  --s1:4px; --s2:8px; --s4:16px;    /* in der Gruppe / zwischen Gruppen / zwischen Zonen */
+  --r:6px; --rs:4px;
+  --row:64px;                       /* einheitliche Reglerzeile */
+  /* Neutral: ein kühles Grau in 6 Stufen */
+  --n0:#0c0f14; --n1:#12161d; --n2:#181d26; --n3:#232a35; --n4:#2e3643; --n5:#e6eaf0;
+  --t2:#9aa4b5; --t3:#5f6a7b;
+  /* 4 Signalfarben mit fester Bedeutung */
+  --acc:#45c7f0;    /* Wert / aktiv / an */
+  --mod:#a78bfa;    /* Modulation und ihre Quellen */
+  --play:#ffb648;   /* klingt gerade / Playhead */
+  --warn:#f2605c;   /* Fehler, Löschen, PANIC */
+  --f:"DM Sans","Fira Sans",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;font-family:var(--f);color:var(--n5);font-size:12px}
+.app{width:1120px;height:836px;background:var(--n0);display:flex;flex-direction:column;overflow:hidden;position:relative}
+/* Kopfzeile */
+.hdr{height:52px;display:flex;align-items:center;gap:var(--s4);padding:0 var(--s4);background:var(--n1);border-bottom:1px solid var(--n3)}
+.logo{display:flex;align-items:center;gap:8px;width:150px}
+.logo .mark{width:24px;height:24px;border-radius:6px;background:conic-gradient(from 30deg,var(--acc),var(--mod),var(--acc));opacity:.9}
+.logo b{font-size:14px;letter-spacing:.06em}.logo small{display:block;font-size:9px;color:var(--t3);letter-spacing:.04em}
+.hgrp{display:flex;align-items:flex-end;gap:var(--s2)}
+.fld{display:flex;flex-direction:column;gap:2px}
+.fld label{font-size:9.5px;color:var(--t3);letter-spacing:.04em;text-transform:uppercase}
+.sel{height:24px;min-width:70px;padding:0 22px 0 8px;display:flex;align-items:center;background:var(--n2);border:1px solid var(--n4);border-radius:var(--rs);font-size:11.5px;position:relative;white-space:nowrap}
+.sel:after{content:"";position:absolute;right:8px;top:9px;border:4px solid transparent;border-top-color:var(--t2)}
+.num{height:24px;min-width:44px;padding:0 6px;display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--n2);border:1px solid var(--n4);border-radius:var(--rs);font-size:11.5px;font-variant-numeric:tabular-nums}
+.num i{font-style:normal;color:var(--t3);font-size:9px}
+.vsep{width:1px;height:30px;background:var(--n3)}
+.leds{display:flex;gap:8px;align-items:center;color:var(--t3);font-size:9.5px}
+.led{width:7px;height:7px;border-radius:50%;background:var(--n4);display:inline-block;margin-right:3px;vertical-align:-1px}
+.led.on{background:var(--play);box-shadow:0 0 6px var(--play)}
+.sp{flex:1}
+/* Zeile 2 */
+.bar2{height:40px;display:flex;align-items:center;gap:var(--s2);padding:0 var(--s4);background:var(--n1);border-bottom:1px solid var(--n3)}
+.seg{display:flex;background:var(--n2);border:1px solid var(--n4);border-radius:var(--rs);overflow:hidden;height:26px}
+.seg span{padding:0 12px;display:flex;align-items:center;color:var(--t2);font-size:11.5px;border-right:1px solid var(--n4)}
+.seg span:last-child{border-right:0}
+.seg span.on{background:rgba(69,199,240,.14);color:var(--acc);font-weight:600}
+.btn{height:26px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;background:var(--n2);border:1px solid var(--n4);border-radius:var(--rs);color:var(--n5);font-size:11.5px;white-space:nowrap}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#04141c;font-weight:600}
+.btn.ghost{background:transparent}
+.btn.warn{border-color:var(--warn);color:var(--warn);font-weight:700;letter-spacing:.06em}
+.btn.sm{height:22px;padding:0 8px;font-size:11px}
+.btn.on{border-color:var(--acc);color:var(--acc)}
+.preset{flex:0 0 270px;height:26px;display:flex;align-items:center;background:var(--n0);border:1px solid var(--n4);border-radius:var(--rs);font-size:12px}
+.preset .a{width:26px;text-align:center;color:var(--t2)} .preset .nm{flex:1;padding:0 8px;border-left:1px solid var(--n3);border-right:1px solid var(--n3);height:100%;display:flex;align-items:center;gap:8px}
+.preset .nm small{color:var(--t3)}
+/* Reiter */
+.tabs{height:38px;display:flex;align-items:stretch;padding:0 var(--s4);gap:2px;background:var(--n0);border-bottom:1px solid var(--n3)}
+.tab{padding:0 16px;display:flex;align-items:center;color:var(--t2);font-size:12px;font-weight:600;letter-spacing:.08em;border-bottom:2px solid transparent}
+.tab.on{color:var(--n5);border-bottom-color:var(--acc)}
+.tab .dot{width:5px;height:5px;border-radius:50%;background:var(--play);margin-left:6px}
+.gear{display:flex;align-items:center;gap:6px;color:var(--t2);font-size:12px;font-weight:600;letter-spacing:.08em;padding:0 12px;border-bottom:2px solid transparent}
+.gear.on{color:var(--n5);border-bottom-color:var(--acc)}
+.gear svg{width:15px;height:15px}
+/* Hauptbereich */
+.main{flex:1;padding:var(--s4);display:flex;flex-direction:column;gap:var(--s2);min-height:0}
+.rowz{display:flex;gap:var(--s2);min-height:0}
+.sec{background:var(--n1);border:1px solid var(--n3);border-radius:var(--r);display:flex;flex-direction:column;min-width:0}
+.sec>.ttl{height:30px;display:flex;align-items:center;gap:var(--s2);padding:0 10px;border-bottom:1px solid var(--n3);background:var(--n2);border-radius:var(--r) var(--r) 0 0}
+.ttl h3{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.ttl .sub{color:var(--t3);font-size:11px}
+.pw{width:26px;height:14px;border-radius:7px;background:var(--n4);position:relative;flex:0 0 auto;display:inline-block}
+.pw:after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--t2)}
+.pw.on{background:rgba(69,199,240,.35)} .pw.on:after{left:14px;background:var(--acc)}
+.bd{padding:10px;display:flex;flex-direction:column;gap:var(--s2);min-height:0;flex:1}
+.sec.off .bd{opacity:.4;filter:saturate(.2)}
+.knobs{display:flex;gap:var(--s2);align-items:flex-start;height:var(--row)}
+.kn{width:58px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.kn svg{width:36px;height:36px}
+.kn .v{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--n5)}
+.kn .l{font-size:9.5px;color:var(--t2);text-align:center;line-height:1.1;white-space:nowrap}
+.chk{display:flex;align-items:center;gap:6px;color:var(--t2);font-size:11.5px}
+.chk i{width:12px;height:12px;border-radius:3px;border:1px solid var(--n4);background:var(--n0);display:inline-block}
+.chk i.on{background:var(--acc);border-color:var(--acc)}
+.hint{color:var(--t3);font-size:10.5px}
+.more{color:var(--t2);font-size:11px;border:1px dashed var(--n4);border-radius:var(--rs);padding:0 8px;height:22px;display:inline-flex;align-items:center}
+/* Raster */
+.grid{position:relative;background:var(--n0);border:1px solid var(--n3);border-radius:var(--rs);overflow:hidden}
+/* Dock */
+.dock{height:34px;display:flex;align-items:center;gap:var(--s2);padding:0 var(--s4);background:var(--n1);border-top:1px solid var(--n3)}
+.lfoq{height:24px;padding:0 10px;display:flex;align-items:center;gap:6px;border:1px solid rgba(167,139,250,.45);border-radius:var(--rs);color:var(--mod);font-size:11px;font-weight:600}
+.lfoq .grip{width:8px;height:12px;background:radial-gradient(circle,var(--mod) 1px,transparent 1.5px) 0 0/4px 4px}
+.lfoq svg{width:26px;height:12px}
+.drawer{position:absolute;left:0;right:0;bottom:34px;background:var(--n1);border-top:1px solid var(--n4);box-shadow:0 -12px 30px rgba(0,0,0,.5)}
+.tag{font-size:9.5px;padding:1px 6px;border-radius:3px;background:rgba(167,139,250,.16);color:var(--mod);font-weight:600;letter-spacing:.04em}
+.tag.new{background:rgba(255,182,72,.14);color:var(--play)}
+table.mx{width:100%;border-collapse:collapse;font-size:11.5px}
+table.mx th{font-size:9.5px;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;text-align:left;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--n3)}
+table.mx td{padding:0 8px;height:34px;border-bottom:1px solid var(--n2)}
+.amt{width:150px;height:8px;background:var(--n3);border-radius:4px;position:relative}
+.amt b{position:absolute;top:0;height:8px;background:var(--mod);border-radius:4px}
+.amt:after{content:"";position:absolute;left:50%;top:-3px;width:1px;height:14px;background:var(--t3)}
+
+/* ===== D1.1 Hardware-Stil (eigene FractalKeys-Interpretation): Graphit-Metall, 3D-Regler, warme Akzente, Displays ===== */
+:root{
+  --n0:#151619; --n1:#1d1f23; --n2:#24272c; --n3:#2f333a; --n4:#3d424b; --n5:#e9e6df;
+  --t2:#a6a39b; --t3:#6f6c66;
+  --acc:#4fd2e6;      /* Display-Licht: Werte, aktiv */
+  --mod:#b59cff;      /* Modulation */
+  --play:#ffb45a;     /* warme LED: gespielt / Playhead */
+  --warn:#ff6a55;
+  --f:"DM Sans","Fira Sans",sans-serif;
+}
+body{background:#0a0a0b}
+.app{background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px),
+  linear-gradient(180deg,#26282d 0%,#1b1d21 55%,#17181b 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+/* Seitenwangen: eloxiertes Aluminium mit geometrischer Gravur (statt Holz) */
+.app:before,.app:after{content:"";position:absolute;top:0;bottom:0;width:10px;z-index:5;
+  background:repeating-linear-gradient(0deg,#2b2e34 0 6px,#33373e 6px 7px),linear-gradient(90deg,#3a3e46,#1f2126);
+  box-shadow:inset -1px 0 0 rgba(0,0,0,.6),inset 1px 0 0 rgba(255,255,255,.08)}
+.app:before{left:0}.app:after{right:0}
+.hdr,.bar2{background:linear-gradient(180deg,#2a2d33,#1f2126);border-bottom:1px solid #0d0e10;box-shadow:0 1px 0 rgba(255,255,255,.05)}
+.logo .mark{background:none;border:1.5px solid var(--play);transform:rotate(45deg);width:18px;height:18px;border-radius:3px;box-shadow:0 0 8px rgba(255,180,90,.35)}
+.logo b{letter-spacing:.16em;font-weight:700}
+.tabs{background:#141518;border-bottom:1px solid #0b0c0d}
+.tab{color:var(--t3);letter-spacing:.14em;font-size:11px}
+.tab.on{color:var(--n5);border-bottom:2px solid var(--play);text-shadow:0 0 10px rgba(255,180,90,.35)}
+.tab .dot{background:var(--play);box-shadow:0 0 6px var(--play)}
+/* Funktionsbereiche: gravierte Rahmen, Titel mittig wie auf einer Frontplatte */
+.sec{background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(0,0,0,.08));border:1px solid #0d0e10;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 0 0 1px rgba(255,255,255,.02);border-radius:4px}
+.sec>.ttl{background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,0));border-bottom:1px solid rgba(0,0,0,.5);box-shadow:0 1px 0 rgba(255,255,255,.04);justify-content:center;position:relative}
+.ttl h3{font-size:11.5px;letter-spacing:.22em;color:#d9d5cc;font-weight:600}
+.ttl .sub{font-size:10px;letter-spacing:.04em;margin-left:8px}
+.ttl .pw{margin-right:4px}
+.ttl>.seg,.ttl>.btn{position:absolute;right:8px}
+/* Tasten: Metall-Taster mit Kante; "an" = warme LED */
+.btn{background:linear-gradient(180deg,#3a3d44,#2a2c31);border:1px solid #0c0d0f;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 1px 1px rgba(0,0,0,.5);color:#e4e0d8;border-radius:3px}
+.btn.pri{background:linear-gradient(180deg,#ffc27a,#e89a45);color:#2a1806;border-color:#7a4a17;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 0 10px rgba(255,170,80,.25)}
+.btn.on{color:var(--play);border-color:#0c0d0f;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(255,180,90,.5)}
+.btn.warn{background:linear-gradient(180deg,#3a2a29,#2a1e1d);color:var(--warn);border-color:#4d221c}
+.seg{background:#101113;border:1px solid #0a0a0b;box-shadow:inset 0 1px 2px rgba(0,0,0,.6);border-radius:3px}
+.seg span{border-right:1px solid #0a0a0b;color:var(--t3)}
+.seg span.on{background:linear-gradient(180deg,#3a3d44,#2b2d32);color:var(--play);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.sel,.num,.preset{background:#0f1012;border:1px solid #0a0a0b;box-shadow:inset 0 1px 3px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.05);border-radius:3px;color:#e9e6df}
+.preset .nm{border-color:#202227}
+.sel:after{border-top-color:var(--play)}
+.fld label,.kn .l{color:#bdb8ae;letter-spacing:.08em;text-transform:uppercase;font-size:9px}
+.kn .v{color:var(--acc);font-family:"DM Sans";font-size:10px;text-shadow:0 0 6px rgba(79,210,230,.4)}
+.chk i{background:#0f1012;border-color:#0a0a0b;box-shadow:inset 0 1px 2px rgba(0,0,0,.7)}
+.chk i.on{background:radial-gradient(circle,#ffd39a,#ff9a3a 60%,#a35a14);box-shadow:0 0 6px rgba(255,170,80,.7);border-color:#6b3a10;border-radius:50%}
+.pw{background:#0f1012;box-shadow:inset 0 1px 2px rgba(0,0,0,.8)}
+.pw.on{background:#2b1d0f}.pw.on:after{background:radial-gradient(circle,#ffe0b3,#ff9f40);box-shadow:0 0 6px #ff9f40}
+/* gravierte Eck-Markierungen (geometrische Identität) */
+.sec{position:relative}.sec:before{content:"";position:absolute;right:6px;top:6px;width:10px;height:10px;border-top:1px solid rgba(255,180,90,.35);border-right:1px solid rgba(255,180,90,.35)}
+/* Displays: eingelassene Glasflächen mit leichtem Leuchten */
+.grid{background:#07090b;border:1px solid #000;border-radius:3px;box-shadow:inset 0 2px 8px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.06)}
+.dock{background:linear-gradient(180deg,#202227,#17181b);border-top:1px solid #0b0c0d}
+.lfoq{border-color:#3b3550;background:#121216;color:#cbbcff}
+.leds .led.on{background:var(--play);box-shadow:0 0 6px var(--play)}
+.drawer{background:linear-gradient(180deg,#24262b,#1a1b1f);border-top:1px solid #0b0c0d}
+.hint{color:#7d7972}
+.tag.new{background:rgba(255,180,90,.12);color:var(--play)}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const P=new URLSearchParams(location.search).get('p')||'generator';
+const knob=(l,v,pct,opt={})=>{ // D1.1: gefräster Metallregler mit Rändelung, Wert als Display-Bogen, Modulation als äußerer Ring
+  const id='k'+Math.random().toString(36).slice(2,8);
+  const a0=-135,a1=135,cx=22,cy=22;
+  const P=(r,a)=>[cx+r*Math.sin(a*Math.PI/180),cy-r*Math.cos(a*Math.PI/180)];
+  const arc=(f,t,r)=>{const [x0,y0]=P(r,f),[x1,y1]=P(r,t);return `M${x0} ${y0} A${r} ${r} 0 ${Math.abs(t-f)>180?1:0} ${t>f?1:0} ${x1} ${y1}`};
+  const av=a0+(a1-a0)*pct, from=opt.bi?0:a0;
+  let s=`<svg viewBox="0 0 44 44" style="width:44px;height:44px"><defs>
+   <radialGradient id="${id}c" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#f4f2ee"/><stop offset=".45" stop-color="#b9b6b0"/><stop offset="1" stop-color="#5d5b57"/></radialGradient>
+   <radialGradient id="${id}s" cx="50%" cy="50%" r="50%"><stop offset=".7" stop-color="rgba(0,0,0,.55)"/><stop offset="1" stop-color="rgba(0,0,0,0)"/></radialGradient>
+   <linearGradient id="${id}e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2c30"/><stop offset="1" stop-color="#0d0d0f"/></linearGradient></defs>`;
+  s+=`<path d="${arc(a0,a1,20)}" stroke="#0c0d0f" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  if(Math.abs(av-from)>1) s+=`<path d="${arc(Math.min(from,av),Math.max(from,av),20)}" stroke="#4fd2e6" stroke-width="2.2" fill="none" stroke-linecap="round" style="filter:drop-shadow(0 0 2px rgba(79,210,230,.8))"/>`;
+  if(opt.mod){s+=`<path d="${arc(a0+(a1-a0)*opt.mod[0],a0+(a1-a0)*opt.mod[1],21.6)}" stroke="#b59cff" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;
+    if(opt.live!=null){const [lx,ly]=P(21.6,a0+(a1-a0)*opt.live);s+=`<circle cx="${lx}" cy="${ly}" r="1.6" fill="#fff"/>`}}
+  s+=`<circle cx="22" cy="23" r="16.5" fill="url(#${id}s)"/>`;
+  // Rändelung
+  let kn='';for(let i=0;i<36;i++){const [x0,y0]=P(15.2,i*10),[x1,y1]=P(16.2,i*10);kn+=`M${x0} ${y0}L${x1} ${y1}`}
+  s+=`<circle cx="22" cy="22" r="16" fill="url(#${id}e)"/><path d="${kn}" stroke="#4a4c52" stroke-width=".9"/>`;
+  s+=`<circle cx="22" cy="22" r="11.5" fill="url(#${id}c)" stroke="#2a2a2c" stroke-width=".6"/>`;
+  const [px,py]=P(10,av),[qx,qy]=P(4,av);
+  s+=`<line x1="${qx}" y1="${qy}" x2="${px}" y2="${py}" stroke="#151517" stroke-width="2" stroke-linecap="round"/></svg>`;
+  return `<div class="kn" style="width:62px">${s}<div class="v">${v}</div><div class="l">${l}</div></div>`;};
+const sel=(l,v,w)=>`<div class="fld">${l?`<label>${l}</label>`:''}<div class="sel" style="${w?`min-width:${w}px`:''}">${v}</div></div>`;
+const num=(l,v,u)=>`<div class="fld"><label>${l}</label><div class="num">${v}${u?`<i>${u}</i>`:'<i>▴▾</i>'}</div></div>`;
+const seg=(items,on)=>`<div class="seg">${items.map((t,i)=>`<span class="${i===on?'on':''}">${t}</span>`).join('')}</div>`;
+const chk=(t,on)=>`<span class="chk"><i class="${on?'on':''}"></i>${t}</span>`;
+const sec=(title,sub,body,opt={})=>`<div class="sec ${opt.off?'off':''}" style="${opt.style||''}"><div class="ttl">${opt.pw!==undefined?`<span class="pw ${opt.pw?'on':''}"></span>`:''}<h3>${title}</h3>${sub?`<span class="sub">${sub}</span>`:''}<span class="sp"></span>${opt.right||''}</div><div class="bd" style="${opt.bstyle||''}">${body}</div></div>`;
+const wave=(c)=>`<svg viewBox="0 0 26 12"><path d="${c}" stroke="#a78bfa" stroke-width="1.4" fill="none"/></svg>`;
+const gearSvg=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`;
+
+const tabsList=['GENERATOR','KOSMOS','DIALOG','STIMMEN','AKKORDE','MATRIX'];
+const activeTab={generator:0,arp:0,lfo:0,kosmos:1,dialog:2,stimmen:3,akkorde:4,matrix:5,einstellungen:6}[P];
+
+function frame(main,drawer=''){
+ return `<div class="app">
+ <div class="hdr">
+  <div class="logo"><div class="mark"></div><div><b>FRACTALKEYS</b><small>by Fractaluc · Hitech / Psy</small></div></div>
+  <div class="hgrp">${sel('Grundton','F♯',58)}${sel('Skala','Phrygisch',104)}${sel('Tasten','Einrasten',92)}</div>
+  <div class="vsep"></div>
+  <div class="hgrp">${num('Notenlänge','100','%')}${num('Oktave','0')}${sel('Grundton aus','Erste Taste',96)}${num('Kanal','1')}</div>
+  <span class="sp"></span>
+  <div class="leds"><span class="tag new">NEU</span><span><span class="led on"></span>IN</span><span><span class="led on"></span>OUT</span></div>
+  <div class="vsep"></div>
+  <div class="hgrp" style="align-items:center">${chk('Vorhören',false)}<span style="width:8px"></span>${num('Lautst.','60','%')}</div>
+ </div>
+ <div class="bar2">
+  <span class="hint" style="color:var(--t3);font-size:9.5px;letter-spacing:.06em">TASTE SPIELT</span>${seg(['Noten','Akkorde','Pattern'],0)}
+  <span style="width:8px"></span>
+  <div class="preset"><span class="a">‹</span><span class="nm">Rolling Phrygian 01 <small>· Bassline</small></span><span class="a">›</span></div>
+  <span class="btn ghost">Presets…</span><span class="btn ghost">Speichern</span><span class="btn ghost">MIDI laden</span>
+  <span class="sp"></span>
+  <span class="btn warn">PANIC</span>
+ </div>
+ <div class="tabs">${tabsList.map((t,i)=>`<div class="tab ${i===activeTab?'on':''}">${t}${i===0?'<span class="dot"></span>':''}</div>`).join('')}<span class="sp"></span><div class="gear ${activeTab===6?'on':''}">${gearSvg}EINSTELLUNGEN</div></div>
+ <div class="main">${main}</div>
+ ${drawer}
+ <div class="dock">
+  <span class="btn sm ${P==='arp'?'on':''}"><span class="pw on" style="transform:scale(.8)"></span>ARP ${P==='arp'?'▾':'▴'}</span>
+  <span class="btn sm ${P==='lfo'?'on':''}">LFO ${P==='lfo'?'▾':'▴'}</span>
+  <span class="hint" style="margin-left:8px">LFO auf einen Regler ziehen = modulieren</span>
+  <span class="sp"></span>
+  <span class="lfoq"><span class="grip"></span>LFO 1 ${wave('M0 6 Q3 0 6.5 6 T13 6 T19.5 6 T26 6')}</span>
+  <span class="lfoq"><span class="grip"></span>LFO 2 ${wave('M0 10 L0 3 L6 3 L6 8 L12 8 L12 2 L18 2 L18 9 L26 9')}</span>
+  <span class="lfoq"><span class="grip"></span>LFO 3 ${wave('M0 11 L13 1 L13 11 L26 1')}</span>
+  <span class="lfoq"><span class="grip"></span>LFO 4 ${wave('M0 6 L6 1 L13 11 L19 1 L26 6')}</span>
+ </div></div>`;}
+
+/* ---------- Pianoroll ---------- */
+function roll(w,h,notes,opt={}){
+ const rows=opt.rows||12, steps=opt.steps||32, cw=(w-40)/steps, rh=h/rows;
+ const names=['G4','F♯4','E4','D4','C♯4','B3','A3','G3','F♯3','E3','D3','C♯3'];
+ let s=`<svg width="${w}" height="${h}" style="display:block">`;
+ for(let r=0;r<rows;r++){const root=(names[r]||'').startsWith('F♯');s+=`<rect x="40" y="${r*rh}" width="${w-40}" height="${rh}" fill="${root?'#121821':(r%2?'#0c0f14':'#0e1218')}"/>`;
+  s+=`<text x="34" y="${r*rh+rh*0.68}" fill="${root?'#9aa4b5':'#5f6a7b'}" font-size="9.5" text-anchor="end" font-family="DM Sans">${names[r]||''}</text>`}
+ for(let i=0;i<=steps;i++){const bar=i%16===0,beat=i%4===0;s+=`<line x1="${40+i*cw}" y1="0" x2="${40+i*cw}" y2="${h}" stroke="${bar?'#3a4454':beat?'#262e3a':'#161b23'}" stroke-width="${bar?1.4:1}"/>`}
+ if(opt.loopFrom!=null){s+=`<rect x="${40+opt.loopFrom*cw}" y="0" width="${(steps-opt.loopFrom)*cw}" height="${h}" fill="#000" opacity=".45"/>`}
+ notes.forEach(n=>{const [st,len,row,vel,col]=n;s+=`<rect x="${40+st*cw+1}" y="${row*rh+2}" width="${len*cw-2}" height="${rh-4}" rx="2.5" fill="${col||'#4fd2e6'}" style="filter:drop-shadow(0 0 3px rgba(79,210,230,.55))" opacity="${0.45+0.55*(vel??1)}"/>`});
+ if(opt.sel){const [a,b]=opt.sel;s+=`<rect x="${40+a*cw}" y="0" width="${(b-a)*cw}" height="${h}" fill="#45c7f0" opacity=".06"/><rect x="${40+a*cw}" y="0.5" width="${(b-a)*cw}" height="${h-1}" fill="none" stroke="#45c7f0" stroke-opacity=".5" stroke-dasharray="3 3"/>`}
+ if(opt.ph!=null){s+=`<line x1="${40+opt.ph*cw}" y1="0" x2="${40+opt.ph*cw}" y2="${h}" stroke="#ffb648" stroke-width="1.5"/>`}
+ return s+'</svg>';}
+function velLane(w,h,notes,steps=32){const cw=(w-40)/steps;let s=`<svg width="${w}" height="${h}" style="display:block"><rect x="40" y="0" width="${w-40}" height="${h}" fill="#0c0f14"/><text x="34" y="12" fill="#5f6a7b" font-size="9" text-anchor="end" font-family="DM Sans">VEL</text>`;
+ for(let i=0;i<=steps;i+=4)s+=`<line x1="${40+i*cw}" y1="0" x2="${40+i*cw}" y2="${h}" stroke="${i%16===0?'#3a4454':'#1d232c'}"/>`;
+ notes.forEach(([st,len,row,vel])=>{const vh=(h-6)*(vel??0.8);s+=`<rect x="${40+st*cw+cw*0.3}" y="${h-vh}" width="${cw*0.4}" height="${vh}" fill="#45c7f0" opacity=".75" rx="1"/><circle cx="${40+st*cw+cw*0.5}" cy="${h-vh}" r="2.2" fill="#45c7f0"/>`});
+ return s+'</svg>';}
+const bassNotes=[[0,2,8,1],[3,1,8,.7],[5,1,8,.7],[6,2,8,1],[8,4,8,1],[12,2,7,.8],[14,1,8,.6],[16,2,8,1],[19,1,8,.7],[21,1,5,.75],[22,2,8,1],[24,4,8,1],[28,1,6,.7],[29,1,8,.6],[30,2,3,.9]];
+
+/* ---------- Seiten ---------- */
+const pages={};
+pages.generator=()=>frame(`
+ ${sec('Pattern live','Taste halten',`<div style="display:flex;align-items:center;gap:16px;height:30px">${chk('Mit Song spielen',false)}${chk('Neustart bei Taste',true)}${chk('Entwicklung live',false)}<span class="sp"></span>${num('Tempo','1/16','')}${num('Oktave','0')}${num('Swing','0','%')}</div>`,{pw:true,bstyle:'padding:6px 10px'})}
+ ${sec('Generator','',`
+  <div style="display:flex;gap:8px;align-items:center">
+   <span class="btn pri">Würfeln</span><span class="btn">Glitch</span><span class="btn">Flat</span><span class="btn">Variation ▾</span><span class="btn">Experte ▾</span>
+   <span class="vsep" style="height:20px"></span><span class="btn">Verwandeln ▾</span><span class="btn">Intervalle ▾</span><span class="btn">Blöcke tauschen</span><span class="btn">Teilen</span><span class="btn">Zusammenfügen</span>
+   <span class="sp"></span><span class="btn ghost sm">↶</span><span class="btn ghost sm">↷</span>
+  </div>
+  <div style="display:flex;gap:8px">
+   <div class="grid" style="flex:1">${roll(886,250,bassNotes,{sel:[8,12],ph:13})}${velLane(886,50,bassNotes)}</div>
+   <div style="width:170px;display:flex;flex-direction:column;gap:8px">
+    <div style="flex:1;border:1px dashed var(--acc);border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--acc);background:rgba(69,199,240,.05)"><b style="font-size:12px">MIDI-Clip</b><span class="hint" style="color:var(--t2)">hierher ziehen → DAW</span></div>
+    ${sel('Wiederholungen','4×')}<span class="btn" style="justify-content:center">MIDI speichern…</span>
+   </div>
+  </div>
+  <div style="display:flex;gap:16px;align-items:center;height:26px;padding:0 4px;background:var(--n2);border-radius:4px">
+   <span class="hint">AUSWAHL</span><span>Start <b>3.1.1</b></span><span>Länge <b>1/4</b></span><span>Ton <b>F♯3</b></span><span>Velocity <b>100</b></span><span>Chance <b>100 %</b></span><span>Vel.-Streuung <b>0 %</b></span><span class="sp"></span><span class="hint">Klick: Note · Rand ziehen: Länge · ⌥: kopieren</span>
+  </div>`,{right:seg(['Lead','Bassline','Schnelle Melodie'],1),bstyle:'gap:8px'})}
+ ${sec('Rhythmus & Töne','',`<div style="display:flex;gap:16px;align-items:flex-start">
+   <div style="display:grid;grid-template-columns:repeat(2,auto);gap:6px 8px">${sel('Phrase','2 Beats',100)}${sel('Länge','16 Steps',100)}${sel('Wiederholung','Gleich',100)}${sel('Töne','Ein Ton',100)}</div>
+   <div class="vsep" style="height:64px"></div>
+   <div class="knobs">${knob('Stufe','4 · 1/16',.6)}${knob('Staccato','35 %',.35)}${knob('Sprünge','30 %',.3,{mod:[.3,.62],live:.48})}${knob('Umfang','1 Okt.',.25)}${knob('Tiefste Okt.','0',.5,{bi:true})}${knob('Akzente','30 %',.3)}${knob('Glide','aus',0)}${knob('Glide-Anteil','40 %',.4)}</div>
+   <span class="more" style="margin-top:20px">Mehr ▸</span>
+  </div>`,{bstyle:'padding:8px 10px'})}
+`);
+pages.arp=()=>{
+ const steps=16, actions=['Weiter','Weiter','Gleich','Zufall','Weiter','Okt+','Weiter','Pause','Weiter','Zurück','Weiter','Akkord','Weiter','Gleich','Spiegel','Weiter'];
+ const vel=[1,.45,.7,.45,.95,.45,.7,0,1,.45,.7,.45,.9,.5,.75,.4];
+ const chance=[1,1,1,.6,1,1,.8,1,1,1,1,.5,1,1,1,.7];
+ let cols='';for(let i=0;i<steps;i++){const on=i<12, pl=i===4;
+  cols+=`<div style="display:flex;flex-direction:column;gap:4px;opacity:${on?1:.32}">
+   <div style="height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;color:${pl?'#0c0f14':'var(--t2)'};background:${pl?'var(--play)':'var(--n2)'};border-radius:3px;font-weight:700">${i+1}</div>
+   <div style="height:26px;display:flex;align-items:center;justify-content:center;font-size:10px;background:var(--n2);border:1px solid var(--n3);border-radius:3px;color:${actions[i]==='Pause'?'var(--t3)':'var(--n5)'}">${actions[i]}</div>
+   <div style="height:22px;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--t2);background:var(--n0);border:1px solid var(--n3);border-radius:3px">${i===5?'1/32':'–'}</div>
+   ${['chance','vel'].map(k=>{const v=k==='vel'?vel[i]:chance[i];const c=k==='vel'?'#45c7f0':'#45c7f0';return `<div style="height:${k==='vel'?54:38}px;background:var(--n0);border:1px solid var(--n3);border-radius:3px;position:relative;display:flex;align-items:flex-end;padding:2px">${v>0?`<div style="width:100%;height:${v*100}%;background:${c};opacity:${k==='vel'?.85:.5};border-radius:2px"></div><span style="position:absolute;top:2px;left:0;right:0;text-align:center;font-size:9px;color:var(--n5)">${k==='vel'?Math.round(v*127):Math.round(v*100)}</span>`:`<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--t3);border:1px dashed var(--n4);border-radius:3px;margin:3px">–</span>`}</div>`}).join('')}
+   <div style="height:22px;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--n5);background:var(--n0);border:1px solid var(--n3);border-radius:3px">${i===5?'+1':'0'}</div>
+   <div style="height:26px;background:var(--n0);border:1px solid var(--n3);border-radius:3px;padding:3px"><div style="height:100%;width:${[50,50,90,50,30,50,50,50,120,50,50,50,50,50,50,50][i]/1.5}%;background:${[2,8].includes(i)?'#45c7f0':'transparent'};border:${[2,8].includes(i)?'0':'1px dashed #2e3643'};border-radius:2px"></div></div>
+  </div>`}
+ const labels=[['STEP',18],['AKTION',26],['TEMPO',22],['CHANCE',38],['VELOCITY',54],['OKTAVE',22],['LÄNGE',26]];
+ const drawer=`<div class="drawer" style="height:400px;padding:12px 16px;display:flex;flex-direction:column;gap:8px">
+  <div style="display:flex;align-items:center;gap:8px"><span class="pw on"></span><h3 style="font-size:11px;letter-spacing:.1em">ARP</h3><span class="hint">· Step-Sequenzer</span><span class="sp"></span>${seg(['Global','Pattern','Transpose','Playback','Retrigger'],0)}<span class="vsep" style="height:20px"></span><span class="btn sm">Werkzeuge ▾</span><span class="btn sm pri">Randomize</span><span class="btn sm">Evolve</span></div>
+  <div style="display:flex;gap:8px">
+   <div style="width:70px;display:flex;flex-direction:column;gap:4px">${labels.map(([t,h])=>`<div style="height:${h}px;display:flex;align-items:center;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:${t==='VELOCITY'?'var(--n5)':'var(--t2)'}">${t}${t==='VELOCITY'?'&nbsp;<span class="tag new">NEU</span>':''}</div>`).join('')}</div>
+   <div style="flex:1;display:grid;grid-template-columns:repeat(16,1fr);gap:4px">${cols}</div>
+  </div>
+  <div style="display:flex;gap:16px;align-items:flex-end"><div class="knobs" style="height:auto">${knob('Tempo','1/16',.6)}${knob('Gate','50 %',.5)}${knob('Oktaven','2',.4)}${knob('Chance','100 %',1)}${knob('Steps','12',.7)}</div><span class="sp"></span><span class="hint" style="max-width:300px">VELOCITY: leer gestrichelt = Anschlag der Taste (wie bisher). Ziehen = malen, Doppelklick = zurück.</span></div>
+ </div>`;
+ return pages.generator().replace('<div class="dock">',drawer+'<div class="dock">');};
+pages.lfo=()=>{
+ let curve='M0 150 ';const W=610,H=170;for(let x=0;x<=W;x+=4){const p=x/W;const y=H/2-Math.sin(p*Math.PI*2)*H*0.4*(p<.5?1:0.6)+ (p>.5?Math.sin(p*Math.PI*8)*8:0);curve+=(x?'L':'M')+x+' '+y.toFixed(1)+' '}
+ const grid=Array.from({length:17},(_,i)=>`<line x1="${i*W/16}" y1="0" x2="${i*W/16}" y2="${H}" stroke="${i%4===0?'#2e3643':'#181d26'}"/>`).join('')+Array.from({length:5},(_,i)=>`<line x1="0" y1="${i*H/4}" x2="${W}" y2="${i*H/4}" stroke="${i===2?'#2e3643':'#181d26'}"/>`).join('');
+ const drawer=`<div class="drawer" style="height:330px;padding:12px 16px;display:flex;gap:16px">
+  <div style="width:150px;display:flex;flex-direction:column;gap:6px">${[1,2,3,4].map(i=>`<div style="height:30px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:4px;background:${i===1?'rgba(167,139,250,.14)':'var(--n2)'};border:1px solid ${i===1?'var(--mod)':'var(--n3)'};color:${i===1?'var(--mod)':'var(--t2)'};font-weight:600"><span class="pw ${i<4?'on':''}" style="transform:scale(.8)"></span>LFO ${i}<span class="sp"></span><span style="font-size:10px;color:var(--t3)">${['3 Ziele','1 Ziel','1 Ziel','–'][i-1]}</span></div>`).join('')}
+   <div class="hint" style="margin-top:6px">Ziehen am Griff unten rechts auf einen Regler = modulieren</div></div>
+  <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+   <div style="display:flex;gap:8px;align-items:flex-end">${sel('Form','Eigene Kurve',120)}${sel('Modus','Frei (zum Song)',130)}${sel('Tempo','1 Takt',80)}${chk('Unipolar',false)}<span class="sp"></span><span class="btn sm">Vorlagen ▾</span><span class="btn sm">Spiegeln</span><span class="btn sm">Raster 16 × 4</span></div>
+   <div class="grid" style="height:${H}px"><svg width="${W}" height="${H}" style="display:block">${grid}<path d="${curve} L${W} ${H} L0 ${H} Z" fill="#a78bfa" opacity=".08"/><path d="${curve}" stroke="#a78bfa" stroke-width="2" fill="none"/>
+    ${[[0,H/2],[W*.25,H*.1],[W*.5,H/2],[W*.75,H*.7],[W,H/2]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4.5" fill="#0c0f14" stroke="#a78bfa" stroke-width="1.6"/>`).join('')}
+    <line x1="${W*.37}" y1="0" x2="${W*.37}" y2="${H}" stroke="#ffb648" stroke-opacity=".5"/><circle cx="${W*.37}" cy="${H/2-Math.sin(.37*Math.PI*2)*H*.4}" r="5" fill="#ffb648"/></svg></div>
+  </div>
+  <div style="width:250px;display:flex;flex-direction:column;gap:8px">
+   <div class="knobs" style="flex-wrap:wrap;height:auto;gap:6px 4px">${knob('Tiefe','100 %',1)}${knob('Offset','0',.5,{bi:true})}${knob('Phase','0°',0)}${knob('Smooth','0 %',0)}${knob('Delay','0 Beats',0)}${knob('Rise','1 Beat',.12)}${knob('Zufall','0 %',0)}${knob('Stufen','aus',0)}</div>
+   <div style="border-top:1px solid var(--n3);padding-top:6px;display:flex;gap:4px">${knob('Tempo alle','1,00×',.5,{bi:true})}${knob('Versatz','0 %',0)}</div>
+  </div></div>`;
+ return pages.generator().replace('<div class="dock">',drawer+'<div class="dock">');};
+
+pages.kosmos=()=>{
+ const N=12,R=150,cx=200,cy=175;let pts=[];for(let i=0;i<N;i++){const a=i/N*Math.PI*2-Math.PI/2;pts.push([cx+R*Math.cos(a),cy+R*Math.sin(a)])}
+ let star='';for(let i=0;i<N;i++){const j=(i+5)%N;star+=`<line x1="${pts[i][0]}" y1="${pts[i][1]}" x2="${pts[j][0]}" y2="${pts[j][1]}" stroke="#45c7f0" stroke-opacity="${i===3?1:.55}" stroke-width="${i===3?2.4:1.3}"/>`}
+ const nodes=pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${i===3?7:4.5}" fill="${i===3?'#ffb648':'#0c0f14'}" stroke="${i===3?'#ffb648':'#45c7f0'}" stroke-width="1.5"/><text x="${cx+(R+18)*Math.cos(i/N*Math.PI*2-Math.PI/2)}" y="${cy+(R+18)*Math.sin(i/N*Math.PI*2-Math.PI/2)+3}" fill="#5f6a7b" font-size="9.5" text-anchor="middle" font-family="DM Sans">${['F♯','G','A','B','C♯','D','E','F♯','G','A','B','C♯'][i]}</text>`).join('');
+ return frame(`<div class="rowz" style="flex:1">
+  ${sec('Muster','',`${sel('Art','Stern · 8 Mutter-Skalen',200)}${sel('Skalen-Modus','Strict',200)}${seg(['Pol +','Pol −'],0)}<div class="hint">Strahl wählen: auf einen Punkt im Stern klicken</div>
+   <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">${chk('Eigene Taste hören',false)}${chk('Cluster weich',true)}</div>`,{style:'width:230px'})}
+  ${sec('Stern','Quarten · Strahl 4',`<div style="flex:1;display:flex;align-items:center;justify-content:center"><svg width="400" height="350">${star}${nodes}<circle cx="${cx}" cy="${cy}" r="5" fill="#ffb648"/></svg></div>
+   <div style="display:flex;gap:4px">${['1 Spirale','2 Mutter-Skalen','3 Spiegel','4 Quarten','5 Dur & Moll','6 Terz-DNA','7 Torus'].map((t,i)=>`<span class="btn sm ${i===3?'on':''}" style="flex:1;justify-content:center">${t}</span>`).join('')}</div>`,{style:'flex:1'})}
+  <div style="width:250px;display:flex;flex-direction:column;gap:8px">
+   ${sec('Akkord-Ebene','',`${sel('Art','Dreiklang',200)}${sel('Dichte','Nur betonte (Viertel)',200)}${seg(['Über der Note','Unter der Note'],0)}`,{pw:false,off:true})}
+   <div style="border:1px dashed var(--acc);border-radius:6px;height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--acc);background:rgba(69,199,240,.05)"><b>MIDI-Clip</b><span class="hint" style="color:var(--t2)">hierher ziehen → DAW</span></div>
+   <span class="btn" style="justify-content:center">MIDI speichern…</span>
+  </div></div>
+  ${sec('Kosmos-Spieler','eine Taste genügt',`<div style="display:flex;gap:16px;align-items:flex-start"><div style="display:grid;grid-template-columns:repeat(3,auto);gap:6px 8px">${sel('Figur','Linear',110)}${sel('Richtung','Hoch',110)}${sel('Rhythmus','Gerade',110)}</div><div class="vsep" style="height:64px"></div><div class="knobs">${knob('Tempo','1/16',.6)}${knob('Länge','16',.5)}${knob('Oktaven','2',.4)}${knob('Chaos','0 %',0)}${knob('Entwicklung','20 %',.2,{mod:[.2,.5],live:.31})}${knob('Dichte','100 %',1)}${knob('Gate','60 %',.6)}${knob('Swing','0 %',0)}</div><span class="sp"></span><span class="btn pri" style="margin-top:18px">Neues Motiv</span></div>`,{pw:true,bstyle:'padding:8px 10px'})}`);};
+
+pages.dialog=()=>{
+ const call=[[0,2,6,.9],[2,1,5,.8],[3,1,4,.8],[4,4,6,1],[10,2,3,.8],[12,4,6,1]];
+ const resp=[[16,2,4,.9,'#ffb648'],[18,1,5,.8,'#ffb648'],[19,1,6,.8,'#ffb648'],[20,4,4,1,'#ffb648'],[26,2,7,.8,'#ffb648'],[28,4,6,1,'#ffb648']];
+ return frame(`<div class="rowz">
+  ${sec('Dialog','',`<div style="display:flex;gap:16px;align-items:flex-start">${seg(['Antwort','Wege','Gegenstimme live'],0)}${sel('Antwort-Art','Gegenrichtung (Umkehrung)',190)}${sel('Phrasen-Länge','1 Takt',90)}${sel('Tempo','1/16',70)}<span class="sp"></span>${chk('Eigene Noten hören',true)}</div>
+   <div class="knobs">${knob('Aufräumen','70 %',.7)}${knob('Chaos','30 %',.3)}${knob('Entwicklung','40 %',.4)}${knob('Antwort-Okt.','0',.5,{bi:true})}<span class="vsep" style="height:50px;margin:0 8px"></span><div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">${chk('Einfrieren',false)}${sel('Export','Complete',110)}</div><div style="margin-top:20px">${chk('2 Spuren',true)}</div></div>`,{pw:true,style:'flex:1'})}
+ </div>
+ ${sec('Frage & Antwort','du spielst · das Plugin antwortet',`<div style="display:flex;gap:16px;font-size:11px;color:var(--t2)"><span><span class="led" style="background:#45c7f0"></span>deine Phrase</span><span><span class="led" style="background:#ffb648"></span>Antwort</span></div><div class="grid" style="flex:1">${roll(1052,300,[...call,...resp],{ph:21})}</div>`,{style:'flex:1'})}
+ `);};
+
+pages.stimmen=()=>{
+ const voices=[['Stimme 1','Melodie','1/16','16',true,'#45c7f0',[[0,2,4],[3,1,3],[4,2,5],[8,2,4],[12,3,2]]],['Stimme 2','Gegenstimme','1/8','12',true,'#45c7f0',[[0,4,6],[6,2,5],[8,4,7]]],['Stimme 3','Ruf & Antwort','1/16','16',true,'#45c7f0',[[2,1,2],[5,1,1],[10,2,2],[13,1,3]]],['Stimme 4','Bass-Puls','1/4','4',false,'#45c7f0',[]],['Stimme 5','Glitzer','1/32','16',false,'#45c7f0',[]]];
+ const lane=(n,on)=>{let s=`<svg width="520" height="40"><rect width="520" height="40" fill="#0c0f14"/>`;for(let i=0;i<=16;i++)s+=`<line x1="${i*32.5}" y1="0" x2="${i*32.5}" y2="40" stroke="${i%4===0?'#262e3a':'#151a21'}"/>`;n.forEach(([a,l,r])=>s+=`<rect x="${a*32.5+1}" y="${r*4.6+2}" width="${l*32.5-2}" height="6" rx="2" fill="#45c7f0" opacity="${on?.9:.3}"/>`);s+=`<line x1="${7.3*32.5}" y1="0" x2="${7.3*32.5}" y2="40" stroke="#ffb648" stroke-opacity="${on?.8:0}"/>`;return s+'</svg>'};
+ return frame(`<div class="rowz" style="flex:1">
+  ${sec('Stimmen','bis zu 5 Schichten gleichzeitig',`<div style="display:flex;gap:8px;align-items:center"><span class="btn pri">Würfeln</span><span class="btn">Mutieren</span><span class="btn">Evolve</span><span class="btn">Reset</span><span class="sp"></span>${seg(['Kreativ','Advanced'],0)}</div>
+   ${voices.map(([n,t,r,l,on,c,notes])=>`<div style="display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--n2);border-radius:4px;${on?'':'opacity:.55'}"><span class="pw ${on?'on':''}"></span><b style="width:62px;font-size:11.5px;white-space:nowrap">${n}</b><span style="width:92px;color:var(--t2);font-size:11px">${t}</span>${num('Tempo',r)}${num('Loop',l)}<div class="grid">${lane(notes,on)}</div><span class="btn sm ghost">M</span><span class="btn sm ghost">S</span><span class="btn sm ghost">🔒</span><span class="num" style="min-width:36px">K${voices.indexOf(voices.find(v=>v[0]===n))+1}</span></div>`).join('')}
+  `,{pw:true,style:'flex:1'})}
+  ${sec('Zusammenspiel','',`${sel('Aktivität','Ruf & Antwort',200)}${sel('Wechsel alle','2 Takte',200)}${sel('Verfahren','Markov-Kette',200)}<div class="knobs" style="flex-wrap:wrap;height:auto;gap:6px 0">${knob('Harmonie','70 %',.7)}${knob('Spannung','30 %',.3)}${knob('Dichte','50 %',.5,{mod:[.5,.75],live:.6})}${knob('Pausen','20 %',.2)}${knob('Evolution','40 %',.4)}${knob('Chaos','25 %',.25)}${knob('Tempo alle','1×',.5,{bi:true})}${knob('Stille','10 %',.1)}</div><span class="more">Mehr ▸ (Gedächtnis, Rekursion, Überlappung …)</span>`,{style:'width:250px'})}
+ </div>`);};
+
+pages.akkorde=()=>{
+ const chords=[['F♯m','i',2,true],['G','♭II',1],['A','III',1],['Em','vii',2],['F♯m','i',2],['D','VI',1],['G','♭II',1,false,true]];
+ const cof=()=>{let s='<svg width="230" height="230" viewBox="-115 -115 230 230">';const names=['C','G','D','A','E','B','F♯','C♯','A♭','E♭','B♭','F'];for(let i=0;i<12;i++){const a0=(i-.5)/12*Math.PI*2-Math.PI/2,a1=(i+.5)/12*Math.PI*2-Math.PI/2;const ring=(r0,r1,f,st)=>{const p=(r,a)=>`${r*Math.cos(a)} ${r*Math.sin(a)}`;return `<path d="M${p(r0,a0)} L${p(r1,a0)} A${r1} ${r1} 0 0 1 ${p(r1,a1)} L${p(r0,a1)} A${r0} ${r0} 0 0 0 ${p(r0,a0)}Z" fill="${f}" stroke="#0c0f14" stroke-width="1.5"/>`};
+  const inKey=[1,2,3,4,5,6].includes(i);s+=ring(72,108,i===6?'rgba(255,182,72,.85)':inKey?'rgba(69,199,240,.22)':'#181d26');s+=ring(40,70,inKey?'rgba(69,199,240,.12)':'#12161d');
+  const am=(i)/12*Math.PI*2-Math.PI/2;s+=`<text x="${90*Math.cos(am)}" y="${90*Math.sin(am)+4}" text-anchor="middle" font-size="11" font-weight="600" fill="${i===6?'#0c0f14':inKey?'#e6eaf0':'#5f6a7b'}" font-family="DM Sans">${names[i]}</text>`}
+  return s+`<circle r="38" fill="#0c0f14"/><text y="4" text-anchor="middle" fill="#9aa4b5" font-size="11" font-family="DM Sans">F♯ phryg.</text></svg>`};
+ return frame(`<div class="rowz" style="flex:1">
+  <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+  ${sec('Akkordfolge','passt immer zu deiner Skala',`<div style="display:flex;gap:8px;align-items:center"><span class="btn pri">Neue Folge</span><span class="btn">Smart Mutation</span><span class="btn">Verändern ▾</span><span class="btn">Favoriten ▾</span><span class="btn">Library</span><span class="sp"></span>${seg(['Easy','Expert'],1)}</div>
+   <div style="display:flex;gap:4px;height:64px">${chords.map(([n,f,len,pl,lock])=>`<div style="flex:${len};border-radius:5px;background:${pl?'rgba(255,182,72,.16)':'var(--n2)'};border:1px solid ${pl?'var(--play)':'var(--n4)'};display:flex;flex-direction:column;justify-content:center;padding:0 10px;position:relative"><b style="font-size:15px">${n}</b><span style="color:var(--t2);font-size:10.5px">${f} · ${len*2} Beats</span>${lock?'<span style="position:absolute;right:6px;top:4px;font-size:10px;color:var(--t3)">🔒</span>':''}</div>`).join('')}</div>
+   <div style="display:flex;gap:16px;align-items:center">${chk('Akkorde hören',true)}${chk('Melodien folgen',true)}${chk('Auto-Wechsel',false)}<span class="sp"></span>${sel('','Rhythmus: Psy-Stabs (Offbeat)',210)}</div>`,{pw:true})}
+  <div style="display:flex;gap:4px">${['Klang & Länge','Melodie','Harmonie & Stil'].map((t,i)=>`<span class="btn ${i===2?'on':''}" style="flex:1;justify-content:center">${t}</span>`).join('')}</div>
+  ${sec('Harmonie & Stil','',`<div style="display:flex;gap:16px;align-items:flex-start"><div style="display:flex;flex-direction:column;gap:6px">${sel('Harmony Style','Dark Psy',170)}${sel('Orgelpunkt','Grundton',170)}</div><div class="vsep" style="height:64px"></div><div class="knobs">${knob('Complexity','50 %',.5,{bi:true})}${knob('Bogen','40 %',.4)}${knob('Rhythmus-Var.','20 %',.2)}${knob('Mutation','50 %',.5)}${knob('Überraschung','30 %',.3)}${knob('Spannung','60 %',.6,{mod:[.6,.85],live:.7})}${knob('Evolution','20 %',.2)}</div></div>`,{bstyle:'padding:8px 10px'})}
+  ${sec('Kreativ','wirkt nur beim Neu-Würfeln',`<div class="knobs">${knob('Farbig','30 %',.3)}${knob('Mut','20 %',.2)}${knob('Chaos','10 %',.1)}${knob('Akkord-Länge','2 Beats',.4)}</div>`,{bstyle:'padding:8px 10px'})}
+  </div>
+  ${sec('Quintenkreis','',`<div style="display:flex;justify-content:center">${cof()}</div><div class="hint" style="text-align:center">Klick = Akkord anhören · Ziehen in die Folge = einfügen</div>${seg(['Quintenkreis','Tonnetz'],0)}`,{style:'width:260px'})}
+ </div>`);};
+
+pages.matrix=()=>{
+ const rows=[['LFO 1','Kosmos: Entwicklung','+30 %',.65,'Bipolar',0,false],['LFO 2','Generator: Sprünge','+32 %',.66,'Wie LFO',.3,false],['LFO 1','Velocity','−20 %',.4,'Unipolar',0,false],['LFO 3','MIDI CC 74 (Cutoff)','+80 %',.9,'Wie LFO',-.4,false],['LFO 1','Akkorde: Spannung','+25 %',.62,'Bipolar',0,true],['LFO 4','Stimmen: Dichte','+25 %',.62,'Wie LFO',0,false],['—','','',.5,'',0,false],['—','','',.5,'',0,false]];
+ return frame(`<div class="rowz" style="flex:1">
+  ${sec('Modulationen','alle Verbindungen auf einen Blick',`<table class="mx"><tr><th style="width:28px"></th><th>Quelle</th><th>Ziel</th><th>Stärke</th><th></th><th>Polarität</th><th>Kurve</th><th style="width:60px">Aktiv</th><th></th></tr>
+   ${rows.map(([s,t,a,v,p,c,byp],i)=>`<tr style="${s==='—'?'opacity:.35':''}${byp?';filter:saturate(.1);opacity:.55':''}"><td style="color:var(--t3)">${i+1}</td><td>${s==='—'?'<span class="hint">leer – LFO hierher ziehen</span>':`<span class="tag">${s}</span>`}</td><td>${t}</td><td><div class="amt">${s==='—'?'':`<b style="left:${v>=.5?50:v*100}%;width:${Math.abs(v-.5)*100}%"></b>`}</div></td><td style="font-variant-numeric:tabular-nums;width:50px">${a}</td><td>${p?`<span class="sel" style="min-width:86px;height:22px">${p}</span>`:''}</td><td>${s==='—'?'':`<svg width="40" height="18"><path d="M2 16 Q ${20+c*18} ${8-c*8} 38 2" stroke="#a78bfa" fill="none" stroke-width="1.5"/></svg>`}</td><td>${s==='—'?'':`<span class="pw ${byp?'':'on'}"></span>`}</td><td style="color:var(--t3)">${s==='—'?'':'✕'}</td></tr>`).join('')}</table>
+   <div class="hint" style="margin-top:4px">Aktiv aus = überbrückt (Stärke bleibt erhalten, Zeile entsättigt)</div>`,{style:'flex:1'})}
+ </div>
+ ${sec('Global','',`<div style="display:flex;gap:16px;align-items:center"><div class="knobs" style="height:auto">${knob('Modulation global','100 %',.5)}${knob('Glätten','0 %',0)}</div><span class="sp"></span><span class="btn" style="border-color:var(--warn);color:var(--warn)">Alle Modulationen entfernen</span></div>`,{bstyle:'padding:8px 10px'})}
+ `);};
+
+pages.einstellungen=()=>frame(`<div class="rowz" style="flex:1;align-items:flex-start">
+  ${sec('Tempo & Host','',`${chk('Tempo vom Host (DAW)',true)}<div class="knobs" style="height:auto;opacity:.4">${knob('Eigenes Tempo','140 BPM',.4)}</div><div class="hint">Aus: FractalKeys läuft mit eigenem Tempo, auch ohne laufenden Song.</div>`,{style:'flex:1'})}
+  ${sec('Oberfläche','',`${chk('Tooltips anzeigen',true)}<div style="display:flex;gap:8px;align-items:center">${chk('Animationen (Playhead, LFO-Punkt, MIDI-LEDs)',true)}<span class="tag new">NEU</span></div>${sel('Größe des Fensters','100 %',120)}<div class="hint">Animationen abschaltbar, z. B. für schwächere Rechner.</div>`,{style:'flex:1'})}
+  ${sec('Standard','',`<span class="btn">Als Standard speichern</span><span class="btn">Standard laden</span><span class="btn" style="border-color:var(--warn);color:var(--warn)">Werkseinstellung</span>`,{style:'flex:1'})}
+ </div>`);
+
+pages.system=()=>`<div class="app" style="padding:24px;gap:18px">
+ <div><b style="font-size:18px">FractalKeys · Design-System (Vorschlag)</b><div class="hint" style="margin-top:4px">Alle Seiten werden nur aus diesen Bausteinen gebaut. Werte sind Vorschläge zur Freigabe.</div></div>
+ <div class="rowz">${sec('Farben','6 Grautöne + 4 Signalfarben mit fester Bedeutung',`<div style="display:flex;gap:8px">${[['--n0','Hintergrund'],['--n1','Fläche'],['--n2','Titel / Feld'],['--n3','Spur'],['--n4','Rand'],['--n5','Text']].map(([v,n])=>`<div style="flex:1"><div style="height:44px;border-radius:5px;background:var(${v});border:1px solid #2e3643"></div><div class="hint" style="margin-top:4px">${n}</div></div>`).join('')}</div>
+  <div style="display:flex;gap:8px;margin-top:8px">${[['--acc','Akzent','Wert · aktiv · an'],['--mod','Modulation','nur LFO & Modulation'],['--play','Gespielt','Playhead · klingt gerade'],['--warn','Warnung','PANIC · Löschen']].map(([v,n,d])=>`<div style="flex:1"><div style="height:44px;border-radius:5px;background:var(${v})"></div><b style="display:block;margin-top:4px">${n}</b><span class="hint">${d}</span></div>`).join('')}</div>`,{style:'flex:1'})}</div>
+ <div class="rowz">
+  ${sec('Regler','ein Typ, eine Bedienung',`<div class="knobs" style="height:auto">${knob('Unipolar','35 %',.35)}${knob('Bipolar','−20',.38,{bi:true})}${knob('moduliert','30 %',.3,{mod:[.3,.62],live:.5})}${knob('aus','0 %',0)}</div><div class="hint">Ziehen · Strg/Cmd = fein · Doppelklick = Standard · Rechtsklick = Menü · Wert mit Einheit</div><div class="hint">Lila Ring = Modulationsbereich, weißer Punkt = aktueller Wert</div>`,{style:'flex:1'})}
+  ${sec('Auswahl & Tasten','',`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">${seg(['Lead','Bassline','Schnelle Mel.'],1)}${sel('Liste','Phrygisch',110)}${num('Zahlfeld','12')}</div><div style="display:flex;gap:8px;margin-top:6px"><span class="btn pri">Hauptaktion</span><span class="btn">Normal</span><span class="btn on">Aktiv</span><span class="btn ghost">Leise</span><span class="btn warn">PANIC</span></div><div style="display:flex;gap:12px;margin-top:6px">${chk('Schalter',true)}${chk('Schalter',false)}<span class="pw on"></span><span class="pw"></span></div>`,{style:'flex:1'})}
+ </div>
+ <div class="rowz">${sec('Abstände & Raster','Grundeinheit 4 px',`<div style="display:flex;gap:24px;align-items:flex-end">${[[4,'in der Gruppe'],[8,'zwischen Gruppen'],[16,'zwischen Zonen']].map(([w,t])=>`<div><div style="width:${w*4}px;height:${w*4}px;background:rgba(69,199,240,.25);border:1px solid var(--acc)"></div><span class="hint">${w} px · ${t}</span></div>`).join('')}<div style="flex:1"><div class="hint">Reglerzeile einheitlich 64 px · Schrift mind. 11 px · max. 8 Regler pro Bereich, Rest unter „Mehr“ · Taktlinie > Beatlinie > Steplinie</div></div></div>`,{style:'flex:1'})}
+  ${sec('Bereich aus','',`<div style="opacity:.4;filter:saturate(.2)" class="knobs">${knob('Dichte','50 %',.5)}${knob('Chaos','20 %',.2)}</div><div class="hint">Ganzer Bereich abgedunkelt, Werte bleiben lesbar</div>`,{style:'width:260px'})}</div>
+</div>`;
+
+document.getElementById('root').innerHTML=pages[P]();
+</script></body></html>

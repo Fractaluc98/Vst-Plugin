@@ -1470,6 +1470,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addToggle ("preview", U ("Vorhören"));
     addKnob ("noteLen", U ("Notenlänge"));
     addKnob ("octShift", "Oktave");
+    addKnob ("densAll", "Dichte");   // Phase 11
     addKnob ("previewVol", "Lautst.");
 
     const char* modeNames[] = { "NOTEN", "AKKORDE", "PATTERN" };
@@ -3204,11 +3205,12 @@ void FractalKeysEditor::resized()
         auto row1 = h.removeFromTop (58);
         row1.removeFromLeft (190);
         place ("root", row1.removeFromLeft (100).withTrimmedRight (8));
-        place ("scale", row1.removeFromLeft (200).withTrimmedRight (8));
-        place ("keymap", row1.removeFromLeft (140).withTrimmedRight (14));
+        place ("scale", row1.removeFromLeft (172).withTrimmedRight (8));
+        place ("keymap", row1.removeFromLeft (132).withTrimmedRight (14));
         place ("noteLen", row1.removeFromLeft (70));
-        place ("octShift", row1.removeFromLeft (64));
-        place ("inRoot", row1.removeFromLeft (120).withTrimmedLeft (8));
+        place ("octShift", row1.removeFromLeft (60));
+        place ("densAll", row1.removeFromLeft (60));   // Phase 11
+        place ("inRoot", row1.removeFromLeft (112).withTrimmedLeft (8));
 
         place ("previewVol", row1.removeFromRight (56));
         auto pv = row1.removeFromRight (90);

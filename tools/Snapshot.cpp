@@ -451,6 +451,63 @@ static int runMidiTests()
         for (int v : b) { if (v == 127) ++full; else if (std::abs (v - 38) <= 1) ++soft; else if (! a.empty() && v == a.front()) ++same; }
         check (full > 0 && soft > 0 && same > 0 && full + soft + same == (int) b.size(), "ARP-Velocity: Step 1 = 127, Step 3 = 38, uebrige wie bisher");
     }
+    {   // Phase 11: Dichte global (1 = wie bisher) und reproduzierbarer ARP-Zufall
+        auto runGen = [&] (float dens)
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            setFloat (p, "densAll", dens);
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (300);
+            const int n = r.ons;
+            r.block ({ off (60) }); r.run (60);
+            check (r.sounding.empty(), "Dichte global: keine haengenden Noten");
+            return n;
+        };
+        const int full = runGen (1.0f), half = runGen (0.5f), none = runGen (0.0f);
+        check (full > 10 && half < full && half > full / 5 && none == 0, "Dichte global: 100 % = alles, 50 % = weniger, 0 % = still");
+        auto runArp = [&]
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", FractalKeysProcessor::ModGenerator); p.setParamIndex ("mode", 0);
+            setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 8.0f);
+            for (int i = 0; i < 8; ++i)
+            {
+                setFloat (p, ("arpS" + juce::String (i) + "A").toRawUTF8(), (float) (i % 2 == 0 ? (int) psy::ArpAction::Random : 0));
+                setFloat (p, ("arpS" + juce::String (i) + "C").toRawUTF8(), 0.5f);
+            }
+            MidiRun r (p);
+            r.block ({ on (60) }); r.run (300);
+            const auto first = r.onNotes;
+            r.block ({ off (60) }); r.run (60); r.reset();
+            r.block ({ on (60) }); r.run (300);   // zweiter Anschlag: Arp startet wieder bei Beat 0
+            return std::make_pair (first, r.onNotes);
+        };
+        const auto ab = runArp();
+        check (! ab.first.empty() && ab.first == ab.second, "ARP-Zufall: zweiter Anschlag spielt dieselbe Folge (reproduzierbar)");
+    }
+    {   // Phase 13: Skalierungsquelle. Aus = wie bisher; LFO 2 aus = Verbindung stumm; LFO 2 an = Stärke folgt LFO 2
+        FractalKeysProcessor p; fresh (p);
+        const int slot = p.assignLfoToParam (0, "progSpread");
+        setFloat (p, "lfo1Shape", 0.0f);
+        MidiRun r (p);
+        float mx = 0.0f;
+        for (int i = 0; i < 400; ++i) { r.block(); mx = std::max (mx, std::abs (p.slotValUi[(size_t) slot].load())); }
+        check (mx > 0.05f, "Skalierung aus: Modulation wie bisher");
+        setFloat (p, ("m" + juce::String (slot + 1) + "Scl").toRawUTF8(), 2.0f);   // x LFO 2
+        setFloat (p, "lfo2On", 0.0f);
+        float mx2 = 0.0f;
+        for (int i = 0; i < 400; ++i) { r.block(); mx2 = std::max (mx2, std::abs (p.slotValUi[(size_t) slot].load())); }
+        check (mx2 < 1e-4f, "Skalierung mit ausgeschaltetem LFO 2: Verbindung stumm");
+        setFloat (p, "lfo2On", 1.0f);
+        float mx3 = 0.0f;
+        for (int i = 0; i < 400; ++i) { r.block(); mx3 = std::max (mx3, std::abs (p.slotValUi[(size_t) slot].load())); }
+        check (mx3 > 1e-3f && mx3 <= mx + 1e-4f, "Skalierung mit LFO 2: Staerke folgt LFO 2, nie groesser als ohne");
+        p.removeSlot (slot);
+        check (p.param (("m" + juce::String (slot + 1) + "Scl").toRawUTF8()) == 0, "Verbindung entfernen setzt die Skalierung zurueck");
+    }
     return fails;
 }
 

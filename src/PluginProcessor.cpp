@@ -497,6 +497,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Pol", 1 }, "Matrix " + String (j) + String::fromUTF8 (" Polarität"),
                                                        StringArray { "Wie LFO", "Bipolar", "Unipolar" }, 0));
+    // ---- Phase 13: Skalierungsquelle pro Matrix-Slot (Aus = wie bisher) – hinten angehängt ----
+    for (int j = 1; j <= psy::lfo::numSlots; ++j)
+        l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Scl", 1 }, "Matrix " + String (j) + " Skalierung",
+                                                       StringArray { "Skal. aus", String::fromUTF8 ("× LFO 1"), String::fromUTF8 ("× LFO 2"), String::fromUTF8 ("× LFO 3"), String::fromUTF8 ("× LFO 4") }, 0));
+    // ---- Phase 11: Dichte global (1 = alles spielt wie bisher) – hinten angehängt ----
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { "densAll", 1 }, "Dichte global", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
     // ---- Phase 7b: Velocity pro ARP-Step (0 = wie bisher) – hinten angehängt ----
     for (int i = 0; i < psy::kMaxArpSteps; ++i)
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpS" + String (i) + "V", 1 }, "Step " + String (i + 1) + " Velocity",
@@ -541,6 +547,7 @@ FractalKeysProcessor::FractalKeysProcessor()
         auto& M = slotPtr[(size_t) j];
         M.src = ptr ("Src"); M.tgt = ptr ("Tgt"); M.cc = ptr ("CC"); M.amt = ptr ("Amt"); M.byp = ptr ("Byp"); M.crv = ptr ("Crv");
         slotPol[(size_t) j] = ptr ("Pol");
+        slotScl[(size_t) j] = ptr ("Scl");
         modOffset[(size_t) j] = 0.0f;
         modSmoothed[(size_t) j] = 0.0f;
     }
@@ -671,6 +678,7 @@ void FractalKeysProcessor::removeSlot (int j)
     const juce::String pre = "m" + juce::String (j + 1);
     setParamValue (apvts, pre + "Src", 0.0f);
     setParamValue (apvts, pre + "Byp", 0.0f);
+    setParamValue (apvts, pre + "Scl", 0.0f);   // Phase 13
     apvts.state.removeProperty (pre + "Param", nullptr);
     refreshParamMods();
 }
@@ -3112,7 +3120,10 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
         {
             const int pol = (int) std::lround (slotPol[(size_t) j]->load());
             const float lv = pol == 1 ? valBi[(size_t) (src - 1)] : pol == 2 ? valUni[(size_t) (src - 1)] : val[(size_t) (src - 1)];
-            const float v = psy::lfo::bendCurve (lv, M.crv->load()) * M.amt->load();
+            float v = psy::lfo::bendCurve (lv, M.crv->load()) * M.amt->load();
+            // Phase 13: Skalierungsquelle – Stärke folgt einem zweiten LFO (unipolar 0..1); 0 = aus (wie bisher)
+            if (const int sc = (int) std::lround (slotScl[(size_t) j]->load()); sc >= 1 && sc <= psy::lfo::numLfos)
+                v *= juce::jlimit (0.0f, 1.0f, valUni[(size_t) (sc - 1)]);
             slotValUi[(size_t) j] = v;
             switch (tgt)
             {
@@ -3733,6 +3744,10 @@ juce::File FractalKeysProcessor::writeMidiFile() const
             if (std::abs (st - std::round (st)) < 1e-6 && ((int64_t) std::llround (st) & 1) != 0) n.startSteps += value ("swing");
         }
     for (auto& n : notes) { n.startSteps *= unitBeats; n.lengthSteps *= unitBeats; }
+    {   // Phase 11: Dichte global auch im Export (gleiche Entscheidung wie live an derselben Position)
+        const double dens = (double) value ("densAll");
+        notes.erase (std::remove_if (notes.begin(), notes.end(), [dens] (const NoteEvent& n) { return ! psy::density::keeps (dens, n.startSteps); }), notes.end());
+    }
     notes = psy::midiexport::cleanNotes (notes);   // keine doppelten Events, keine überlappenden gleichen Töne
     unitBeats = 1.0;
     for (auto& n : notes)
@@ -3797,7 +3812,10 @@ juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<ju
             seq.addEvent (sig);
         }
         first = false;
-        for (auto& n : psy::midiexport::cleanNotes (t.second))
+        auto kept = t.second;   // Phase 11: Dichte global auch im Mehrspur-Export
+        { const double dens = (double) value ("densAll");
+          kept.erase (std::remove_if (kept.begin(), kept.end(), [dens] (const NoteEvent& n) { return ! psy::density::keeps (dens, n.startSteps); }), kept.end()); }
+        for (auto& n : psy::midiexport::cleanNotes (kept))
         {
             const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
             auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.velocity));
@@ -4358,6 +4376,8 @@ void FractalKeysProcessor::directNoteOff (int note, int sample, int channel)
 void FractalKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples, int sample, int channel)
 {
     if (note < 0 || note > 127) return;
+    // Phase 11: Dichte global (1 = wie bisher). Entscheidung hängt nur von der Song-Position ab -> reproduzierbar, Akkorde bleiben zusammen
+    if (! psy::density::keeps ((double) value ("densAll"), thinBlockBeat + (double) sample / thinSpb)) return;
     if (seqSounding[(size_t) note])
     {
         outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, note) });
@@ -4813,6 +4833,8 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
             }
         }
         if (arpEngine.finished()) { arpNextBeat += s.globalBeats; playingArpStep = -1; continue; }
+        // Phase 11: Zufall des ARP (Zufall-Aktion, Chance) hängt nur von der Song-Position ab -> jeder Bounce/Loop gleich
+        arpRng.seed ((uint32_t) psy::density::mix ((uint64_t) psy::density::slotOf (arpNextBeat) ^ 0x41525021ull));
         const auto ev = arpEngine.next (arpSeq, s, key, arpRng, [] (int r) { return rateToBeats (r); });
         playingArpStep = ev.step;
         arpStepResult[(size_t) juce::jlimit (0, kMaxArpSteps - 1, ev.step)] = ev.disabled ? 0 : ev.skipped ? 2 : 1;
@@ -5256,6 +5278,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
 
     // --- Eingehendes MIDI einsammeln ---
+    thinBlockBeat = blockBeat; thinSpb = std::max (1.0, (double) spb);   // Phase 11
     runLfos (blockBeat, numSamples, spb, channel);
 
     auto& in = inEvents;
@@ -5292,7 +5315,10 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 progRunning = false;
                 jRunning = false;
                 if (! hostPlaying)
+                {
                     blockBeat = -(double) t / spb; // freier Takt startet genau jetzt
+                    thinBlockBeat = blockBeat;
+                }
             }
         }
         else if (e.msg.isNoteOff())

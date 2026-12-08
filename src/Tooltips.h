@@ -20,6 +20,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "hostSync",     "An: Tempo kommt von Cubase/Ableton. Aus: eigenes Tempo." },
         { "freeBpm",      "Tempo, wenn „Tempo vom Host“ aus ist." },
         { "swing",        "Verschiebt jeden zweiten Step nach hinten." },
+        { "densAll",      "Dünnt alle gespielten Noten gleichmäßig aus; 100 % spielt alles wie bisher. An derselben Song-Position fällt immer dieselbe Note weg, auch im Export." },
 
         // ---- GENERATOR ----
         { "genLevel",     "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },

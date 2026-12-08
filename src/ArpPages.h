@@ -1995,6 +1995,10 @@ public:
         src.addItemList (proc.apvts.getParameter (pre + "Src")->getAllValueStrings(), 1);
         srcAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Src", src);
         src.onChange = [this] { checkFeedback(); repaint(); };
+        // Phase 13: Skalierungsquelle – die Stärke folgt einem zweiten LFO (Aus = wie bisher)
+        scl.addItemList (proc.apvts.getParameter (pre + "Scl")->getAllValueStrings(), 1);
+        sclAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Scl", scl);
+        scl.setTooltip (juce::String::fromUTF8 ("Skalierung: die Stärke dieser Verbindung folgt einem zweiten LFO (0 bis 100 %). Aus = feste Stärke wie bisher."));
         cc.setSliderStyle (juce::Slider::IncDecButtons);
         cc.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 22);
         ccAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "CC", cc);
@@ -2034,7 +2038,7 @@ public:
         // Stärke-Balken zeichnet die Zeile selbst (von der Mitte aus, bipolar/unipolar sichtbar)
         amt.setColour (juce::Slider::backgroundColourId, juce::Colours::transparentBlack);
         amt.setColour (juce::Slider::trackColourId, juce::Colours::transparentBlack);
-        for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt, &crv, &byp, &jump, &lfoBtn, &del, &pol }) addAndMakeVisible (c);
+        for (auto* c : std::initializer_list<juce::Component*> { &src, &tgt, &cc, &amt, &crv, &byp, &jump, &lfoBtn, &del, &pol, &scl }) addAndMakeVisible (c);
     }
     bool active() const { return proc.param (("m" + juce::String (idx + 1) + "Src").toRawUTF8()) > 0; }
     juce::String describe() const
@@ -2053,6 +2057,8 @@ public:
         const bool isCC = tgtIndex() == 0;
         cc.setVisible (isCC);
         if (isCC) cc.setBounds (r.removeFromLeft (84)); else r.removeFromLeft (84);
+        r.removeFromLeft (4);
+        scl.setBounds (r.removeFromLeft (78));   // Phase 13
         r.removeFromLeft (4);
         del.setBounds (r.removeFromRight (26));
         r.removeFromRight (2);
@@ -2115,7 +2121,7 @@ public:
                 g.fillPath (tri);
             }
         }
-        for (auto* c : std::initializer_list<juce::Component*> { &tgt, &cc, &amt, &crv, &jump, &lfoBtn })
+        for (auto* c : std::initializer_list<juce::Component*> { &tgt, &cc, &amt, &crv, &jump, &lfoBtn, &scl })
             c->setAlpha (s > 0 && ! bypassed ? 1.0f : 0.45f);
         // Live-Anzeige
         auto m = meter.toFloat().reduced (0.0f, 7.0f);
@@ -2139,11 +2145,12 @@ private:
     FractalKeysProcessor& proc;
     int idx;
     juce::ComboBox src;
+    juce::ComboBox scl;   // Phase 13: Skalierungsquelle
     juce::TextButton tgt, jump { "Regler" }, lfoBtn { "LFO" }, del { "X" }, pol { "BI" };
     juce::Slider cc, amt, crv;
     PowerToggle byp;
     juce::Rectangle<int> meter;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> srcAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> srcAtt, sclAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> ccAtt, amtAtt, crvAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypAtt;
     int tgtIndex() const { return proc.param (("m" + juce::String (idx + 1) + "Tgt").toRawUTF8()); }

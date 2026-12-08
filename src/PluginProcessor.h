@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "core/Melody.h"
 #include "core/StepArp.h"
+#include "core/Density.h"
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
 #include "core/FractalucBassPresets.h"
@@ -426,6 +427,7 @@ private:
     int progLensN = 0;
     std::vector<int> progPrevPlayed;          // vorher gespielter Klang (Voice Leading streng)
     std::array<std::atomic<float>*, psy::lfo::numSlots> slotPol {};
+    std::array<std::atomic<float>*, psy::lfo::numSlots> slotScl {};   // Phase 13: Skalierungsquelle (0 = aus)
     int progLastTransIdx = -1;
     void computeProgLens (const std::vector<psy::Chord>& prog, int cycle);
     // Library-Vorschau (eigener kleiner Spieler, unabhängig von den Sequenzern)
@@ -538,6 +540,7 @@ private:
     double lfoTrigBeat = -1000.0;
     bool lfoRetrig = false;
     float modVel = 0.0f, modLen = 0.0f, modDens = 0.0f, modOct = 0.0f;
+    double thinBlockBeat = 0.0, thinSpb = 1.0;   // Phase 11: Song-Position für die globale Dichte
     juce::Random lfoThinRng { 1234 };
     std::array<int, 128> lastLfoCC;
     int lastLfoPB = -1;

@@ -178,3 +178,22 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 | 9 | Schluss-Prüfung | – | klein | – |
 | ohne Termin | eigener Synth, Live-Transpose, gemeinsame Harmonie-Spur mehrerer Instanzen | Vital, Arpligner | – | – |
 | vor Verkauf | **JUCE-Lizenz klären (AGPLv3 oder kommerziell)** | JUCE | – | – |
+
+## Phase 11 – Dichte global und reproduzierbarer ARP-Zufall
+
+- `core/Density.h`: Zufall ohne Zustand aus (Seed, Song-Position, Zweck). Test `tests/density_test.cpp`.
+- Regler „Dichte“ in der Kopfzeile (`densAll`, Standard 100 % = alles wie bisher). Dünnt alle Sequenzer-Noten aus (zentrale Ausgabe `seqNoteOn`), gleiche Zeit = gleiche Entscheidung (Akkorde bleiben zusammen), live und im Export gleich. Per LFO modulierbar (LFO auf den Regler ziehen).
+- ARP: der Zufall (Aktion Zufall, Chance) hängt nur noch von der Song-Position ab. Jeder Bounce, Loop und erneute Anschlag klingt gleich.
+- MIDI-Tests: Dichte 100/50/0 %, keine hängenden Noten, ARP-Folge beim zweiten Anschlag identisch.
+
+## Phase 13 (reduziert) – Skalierungsquelle in der Matrix
+
+- `m1Scl`…`m16Scl` (Aus / × LFO 1–4, hinten angehängt). Die Stärke einer Verbindung folgt einem zweiten LFO (unipolar 0..1). Aus = wie bisher. Matrix-Zeile: Auswahlfeld neben dem Ziel; Verbindung entfernen setzt es zurück.
+- MIDI-Test: aus = wie bisher, zweiter LFO aus = stumm, an = nie stärker als ohne.
+
+## Plan-Korrektur nach genauer Code-Prüfung
+
+- **Phase 12 gestrichen:** gewichtete Tonwahl (Intervall-Gewichte, Anker auf der Kick) und getrennte Tonfolge (Motiv-Länge/-Richtung, ARP-Aktionen) gibt es schon.
+- **Phase 13 reduziert:** Step-Folge-LFO gibt es schon (eigene Kurve, Stift-Raster 1/32, Stufen-Übergang). „Wechsel“ und „Zufall pro Note“ sind durch Akzente und Velocity-Streuung (Phase 7) abgedeckt. Umgesetzt nur die Skalierungsquelle.
+- **Phase 14 gestrichen:** Treppenkurve gibt es (Stufen-Übergang), sehr lange LFOs über „LFO-Tempo global“ 0,25× (8 Takte × 4 = 32 Takte).
+- Bekannte Einschränkung: Das Matrix-Ziel „Dichte (Generatoren)“ wirkt nur auf die (versteckte) Generator-Zentrale. Für alle Seiten: LFO auf den neuen Regler „Dichte“ ziehen. Das alte Ziel bleibt unverändert, damit bestehende Projekte gleich klingen.

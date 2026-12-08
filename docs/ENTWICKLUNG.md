@@ -100,3 +100,10 @@ generator journey ok
 - Die Zeilen `arp.modeN` sind absichtlich alle gleich: Die alten Arp-Richtungen wirken nicht auf den Step-Arp. Zufall und Wahrscheinlichkeit sind ausgelassen (Systemzeit als Seed).
 - Sicherungspunkt: Branch `backup-vor-masterplan`, Tag `vor-masterplan-v1.1` (nur lokal).
 
+## Phase 1 (Masterplan V1.1) – Navigation, Bass-Velocity, S&H-Playhead
+
+- Navigation: GENERATOR · KOSMOS · DIALOG · STIMMEN · AKKORDE · MATRIX · EINSTELLUNGEN (nur Reihenfolge der Reiter).
+- Bass-Velocity: `psy::withFullBassVelocity` in der Ausgabe-Stufe `outputPattern` (Export und Live-Wiedergabe), für Kategorie Bassline bei jeder Rate. Normale Noten = 100 %, Rolls (2er/3er/4er) unverändert, damit ihre Rampe bleibt. Preset-Dateien und gespeicherte Pattern unverändert. LFO-Velocity-Modulation wirkt wie bisher danach.
+- S&H-Playhead: `LfoScope` zeichnet bei Zufallsformen den echten Verlauf des letzten Zyklus (`lfoRawUi`, Welle vor Depth/Offset); der Punkt sitzt mit Phase und Stufen auf der Kurve.
+- Tests: `tests/bassvelocity_test.cpp` (274 Presets), MIDI-Tests Bass mit/ohne Rolls und Lead unverändert. Regression: nur `bassMidi vel=` geändert (gewollt), Töne/Zeiten identisch.
+

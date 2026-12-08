@@ -126,4 +126,4 @@ arp.steps0         ons=   68 hash=d9b8fe08f154c477 vel=14cddc797dfcc862
 arp.steps1         ons=   55 hash=50b2010e5843dedb vel=4dbf7cb5468e1381
 arp.steps2         ons=   38 hash=d0a70eeedd37c0d5 vel=4d3fb38aae2bfb60
 arp.steps3         ons=   16 hash=e5dde220d3e69291 vel=3fcbb94bb161b472
-bassMidi           count=274 ons=  6516 hash=d4d324b96d786bfb vel=f12929b105cbfde1
+bassMidi           count=274 ons=  6516 hash=d4d324b96d786bfb vel=efdb80eb23187b7a

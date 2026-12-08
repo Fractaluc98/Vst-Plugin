@@ -8,25 +8,51 @@ namespace Design
 {
 // ---------------- Farben (D1): ein kühles Grau in 6 Stufen + 4 Signalfarben mit fester Bedeutung ----------------
 // Regel: Farbwerte stehen NUR hier. Komponenten benutzen Rollen, nie eigene Werte.
+// Skin (Vorbereitung Skin-System): Ein Skin ändert NUR die Optik, nie Funktionen oder Verhalten.
+// Alle Farbwerte liegen in einem Skin-Objekt; C:: verweist auf den aktiven Skin.
+// Komponenten lesen ihre Farben beim Aufbau – ein Skin-Wechsel braucht später einen Neuaufbau des Editors.
+struct Skin
+{
+    juce::String name { "Standard" };
+    // Neutral – Helligkeitsstufen
+    juce::Colour bg            { 0xff0c0f14 };   // N0 Hintergrund
+    juce::Colour surface       { 0xff12161d };   // N1 Fläche eines Bereichs
+    juce::Colour raised        { 0xff181d26 };   // N2 Titelzeile, Bedienfläche (Taste, Menü, Feld)
+    juce::Colour track         { 0xff232a35 };   // N3 Regler-Spur, feine Linie
+    juce::Colour borderStrong  { 0xff2e3643 };   // N4 Rand von Bedienelementen
+    juce::Colour text          { 0xffe6eaf0 };   // N5 Text, Werte
+    juce::Colour textDim       { 0xff9aa4b5 };   // Regler-Namen, Bereichstitel
+    juce::Colour textMute      { 0xff5f6a7b };   // Hinweise, Beschriftung von Feldern
+    juce::Colour hover         { 0xff1e242e };   // Bedienfläche unter der Maus (eine Stufe heller)
+    // Signalfarben – jede bedeutet überall dasselbe (ein Skin darf den Ton ändern, nicht die Bedeutung)
+    juce::Colour accent        { 0xff45c7f0 };   // Wert, aktiv, an
+    juce::Colour mod           { 0xffa78bfa };   // nur Modulation und ihre Quellen (LFO)
+    juce::Colour play          { 0xffffb648 };   // klingt gerade / Playhead
+    juce::Colour danger        { 0xfff2605c };   // nur PANIC, Löschen, Fehler
+};
+
+// Aktiver Skin (Standard = Werte oben). Wird vor dem Aufbau des Editors gesetzt.
+inline Skin& activeSkin() { static Skin s; return s; }
+
+// ---------------- Farben: Rollen, die auf den aktiven Skin zeigen ----------------
+// Regel: Farbwerte stehen NUR im Skin. Komponenten benutzen Rollen, nie eigene Werte.
 namespace C
 {
-    // Neutral – Helligkeitsstufen
-    const juce::Colour bg            { 0xff0c0f14 };   // N0 Hintergrund
-    const juce::Colour surface       { 0xff12161d };   // N1 Fläche eines Bereichs
-    const juce::Colour raised        { 0xff181d26 };   // N2 Titelzeile, Bedienfläche (Taste, Menü, Feld)
-    const juce::Colour track         { 0xff232a35 };   // N3 Regler-Spur, feine Linie
-    const juce::Colour borderStrong  { 0xff2e3643 };   // N4 Rand von Bedienelementen
-    const juce::Colour text          { 0xffe6eaf0 };   // N5 Text, Werte
-    const juce::Colour textDim       { 0xff9aa4b5 };   // Regler-Namen, Bereichstitel
-    const juce::Colour textMute      { 0xff5f6a7b };   // Hinweise, Beschriftung von Feldern
-    const juce::Colour hover         { 0xff1e242e };   // Bedienfläche unter der Maus (eine Stufe heller)
-    const juce::Colour border        = track;          // feine Linie
-    // Signalfarben – jede bedeutet überall dasselbe
-    const juce::Colour accent        { 0xff45c7f0 };   // Wert, aktiv, an
-    const juce::Colour mod           { 0xffa78bfa };   // nur Modulation und ihre Quellen (LFO)
-    const juce::Colour play          { 0xffffb648 };   // klingt gerade / Playhead
-    const juce::Colour danger        { 0xfff2605c };   // nur PANIC, Löschen, Fehler
-    const juce::Colour gold          = play;           // (alter Name, Phase 2)
+    inline const juce::Colour& bg           = activeSkin().bg;
+    inline const juce::Colour& surface      = activeSkin().surface;
+    inline const juce::Colour& raised       = activeSkin().raised;
+    inline const juce::Colour& track        = activeSkin().track;
+    inline const juce::Colour& borderStrong = activeSkin().borderStrong;
+    inline const juce::Colour& text         = activeSkin().text;
+    inline const juce::Colour& textDim      = activeSkin().textDim;
+    inline const juce::Colour& textMute     = activeSkin().textMute;
+    inline const juce::Colour& hover        = activeSkin().hover;
+    inline const juce::Colour& border       = activeSkin().track;   // feine Linie
+    inline const juce::Colour& accent       = activeSkin().accent;
+    inline const juce::Colour& mod          = activeSkin().mod;
+    inline const juce::Colour& play         = activeSkin().play;
+    inline const juce::Colour& danger       = activeSkin().danger;
+    inline const juce::Colour& gold         = activeSkin().play;    // (alter Name, Phase 2)
     // Zustände
     inline juce::Colour disabled (juce::Colour c) { return c.withSaturation (c.getSaturation() * 0.2f).withAlpha (0.4f); }
 }

@@ -44,3 +44,10 @@ Eine Farbe bedeutet überall dasselbe. Die vier LFOs werden über ihre Nummer un
 
 - `Design.h` enthält die D1-Werte. Sichtbar zuerst auf der Musterseite EINSTELLUNGEN und in der Musterkarte `ui_26.png`.
 - Neu in D1 (Vorschlag, noch nicht gebaut): MIDI-LEDs in der Kopfzeile, Schalter „Animationen“.
+
+## Skins (Vorbereitung, D3)
+- Vorgaben (Nutzer, 8.12.): Skin-System wie in Serum. Skins ändern **nur die Optik** (Farben, Flächen, Regler-Zeichnung), nie Funktionen, Werte, Bedienung oder Layout-Logik.
+- Später: zentrale Auswahl im Plugin, eigene Skins importierbar. Beispielnamen: Obsidian Black & Gold, Titanium Studio, Quantum Interface, Cybernetic Hardware, Fractal Geometry.
+- Technik: `Design::Skin` hält alle Farbwerte, `Design::activeSkin()` ist der aktive Skin; `Design::C::…` sind nur Verweise darauf. Komponenten lesen Farben beim Aufbau, ein Wechsel baut den Editor neu auf.
+- Signalfarben behalten in jedem Skin ihre Bedeutung (Akzent = Wert/aktiv, Modulation, Gespielt, Warnung).
+- Freigegebene Grundrichtung (9.12.): Hardware-Stil nach Entwurf D1.1 (`docs/design-vorschlag/entwurf-hardware.html`).

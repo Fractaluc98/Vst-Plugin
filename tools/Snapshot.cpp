@@ -2,6 +2,7 @@
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
 #include "RegressionDump.h"
+#include "Metrics.h"
 #include <cstdio>
 #include <set>
 
@@ -351,10 +352,111 @@ static int runMidiTests()
     return fails;
 }
 
+
+// ---------------- Messwerkzeug: FractalKeysSnapshot --metrics ----------------
+// Gleiche Bedingungen für alle Konfigurationen: 140 BPM, Taste Fis gehalten, 16 Takte.
+static std::vector<metrics::Note> mtRender (FractalKeysProcessor& p, int bars, int key = 66)
+{
+    const double bpm = 140.0, sr = 48000.0;
+    const int64_t total = (int64_t) (bars * 4 * 60.0 / bpm * sr);
+    std::vector<metrics::Note> out;
+    std::map<int, size_t> open;
+    int64_t clock = 0;
+    bool first = true;
+    while (clock < total + 512 * 40)
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        if (first) midi.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 100), 0);
+        if (clock >= total && clock < total + 512) midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+        first = false;
+        p.processBlock (buf, midi);
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            const double beats = (double) (clock + meta.samplePosition) / sr * bpm / 60.0;
+            if (m.isNoteOn())
+            {
+                if (beats >= bars * 4.0) continue;
+                if (auto it = open.find (m.getNoteNumber()); it != open.end()) out[it->second].len = beats - out[it->second].start;
+                open[m.getNoteNumber()] = out.size();
+                out.push_back ({ beats, 0.25, m.getNoteNumber(), m.getVelocity() });
+            }
+            else if (m.isNoteOff())
+                if (auto it = open.find (m.getNoteNumber()); it != open.end()) { out[it->second].len = std::max (0.001, beats - out[it->second].start); open.erase (it); }
+        }
+        clock += 512;
+    }
+    return out;
+}
+
+static uint64_t mtHash (const std::vector<metrics::Note>& n)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (const auto& x : n) h = (h ^ ((uint64_t) std::llround (x.start * 960) * 31 + (uint64_t) x.pitch * 7 + (uint64_t) x.vel)) * 1099511628211ull;
+    return h;
+}
+
+struct MtCfg { std::string name; std::function<void (FractalKeysProcessor&)> setup; std::function<void (FractalKeysProcessor&)> dice; };
+
+static int runMetrics()
+{
+    auto base = [] (FractalKeysProcessor& p) { p.prepareToPlay (48000.0, 512); setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f); };
+    auto kos = [base] (int muster) { return [base, muster] (FractalKeysProcessor& p) { base (p); p.setParamIndex ("module", 1); setFloat (p, "kosmosOn", 1.0f); p.setParamIndex ("arpMuster", muster); }; };
+    auto gen = [base] (int cat) { return [base, cat] (FractalKeysProcessor& p) { base (p); p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", cat); if (cat == 1) p.loadBassPreset (3); }; };
+    auto chords = [base] (int rhythm) { return [base, rhythm] (FractalKeysProcessor& p)
+    {
+        base (p); p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f);
+        std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
+        p.setProgression (pr); setFloat (p, "progRhythm", (float) rhythm);
+    }; };
+    const std::vector<MtCfg> cfgs = {
+        { "Generator Lead",   gen (0), [] (FractalKeysProcessor& p) { p.dice(); } },
+        { "Generator Bass",   gen (1), [] (FractalKeysProcessor& p) { p.dice(); } },
+        { "Generator Schnell", gen (2), [] (FractalKeysProcessor& p) { p.dice(); } },
+        { "Kosmos Stern",     kos (1), [] (FractalKeysProcessor& p) { p.kosmosDice(); } },
+        { "Kosmos Torus",     kos (2), [] (FractalKeysProcessor& p) { p.kosmosDice(); } },
+        { "Kosmos Helix",     kos (3), [] (FractalKeysProcessor& p) { p.kosmosDice(); } },
+        { "Kosmos Geometrie", kos (8), [] (FractalKeysProcessor& p) { p.kosmosDice(); } },
+        { "Stern-Reise",      [kos] (FractalKeysProcessor& p) { kos (6) (p); p.setParamIndex ("journeyBars", 1); }, [] (FractalKeysProcessor& p) { p.journeyDice(); } },
+        { "Akkorde Block",    chords (1), nullptr },
+        { "Akkorde ARP",      chords (psy::harmony::ArpRhythm), nullptr },
+    };
+    const int bars = 16;
+    std::printf ("%-18s %5s %6s %6s %6s %6s %5s %6s %6s %6s %6s %6s %5s\n", "Konfiguration", "Noten", "Skala", "Rhyth", "IOI", "Ueber", "Poly", "TaktV", "Spann", "Aufl", "Nacha", "Varia", "Repro");
+    for (const auto& c : cfgs)
+    {
+        juce::Random::getSystemRandom().setSeed (4242);
+        FractalKeysProcessor p; c.setup (p);
+        const auto notes = mtRender (p, bars);
+        juce::Random::getSystemRandom().setSeed (4242);
+        FractalKeysProcessor p2; c.setup (p2);
+        const bool repro = mtHash (notes) == mtHash (mtRender (p2, bars));
+        double varia = -1;
+        if (c.dice)
+        {
+            std::vector<std::vector<metrics::Note>> vs;
+            juce::Random::getSystemRandom().setSeed (777);
+            for (int k = 0; k < 5; ++k) { FractalKeysProcessor q; c.setup (q); for (int d = 0; d <= k; ++d) c.dice (q); vs.push_back (mtRender (q, 8)); }
+            double s = 0; int n = 0;
+            for (size_t a = 0; a < vs.size(); ++a) for (size_t b = a + 1; b < vs.size(); ++b) { s += metrics::distance (vs[a], vs[b], 8); ++n; }
+            varia = n > 0 ? s / n : 0;
+        }
+        const auto r = metrics::analyse (notes, p.currentKey(), bars);
+        std::printf ("%-18s %5d %6.2f %6.2f %6.2f %6.2f %5d %6.2f %6.2f %6.2f %6.2f %6s %5s\n", c.name.c_str(), r.notes, r.inScale, r.rhythmDistinct, r.ioiEntropy,
+                     r.overlapSame, r.maxPoly, r.barChange, r.tension, r.resolved, r.editEffort, varia < 0 ? "-" : juce::String (varia, 2).toRawUTF8(), repro ? "ja" : "NEIN");
+    }
+    std::printf ("Skala=Anteil Toene in der Skala  Rhyth=verschiedene Taktmuster/Takte  IOI=Vielfalt der Abstaende (Bit)  Ueber=gleiche Toene ueberlappen\n"
+                 "Poly=max. gleichzeitige Toene  TaktV=Veraenderung Takt zu Takt  Spann=mittlere Spannung  Aufl=Phrasen, die entspannter enden\n"
+                 "Nacha=Anteil auffaelliger Noten (Naeherung Nachbearbeitung)  Varia=Unterschied zwischen 5x Wuerfeln  Repro=gleiche Einstellung -> gleiches Ergebnis\n");
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
+    if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 

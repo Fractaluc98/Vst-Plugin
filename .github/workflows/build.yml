@@ -97,6 +97,9 @@ jobs:
           echo "=====REGDUMP-BEGIN====="; cat reg/dump1.txt; echo "=====REGDUMP-END====="
           diff reg/dump1.txt reg/dump2.txt && echo "REGDUMP: zweimal identisch"
           if [ -f tests/regression/referenz.txt ]; then diff tests/regression/referenz.txt reg/dump1.txt && echo "REGDUMP: identisch mit der Referenz"; else echo "REGDUMP: noch keine Referenz"; fi
+      - name: Messwerkzeug
+        continue-on-error: true
+        run: ./snap/FractalKeysSnapshot --metrics | tee reg/metrics.txt
       - name: Regressions-Dump hochladen
         if: always()
         uses: actions/upload-artifact@v4

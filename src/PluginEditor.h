@@ -872,6 +872,10 @@ private:
     juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
                      setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
     juce::ComboBox uiScaleBox;
+    // Phase 8: zentrales Tooltip-System (Hover-Verzögerung, ein/aus in EINSTELLUNGEN)
+    juce::ToggleButton tipsToggle { juce::String::fromUTF8 ("Tooltips anzeigen") };
+    std::unique_ptr<juce::TooltipWindow> tipWindow;
+    void applyTooltips (bool on);
     juce::File standardFile() const;
     // Modulation am Regler
     bool modMouseDown (const juce::String& id, juce::Component* comp, const juce::MouseEvent& e);

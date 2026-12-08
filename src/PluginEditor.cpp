@@ -2067,6 +2067,15 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     }
     for (auto* c : std::initializer_list<juce::Component*> { &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox })
         addChildComponent (c);
+    // Phase 8: Tooltips – erscheinen nach kurzem Hover, verschwinden beim Verlassen; Texte aus der zentralen Liste describe()
+    addChildComponent (tipsToggle);
+    tipsToggle.setToggleState ((bool) proc.apvts.state.getProperty ("tooltipsOn", true), juce::dontSendNotification);
+    tipsToggle.onClick = [this]
+    {
+        proc.apvts.state.setProperty ("tooltipsOn", tipsToggle.getToggleState(), nullptr);
+        applyTooltips (tipsToggle.getToggleState());
+        showInfo (tipsToggle.getToggleState() ? U ("Tooltips an: kurz über einem Regler verweilen.") : U ("Tooltips aus."));
+    };
     // Musterseite EINSTELLUNGEN im neuen Design (Design.h)
     setSyncAll.setButtonText (U ("Alle LFOs synchronisieren"));
     setClearMods.setButtonText (U ("Alle Modulationen entfernen"));
@@ -2673,18 +2682,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         if (std::abs (f - 1.0f) > 0.01f) setScaleFactor (f);
     }
     startTimerHz (30);
+    applyTooltips ((bool) proc.apvts.state.getProperty ("tooltipsOn", true));   // Phase 8
 }
 
 FractalKeysEditor::~FractalKeysEditor()
 {
     stopTimer();
+    tipWindow.reset();
     for (auto* c : designComps()) c->setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
 
 std::vector<juce::Component*> FractalKeysEditor::designComps()
 {
-    std::vector<juce::Component*> v { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox };
+    std::vector<juce::Component*> v { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle };
     for (auto* id : { "hostSync", "freeBpm" })
     {
         auto it = ctrls.find (id);
@@ -3265,7 +3276,7 @@ void FractalKeysEditor::layoutDock()
     for (auto& lr : lfoRows) lr->setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &lfoPencil, &lfoMirror, &lfoInvert, &lfoReverse, &lfoRepeat, &lfoCopy, &lfoPaste, &lfoReset, &lfoPresets, &lfoTargets,
                                                              &matrixFilter, &matrixOnlyActive, &matrixAdd, &matrixView,
-                                                             &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox,
+                                                             &setSyncAll, &setClearMods, &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle,
                                                              &scalePads, &chordRandom, &chordMutate, &chordPrev, &chordNext, &chordFav, &chordFavMenu, &chordMoods, &chordLabel,
                                                              &chordFractal, &chordTransform, &chordVar[0], &chordVar[1], &chordVar[2], &chordVar[3],
                                                              &chordVariationBtn, &chordLibBtn, &chordLenNew, &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2], &chordSmart, &voicingView, &chordExpertBtn })
@@ -3557,6 +3568,8 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             auto r = panelContent (setPanels[3]);
             setHints[3] = r.removeFromTop (S::labelH);
             uiScaleBox.setBounds (r.removeFromTop (S::controlH));
+            r.removeFromTop (S::md);
+            tipsToggle.setBounds (r.removeFromTop (S::controlH));
         }
         {
             auto r = panelContent (setPanels[4]);
@@ -3566,7 +3579,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             setHints[4] = r;
         }
         for (auto* id : { "hostSync", "freeBpm" }) { showCtrl (id, true); frontId (id); }
-        for (auto* c : std::initializer_list<juce::Component*> { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox }) { c->setVisible (true); front (c); }
+        for (auto* c : std::initializer_list<juce::Component*> { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle }) { c->setVisible (true); front (c); }
     }
     else
     {
@@ -6111,4 +6124,20 @@ void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
     stepView.repaint();
     showInfo (msg + U (" (") + juce::String ((int) sel.size()) + U (" Note(n))"));
     updateNoteInfo();
+}
+
+
+// Phase 8: Tooltip-System. Ein Fenster für das ganze Plugin (800 ms Hover-Verzögerung, verschwindet beim Verlassen).
+// Regler bekommen ihren Text aus der zentralen Liste describe(); Regler ohne Eintrag bleiben ohne Tooltip.
+void FractalKeysEditor::applyTooltips (bool on)
+{
+    if (! on) { tipWindow.reset(); return; }
+    if (tipWindow == nullptr) tipWindow = std::make_unique<juce::TooltipWindow> (this, 800);
+    for (auto& kv : ctrls)
+    {
+        auto* tc = dynamic_cast<juce::SettableTooltipClient*> (kv.second.comp.get());
+        if (tc == nullptr || tc->getTooltip().isNotEmpty()) continue;
+        const auto t = describe (kv.first);
+        if (t.isNotEmpty()) tc->setTooltip (t);
+    }
 }

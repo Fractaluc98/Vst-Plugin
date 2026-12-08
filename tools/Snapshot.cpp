@@ -12,6 +12,21 @@ static void setFloat (FractalKeysProcessor& p, const char* id, float v)
 }
 
 // ---------------- MIDI-Tests mit dem echten Processor (laufen im CI) ----------------
+// Test-Playhead: laufender Song (wie Cubase/Ableton bei Wiedergabe), PPQ läuft mit
+struct TestPlayHead : juce::AudioPlayHead
+{
+    bool playing = true; double bpm = 140.0, sr = 48000.0; int64_t samples = 0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setIsPlaying (playing);
+        p.setBpm (bpm);
+        p.setPpqPosition ((double) samples / sr * bpm / 60.0);
+        p.setTimeInSamples (samples);
+        return p;
+    }
+};
+
 struct MidiRun
 {
     FractalKeysProcessor& proc;
@@ -526,6 +541,34 @@ static int runMidiTests()
         setFloat (p, "clReOn", 1.0f); setFloat (p, "mzChaos", 0.8f);
         p.initArea (FractalKeysProcessor::InitKosmos);
         check (! p.flag ("clReOn") && std::abs (p.value ("mzChaos") - 0.15f) < 0.011f, "INIT Kosmos: Akkord-Ebene und Regler auf Startwerte");
+    }
+    {   // Gezeichnete Note bei laufendem Song (DAW-Wiedergabe statt Keyboard): das Plugin muss genauso erzeugen
+        struct M { const char* name; int module; int mode; bool arp; int cat; int muster; };
+        const M ms[] = { { "Generator Lead", 0, 2, false, 0, -1 }, { "Generator Bassline", 0, 2, false, 1, -1 }, { "ARP", 0, 0, true, 0, -1 },
+                         { "Kosmos Stern", 1, 0, false, 0, 1 }, { "Kosmos Stern-Reise", 1, 0, false, 0, 6 } };
+        for (const auto& m : ms)
+            for (int startBlock : { 0, 37 })   // Note am Songanfang und mitten im laufenden Song
+            {
+                FractalKeysProcessor p; fresh (p);
+                TestPlayHead ph; p.setPlayHead (&ph);
+                p.setParamIndex ("module", m.module); p.setParamIndex ("mode", m.mode);
+                if (m.cat >= 0) p.setParamIndex ("cat", m.cat);
+                setFloat (p, "arpOn", m.arp ? 1.0f : 0.0f);
+                if (m.muster >= 0) { setFloat (p, "kosmosOn", 1.0f); p.setParamIndex ("arpMuster", m.muster); }
+                MidiRun r (p);
+                for (int b = 0; b < startBlock; ++b) { r.block(); ph.samples += 512; }
+                r.reset();
+                r.block ({ on (54) }); ph.samples += 512;
+                for (int b = 0; b < 300; ++b) { r.block(); ph.samples += 512; }
+                std::set<int> distinct (r.onNotes.begin(), r.onNotes.end());
+                const std::string n = std::string ("DAW-Wiedergabe ") + m.name + (startBlock == 0 ? " (Songanfang)" : " (mitten im Song)");
+                check (r.ons >= 4 && ! (distinct.size() == 1 && *distinct.begin() == 54 && r.ons == 1), (n + ": Plugin erzeugt Noten aus der gezeichneten Note").c_str());
+                r.block ({ off (54) }); ph.samples += 512;
+                for (int b = 0; b < 60; ++b) { r.block(); ph.samples += 512; }
+                ph.playing = false; r.run (4);
+                check (r.sounding.empty(), (n + ": keine haengenden Noten").c_str());
+                p.setPlayHead (nullptr);
+            }
     }
     return fails;
 }

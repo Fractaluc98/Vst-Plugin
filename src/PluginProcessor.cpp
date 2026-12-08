@@ -3710,14 +3710,14 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     {
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
-            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, seed)), key, exportBaseDegree(), 1, noteLengthFactor()))
+            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, seed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
             }
     }
     else
-        notes = patternToNotes (outputPattern (p), key, exportBaseDegree(), loops, noteLengthFactor());
+        notes = patternToNotes (outputPattern (p), key, exportBaseDegree(), loops, noteLengthFactor(), seed);   // Phase 7: Wahrscheinlichkeit einmal ausgewürfelt
 
     // Swing auch im Export (Pattern: jeder zweite Step später)
     if (! journeyExport && ! arpExport && value ("swing") > 0.001f)
@@ -4673,6 +4673,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             if (idx >= playPat.length()) continue;
             const auto& st = playPat.steps[(size_t) idx];
             if (! st.on) continue;
+            if (! psy::stepPlays (st, 0x9e3779b9u, cycle, idx)) continue;   // Phase 7: Play Probability (pro Durchlauf neu)
             const int note = key.degreeToNote (base + st.degree);
             if (std::abs (st.ratchet) > 1)
             {
@@ -4681,13 +4682,13 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 const double sub = L * samplesPerBeat / r;
                 for (int k = 0; k < r; ++k)
                 {
-                    const float v = ratchetSubVelocity (playPat, idx, k);
+                    const float v = psy::stepVelocity (ratchetSubVelocity (playPat, idx, k), st, 0x9e3779b9u, cycle, idx);
                     if (k == 0) seqNoteOn (note, v, sub * 0.8, s, channel);
                     else pendingOns.push_back ({ note, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
                 }
             }
             else
-                seqNoteOn (note, st.velocity, playPat.lengthWithFactor (idx, noteLengthFactor()) * L * samplesPerBeat, s, channel);
+                seqNoteOn (note, psy::stepVelocity (st.velocity, st, 0x9e3779b9u, cycle, idx), playPat.lengthWithFactor (idx, noteLengthFactor()) * L * samplesPerBeat, s, channel);
         }
     }
 }

@@ -1901,6 +1901,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addAndMakeVisible (statusLabel);
 
     addAndMakeVisible (stepView);
+    addChildComponent (noteInfo);
+    noteInfo.onEdit = [this] (int f, const juce::String& t) { applyNoteInfo (f, t); };
     addAndMakeVisible (arpView);
     addChildComponent (musterView);
     addChildComponent (chordWheel);
@@ -3080,7 +3082,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
 
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
-    if (genView)
+    if (genView && ! noteInfo.isVisible())
     g.drawText (U ("Klick: Note · Rahmen/Taste links: Auswahl · Rand ziehen: Länge (über die nächste = Glide) · ⌥ kopieren · Entf löschen · R: Roll · Cmd+Z: Undo"),
                 stepView.getX(), stepView.getBottom() + 2, stepView.getWidth() - 380, 16, juce::Justification::centredLeft);
 
@@ -5248,6 +5250,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
+    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (200, rollRow.getWidth() - 380), 18);
     {
         // Velocity Min / Max / Random – rechts unter der Pianoroll (wie im Cubase Drum Rack)
         auto vr = juce::Rectangle<int> (rollRow.getRight() - 372, rollRow.getBottom() + 1, 372, 18);
@@ -5567,6 +5570,7 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
 void FractalKeysEditor::timerCallback()
 {
     syncChordLenBox();
+    updateNoteInfo();
     if (regenPending)
     {
         regenPending = false;
@@ -5857,4 +5861,116 @@ void FractalKeysEditor::showChordLibrary()
     addAndMakeVisible (*libBrowser);
     libBrowser->setBounds (getLocalBounds());
     libBrowser->toFront (true);
+}
+
+
+// ============================================================================
+//  Phase 7: Infoleiste der Piano-Roll
+// ============================================================================
+void FractalKeysEditor::updateNoteInfo()
+{
+    const bool genView = stepView.isShowing() && fullDock() == 0 && dock == 0;   // nicht unter Seiten oder aufgeklappten Leisten
+    std::vector<int> sel;
+    const auto p = proc.getPattern();
+    for (int i : stepView.selection()) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) sel.push_back (i);
+    const bool show = genView && ! sel.empty();
+    if (noteInfo.isVisible() != show) { noteInfo.setVisible (show); repaint(); }
+    if (! show) return;
+    const auto key = proc.currentKey();
+    const int base = proc.exportBaseDegree();
+    auto same = [&] (auto get, auto fmt) -> juce::String
+    {
+        const auto v0 = get (sel.front());
+        for (int i : sel) if (std::abs ((double) get (i) - (double) v0) > 1e-4) return juce::String::fromUTF8 ("–");
+        return fmt (v0);
+    };
+    auto stepTxt = [] (double v) { return juce::String (v, 2); };
+    noteInfo.setValue (NoteInfoBar::FStart, same ([&] (int i) { return (double) i + 1.0; }, stepTxt));
+    noteInfo.setValue (NoteInfoBar::FEnd, same ([&] (int i) { return (double) i + 1.0 + p.steps[(size_t) i].gate; }, stepTxt));
+    noteInfo.setValue (NoteInfoBar::FLength, same ([&] (int i) { return (double) p.steps[(size_t) i].gate; }, stepTxt));
+    noteInfo.setValue (NoteInfoBar::FPitch, same ([&] (int i) { return (double) key.degreeToNote (base + p.steps[(size_t) i].degree); },
+                                                  [] (double v) { return juce::String (psy::midiNoteName ((int) v)); }));
+    noteInfo.setValue (NoteInfoBar::FVelocity, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].velocity * 127.0f); },
+                                                     [] (double v) { return juce::String ((int) v); }));
+    noteInfo.setValue (NoteInfoBar::FProb, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].prob * 100.0f); },
+                                                 [] (double v) { return juce::String ((int) v) + " %"; }));
+    noteInfo.setValue (NoteInfoBar::FVelVar, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].velVar * 100.0f); },
+                                                   [] (double v) { return juce::String ((int) v) + " %"; }));
+}
+
+void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
+{
+    auto p = proc.getPattern();
+    std::vector<int> sel;
+    for (int i : stepView.selection()) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) sel.push_back (i);
+    if (sel.empty()) return;
+    const auto t = text.trim().replace (",", ".").replace ("%", "").trim();
+    if (t.isEmpty() || t == juce::String::fromUTF8 ("–")) return;
+    const double num = t.getDoubleValue();
+    juce::String msg;
+    if (field == NoteInfoBar::FStart)
+    {
+        // gemeinsam verschieben: neuer Start der ersten gewählten Note
+        const int delta = juce::roundToInt (num) - 1 - sel.front();
+        if (delta == 0) return;
+        auto q = p;
+        for (int i : sel) q.steps[(size_t) i] = {};
+        std::vector<int> moved;
+        for (int i : sel)
+        {
+            const int j = i + delta;
+            if (j < 0 || j >= p.length() || (q.steps[(size_t) j].on))
+            { showInfo (U ("Verschieben nicht möglich: Ziel außerhalb des Patterns oder belegt.")); updateNoteInfo(); return; }
+            q.steps[(size_t) j] = p.steps[(size_t) i];
+            moved.push_back (j);
+        }
+        p = q;
+        stepView.setSelection (moved);
+        msg = U ("Auswahl verschoben");
+    }
+    else if (field == NoteInfoBar::FEnd || field == NoteInfoBar::FLength)
+    {
+        for (int i : sel)
+        {
+            const double len = field == NoteInfoBar::FLength ? num : num - 1.0 - (double) i;
+            p.steps[(size_t) i].gate = (float) juce::jlimit (0.1, 16.0, len);
+        }
+        msg = U ("Länge geändert");
+    }
+    else if (field == NoteInfoBar::FPitch)
+    {
+        // Notenname wie F#3 (Cubase: C3 = 60) -> nächste Skalenstufe
+        static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        auto u = t.toUpperCase().replace ("DB", "C#").replace ("EB", "D#").replace ("GB", "F#").replace ("AB", "G#").replace ("BB", "A#");
+        int pc = -1, len = 0;
+        for (int k = 0; k < 12; ++k)
+            if (u.startsWith (nm[k]) && (int) strlen (nm[k]) > len) { pc = k; len = (int) strlen (nm[k]); }
+        if (pc < 0) { showInfo (U ("Tonhöhe bitte als Notenname eingeben, z. B. F#3")); updateNoteInfo(); return; }
+        const int oct = u.substring (len).getIntValue();
+        const int midi = juce::jlimit (0, 127, (oct + 2) * 12 + pc);
+        const auto key = proc.currentKey();
+        const int deg = key.nearestDegree (midi) - proc.exportBaseDegree();
+        for (int i : sel) p.steps[(size_t) i].degree = deg;
+        msg = U ("Tonhöhe geändert");
+    }
+    else if (field == NoteInfoBar::FVelocity)
+    {
+        for (int i : sel) p.steps[(size_t) i].velocity = (float) juce::jlimit (1.0, 127.0, num) / 127.0f;
+        msg = U ("Velocity geändert");
+    }
+    else if (field == NoteInfoBar::FProb)
+    {
+        for (int i : sel) p.steps[(size_t) i].prob = (float) juce::jlimit (0.0, 100.0, num) / 100.0f;
+        msg = U ("Wahrscheinlichkeit geändert (beim Export einmal ausgewürfelt)");
+    }
+    else if (field == NoteInfoBar::FVelVar)
+    {
+        for (int i : sel) p.steps[(size_t) i].velVar = (float) juce::jlimit (0.0, 100.0, num) / 100.0f;
+        msg = U ("Velocity-Streuung geändert");
+    }
+    proc.setPattern (p, true);   // mit Undo
+    proc.patternFromImport = true;
+    stepView.repaint();
+    showInfo (msg + U (" (") + juce::String ((int) sel.size()) + U (" Note(n))"));
+    updateNoteInfo();
 }

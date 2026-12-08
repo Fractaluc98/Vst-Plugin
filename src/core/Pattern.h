@@ -29,6 +29,9 @@ struct Step
     int ratchet = 1;     // 1 = normal, 2..4 = Roll steigend, -2..-4 = Roll fallend (Note in schnelle Wiederholungen zerhackt)
     bool subSet = false;                 // eigene Velocity für jede kleine Roll-Note
     std::array<float, 4> sub { 0.8f, 0.8f, 0.8f, 0.8f };
+    float prob = 1.0f;     // Phase 7: Play Probability (1 = spielt immer)
+    float velVar = 0.0f;   // Phase 7: Velocity Variance (0 = feste Velocity)
+    bool hasChance() const { return prob < 0.999f || velVar > 0.001f; }
 };
 
 struct Pattern
@@ -73,12 +76,18 @@ struct Pattern
 
     std::string serialise() const
     {
+        // v4 (Wahrscheinlichkeit, Velocity-Streuung) nur, wenn eine Note sie nutzt – sonst exakt das bisherige v3
+        bool v4 = false;
+        for (auto& s : steps) v4 = v4 || s.hasChance();
         std::ostringstream o;
-        o << "v3 " << steps.size();
+        o << (v4 ? "v4 " : "v3 ") << steps.size();
         for (auto& s : steps)
+        {
             o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
               << (int) s.legato << ' ' << (int) s.locked << ' ' << s.ratchet << ' ' << (int) s.subSet
               << ' ' << s.sub[0] << ' ' << s.sub[1] << ' ' << s.sub[2] << ' ' << s.sub[3];
+            if (v4) o << ' ' << s.prob << ' ' << s.velVar;
+        }
         return o.str();
     }
 
@@ -86,9 +95,10 @@ struct Pattern
     {
         std::istringstream in (str);
         size_t n = 0;
-        bool v2 = false, v3 = false;
+        bool v2 = false, v3 = false, v4 = false;
         if (str.rfind ("v2 ", 0) == 0) { std::string tag; in >> tag; v2 = true; }
         if (str.rfind ("v3 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = true; }
+        if (str.rfind ("v4 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = true; }
         if (! (in >> n) || n == 0 || n > 256) return false;
         Pattern p;
         p.steps.assign (n, {});
@@ -104,6 +114,11 @@ struct Pattern
                 int ss = 0;
                 if (! (in >> ss >> s.sub[0] >> s.sub[1] >> s.sub[2] >> s.sub[3])) return false;
                 s.subSet = ss != 0;
+            }
+            if (v4)
+            {
+                if (! (in >> s.prob >> s.velVar)) return false;
+                s.prob = std::clamp (s.prob, 0.0f, 1.0f); s.velVar = std::clamp (s.velVar, 0.0f, 1.0f);
             }
         }
         out = p;
@@ -900,7 +915,25 @@ inline Pattern withFullBassVelocity (Pattern p)
     return p;
 }
 
-inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0)
+// Phase 7: Wahrscheinlichkeit und Velocity-Streuung pro Note. Gleicher Seed, gleicher Durchlauf, gleiche Note = gleiches Ergebnis
+// (live wechselt der Durchlauf, beim Export wird jeder Durchlauf einmal ausgewürfelt und fest geschrieben).
+inline float chanceUnit (uint32_t seed, int64_t loop, int i, uint32_t salt)
+{
+    uint32_t x = seed ^ (uint32_t) (loop * 2654435761LL) ^ ((uint32_t) i * 40503u) ^ (salt * 2246822519u);
+    x ^= x >> 16; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16;
+    return (float) (x & 0xffffff) / 16777216.0f;
+}
+inline bool stepPlays (const Step& s, uint32_t seed, int64_t loop, int i)
+{
+    return s.prob >= 0.999f || chanceUnit (seed, loop, i, 1u) < s.prob;
+}
+inline float stepVelocity (float v, const Step& s, uint32_t seed, int64_t loop, int i)
+{
+    if (s.velVar <= 0.001f) return v;
+    return std::clamp (v * (1.0f + s.velVar * (2.0f * chanceUnit (seed, loop, i, 2u) - 1.0f)), 0.02f, 1.0f);
+}
+
+inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, int baseDegree, int loops = 1, double lenFactor = 1.0, uint32_t chanceSeed = 0)
 {
     std::vector<NoteEvent> out;
     const int len = p.length();
@@ -909,18 +942,19 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
         {
             const auto& s = p.steps[(size_t) i];
             if (! s.on) continue;
+            if (! stepPlays (s, chanceSeed, l, i)) continue;
             const int note = key.degreeToNote (baseDegree + s.degree);
             if (note < 0 || note > 127) continue;
             const int r = std::clamp (std::abs (s.ratchet), 1, 4);
             if (r <= 1)
-                out.push_back ({ (double) (l * len + i), p.lengthWithFactor (i, lenFactor), note, s.velocity });
+                out.push_back ({ (double) (l * len + i), p.lengthWithFactor (i, lenFactor), note, stepVelocity (s.velocity, s, chanceSeed, l, i) });
             else
             {
                 // Roll: Note zerhackt, Lautstärke steigt an
                 const double whole = 1.0;   // ein Step
                 const double sub = whole / r;
                 for (int k = 0; k < r; ++k)
-                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note, ratchetSubVelocity (p, i, k) });
+                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note, stepVelocity (ratchetSubVelocity (p, i, k), s, chanceSeed, l, i) });
             }
         }
     return out;

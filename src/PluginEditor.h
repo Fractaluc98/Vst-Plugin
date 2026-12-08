@@ -52,6 +52,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void (const juce::String&)> onInfo;   // Hinweise an die Kopfzeile
     std::vector<int> selection() const { return { sel.begin(), sel.end() }; }
+    void setSelection (const std::vector<int>& s) { sel = { s.begin(), s.end() }; repaint(); }
     void clearSelection() { sel.clear(); repaint(); }
     void randomVelocity (int lo, int hi, bool accent);
 
@@ -81,6 +82,64 @@ private:
     bool hit (const juce::MouseEvent&, const psy::Pattern&, int& step, int& degree) const;
     int noteAt (juce::Point<float> pos, const psy::Pattern&, bool& onRightEdge) const;
     void commit (const psy::Pattern& p, bool toHistory);
+};
+
+// ---------------------------------------------------------------------------
+// Phase 7: Infoleiste der Piano-Roll. Erscheint bei Auswahl; gemischte Werte = „–“; Klick auf einen Wert = eintippen.
+class NoteInfoBar : public juce::Component
+{
+public:
+    enum Field { FStart = 0, FEnd, FLength, FPitch, FVelocity, FProb, FVelVar, NumFields };
+    std::function<void (int field, const juce::String& text)> onEdit;
+    NoteInfoBar()
+    {
+        const char* names[] = { "Start", "Ende", "Länge", "Tonhöhe", "Velocity", "Wahrsch.", "Vel.-Streuung" };
+        const char* tips[] = { "Start-Step der Auswahl (verschiebt alle gewählten Noten gemeinsam)",
+                               "Ende in Steps (ändert die Länge)",
+                               "Länge in Steps",
+                               "Tonhöhe, z. B. F#3 (rastet auf die Skala ein)",
+                               "Velocity 1–127",
+                               "Play Probability: wie oft die Note spielt (100 % = immer). Beim MIDI-Export einmal ausgewürfelt.",
+                               "Velocity Variance: zufällige Lautstärke-Streuung um den Wert (0 % = fest)" };
+        for (int i = 0; i < NumFields; ++i)
+        {
+            name[i].setText (juce::String::fromUTF8 (names[i]), juce::dontSendNotification);
+            name[i].setFont (juce::FontOptions (10.0f));
+            name[i].setColour (juce::Label::textColourId, juce::Colour (0xff7f93b4));
+            name[i].setJustificationType (juce::Justification::centredRight);
+            addAndMakeVisible (name[i]);
+            val[i].setEditable (true, true, false);
+            val[i].setFont (juce::FontOptions (11.5f, juce::Font::bold));
+            val[i].setColour (juce::Label::textColourId, juce::Colour (0xffe8f3ff));
+            val[i].setColour (juce::Label::backgroundColourId, juce::Colour (0xff0d1527));
+            val[i].setColour (juce::Label::outlineColourId, juce::Colour (0xff263856));
+            val[i].setJustificationType (juce::Justification::centred);
+            val[i].setTooltip (juce::String::fromUTF8 (tips[i]));
+            val[i].onTextChange = [this, i] { if (onEdit && ! updating) onEdit (i, val[i].getText()); };
+            addAndMakeVisible (val[i]);
+        }
+    }
+    void setValue (int i, const juce::String& t)
+    {
+        if (val[i].isBeingEdited() || val[i].getText() == t) return;
+        updating = true; val[i].setText (t, juce::dontSendNotification); updating = false;
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        const int w = r.getWidth() / NumFields;
+        for (int i = 0; i < NumFields; ++i)
+        {
+            auto c = r.removeFromLeft (w).reduced (2, 0);
+            const int nw = i == FVelVar ? 70 : 46;
+            name[i].setBounds (c.removeFromLeft (std::min (nw, c.getWidth() / 2)));
+            c.removeFromLeft (3);
+            val[i].setBounds (c);
+        }
+    }
+private:
+    juce::Label name[NumFields], val[NumFields];
+    bool updating = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -677,6 +736,9 @@ private:
     juce::Label historyLabel;
     juce::Label statusLabel;
     StepView stepView;
+    NoteInfoBar noteInfo;                         // Phase 7: Infoleiste der Piano-Roll
+    void updateNoteInfo();
+    void applyNoteInfo (int field, const juce::String& text);
     ArpStepView arpView;
     MusterView musterView;
     ChordWheel chordWheel;

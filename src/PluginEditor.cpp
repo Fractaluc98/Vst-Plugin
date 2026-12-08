@@ -2064,6 +2064,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addChildComponent (c);
     // Einstellungen
     addToggle ("hostSync", U ("Tempo vom Host (DAW)"));
+    addToggle ("arpStable", U ("ARP-Zufall fest (jeder Durchlauf gleich)"));   // Phase 11
     addKnob ("freeBpm", U ("Eigenes Tempo"));
     addKnob ("lfoRateAll", U ("LFO-Tempo ×"));
     addKnob ("lfoSpread", U ("Phasen-Versatz"));
@@ -2757,7 +2758,7 @@ FractalKeysEditor::~FractalKeysEditor()
 std::vector<juce::Component*> FractalKeysEditor::designComps()
 {
     std::vector<juce::Component*> v { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle };
-    for (auto* id : { "hostSync", "freeBpm" })
+    for (auto* id : { "hostSync", "freeBpm", "arpStable" })
     {
         auto it = ctrls.find (id);
         if (it == ctrls.end()) continue;
@@ -3613,7 +3614,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         const int gap = S::md;
         const int pw = (area.getWidth() - 2 * gap) / 3;
         const int knobBlock = S::labelH + S::knob + S::valueH;          // Name + Regler + Wert
-        const int ph = S::titleH + S::controlH + S::md + knobBlock + S::sm + 44 + S::md;
+        const int ph = S::titleH + S::controlH + S::md + knobBlock + S::sm + S::controlH + S::sm + 44 + S::md;
         // Phase 3: „LFO global“ ist jetzt auf der LFO-Seite, „Modulation global“ in der MATRIX
         for (int k = 0; k < 5; ++k) { setPanels[k] = {}; setHints[k] = {}; }
         for (int k : { 0, 3, 4 }) { setPanels[k] = area.removeFromLeft (pw).withHeight (ph); area.removeFromLeft (gap); }
@@ -3623,6 +3624,8 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             place ("hostSync", r.removeFromTop (S::controlH));
             r.removeFromTop (S::md);
             knobAt ("freeBpm", r.removeFromTop (knobBlock));
+            r.removeFromTop (S::sm);
+            place ("arpStable", r.removeFromTop (S::controlH));   // Phase 11
             r.removeFromTop (S::sm);
             setHints[0] = r;
         }
@@ -3640,7 +3643,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             setFactory.setBounds (r.removeFromTop (S::controlH)); r.removeFromTop (S::md);
             setHints[4] = r;
         }
-        for (auto* id : { "hostSync", "freeBpm" }) { showCtrl (id, true); frontId (id); }
+        for (auto* id : { "hostSync", "freeBpm", "arpStable" }) { showCtrl (id, true); frontId (id); }
         for (auto* c : std::initializer_list<juce::Component*> { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle }) { c->setVisible (true); front (c); }
     }
     else
@@ -4879,7 +4882,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         showCtrl ("lfo" + juce::String (i) + "Rate", false);
         for (auto& suf : FractalKeysProcessor::lfoParamSuffixes()) showCtrl ("lfo" + juce::String (i) + suf, false);
     }
-    for (auto* id : { "hostSync", "freeBpm", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) showCtrl (id, false);
+    for (auto* id : { "hostSync", "freeBpm", "arpStable", "lfoRateAll", "lfoSpread", "modDepthAll", "modSlew" }) showCtrl (id, false);
     for (const auto& id : genCtrlIds()) showCtrl (id, false);
     for (int k = 0; k < 4; ++k) for (auto* b : { &gOnBtn[k], &gMuteBtn[k], &gSoloBtn[k], &gEditBtn[k] }) b->setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &genMasterBtn, &genDiceBtn, &genGlobalBtn, &abBtn, &abNewBtn, &abPrevBtn, &abNextBtn,

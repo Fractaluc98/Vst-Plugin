@@ -503,6 +503,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
                                                        StringArray { "Skal. aus", String::fromUTF8 ("× LFO 1"), String::fromUTF8 ("× LFO 2"), String::fromUTF8 ("× LFO 3"), String::fromUTF8 ("× LFO 4") }, 0));
     // ---- Phase 11: Dichte global (1 = alles spielt wie bisher) – hinten angehängt ----
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "densAll", 1 }, "Dichte global", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "arpStable", 1 }, "ARP-Zufall fest", false));   // aus = bisheriger Zufall
     // ---- Phase 7b: Velocity pro ARP-Step (0 = wie bisher) – hinten angehängt ----
     for (int i = 0; i < psy::kMaxArpSteps; ++i)
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpS" + String (i) + "V", 1 }, "Step " + String (i + 1) + " Velocity",
@@ -4834,7 +4835,7 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
         }
         if (arpEngine.finished()) { arpNextBeat += s.globalBeats; playingArpStep = -1; continue; }
         // Phase 11: Zufall des ARP (Zufall-Aktion, Chance) hängt nur von der Song-Position ab -> jeder Bounce/Loop gleich
-        arpRng.seed ((uint32_t) psy::density::mix ((uint64_t) psy::density::slotOf (arpNextBeat) ^ 0x41525021ull));
+        if (flag ("arpStable")) arpRng.seed ((uint32_t) psy::density::mix ((uint64_t) psy::density::slotOf (arpNextBeat) ^ 0x41525021ull));   // Schalter, Standard aus = wie bisher
         const auto ev = arpEngine.next (arpSeq, s, key, arpRng, [] (int r) { return rateToBeats (r); });
         playingArpStep = ev.step;
         arpStepResult[(size_t) juce::jlimit (0, kMaxArpSteps - 1, ev.step)] = ev.disabled ? 0 : ev.skipped ? 2 : 1;

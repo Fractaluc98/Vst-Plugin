@@ -20,6 +20,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "hostSync",     "An: Tempo kommt von Cubase/Ableton. Aus: eigenes Tempo." },
         { "freeBpm",      "Tempo, wenn „Tempo vom Host“ aus ist." },
         { "swing",        "Verschiebt jeden zweiten Step nach hinten." },
+        { "arpStable",    "An: Zufall-Aktion und Chance des ARP hängen nur von der Song-Position ab, jeder Bounce und Loop klingt gleich. Aus: wie bisher." },
         { "densAll",      "Dünnt alle gespielten Noten gleichmäßig aus; 100 % spielt alles wie bisher. An derselben Song-Position fällt immer dieselbe Note weg, auch im Export." },
 
         // ---- GENERATOR ----

@@ -472,7 +472,7 @@ static int runMidiTests()
             FractalKeysProcessor p; fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", FractalKeysProcessor::ModGenerator); p.setParamIndex ("mode", 0);
-            setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 8.0f);
+            setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 8.0f); setFloat (p, "arpStable", 1.0f);
             for (int i = 0; i < 8; ++i)
             {
                 setFloat (p, ("arpS" + juce::String (i) + "A").toRawUTF8(), (float) (i % 2 == 0 ? (int) psy::ArpAction::Random : 0));

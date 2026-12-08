@@ -183,7 +183,7 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 
 - `core/Density.h`: Zufall ohne Zustand aus (Seed, Song-Position, Zweck). Test `tests/density_test.cpp`.
 - Regler „Dichte“ in der Kopfzeile (`densAll`, Standard 100 % = alles wie bisher). Dünnt alle Sequenzer-Noten aus (zentrale Ausgabe `seqNoteOn`), gleiche Zeit = gleiche Entscheidung (Akkorde bleiben zusammen), live und im Export gleich. Per LFO modulierbar (LFO auf den Regler ziehen).
-- ARP: der Zufall (Aktion Zufall, Chance) hängt nur noch von der Song-Position ab. Jeder Bounce, Loop und erneute Anschlag klingt gleich.
+- ARP: neuer Schalter „ARP-Zufall fest“ (EINSTELLUNGEN, `arpStable`, Standard aus = bisheriger Zufall). An: Zufall-Aktion und Chance hängen nur von der Song-Position ab, jeder Bounce, Loop und erneute Anschlag klingt gleich. Als Schalter gelöst, weil die Regression (`arp.steps1–3`) sonst andere Zufallsfolgen zeigt.
 - MIDI-Tests: Dichte 100/50/0 %, keine hängenden Noten, ARP-Folge beim zweiten Anschlag identisch.
 
 ## Phase 13 (reduziert) – Skalierungsquelle in der Matrix

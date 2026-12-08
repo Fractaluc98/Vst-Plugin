@@ -1,7 +1,7 @@
 # Nachtprotokoll 8./9. Dezember 2026
 
 ## Erledigt in dieser Nacht
-- **Hitech-Glitch** (Liste 2, Punkt 7) nach der Vorlage `Hitech_16.mid` gebaut: Taste HITECH (nur Bassline), 64stel-Rolls mit durchgehender Velocity-Rampe 15 → 106, Triller mit oberem Nachbarton, Format v5 nur bei Nutzung. Kern-Test und MIDI-Test, Ergebnis siehe Build.
+- **Hitech-Glitch** (Liste 2, Punkt 7) nach der Vorlage `Hitech_16.mid` gebaut: Taste HITECH (nur Bassline), 64stel-Rolls mit durchgehender Velocity-Rampe 15 → 106, Triller mit oberem Nachbarton, Format v5 nur bei Nutzung. Build: Windows ✅, MIDI-Tests ✅ (64stel-Rolls mit Rampe, keine hängenden Noten), REGDUMP identisch mit Referenz ✅. Hörtest steht aus.
 - **Entwurf D1.1 „Hardware-Stil“** (nur Bilder, kein Code): `docs/design-vorschlag/entwurf-hardware.html`, 10 Seiten als Bilder im Chat.
 
 ## Offene Fragen und Entscheidungen

@@ -1526,6 +1526,21 @@ juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& 
     return msg;
 }
 
+// Hitech-Glitch (Vorlage „Hitech_16“): ganze Bassline oder nur die Beats der Auswahl
+juce::String FractalKeysProcessor::hitechGlitch (const std::vector<int>& selection)
+{
+    auto p = getPattern();
+    const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
+    std::vector<int> beats;
+    for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) beats.push_back (i / spb);
+    std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
+    const auto d = bass::hitechGlitch (p, beats, r, spb);
+    setPattern (p, true);
+    patternFromImport = true;   // wie eine Handbearbeitung: Regler würfeln es nicht weg
+    return U8 ("HITECH-GLITCH") + (beats.empty() ? U8 (" (ganze Bassline): ") : U8 (" (Auswahl): ")) + U8 (d.c_str())
+         + U8 ("  · Shift + GLITCH entfernt alle Glitches, Rückgängig stellt das Original wieder her.");
+}
+
 // ---------------- Akkordfolge ----------------
 std::vector<Chord> FractalKeysProcessor::getProgression() const
 {
@@ -4960,11 +4975,13 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt (oder fällt) an
                 const int r = juce::jlimit (2, 4, std::abs (st.ratchet));
                 const double sub = L * samplesPerBeat / r;
+                const int trillNote = st.trill != 0 ? key.degreeToNote (base + st.degree + st.trill) : note;   // Hitech-Triller: oben, Grundton, oben, …
                 for (int k = 0; k < r; ++k)
                 {
                     const float v = psy::stepVelocity (ratchetSubVelocity (playPat, idx, k), st, 0x9e3779b9u, cycle, idx);
-                    if (k == 0) seqNoteOn (note, v, sub * 0.8, s, channel);
-                    else pendingOns.push_back ({ note, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
+                    const int nk = (k % 2 == 0) ? trillNote : note;
+                    if (k == 0) seqNoteOn (nk, v, sub * 0.8, s, channel);
+                    else pendingOns.push_back ({ nk, v, sub * 0.8, sampleClock + s + (int64_t) (k * sub) });
                 }
             }
             else

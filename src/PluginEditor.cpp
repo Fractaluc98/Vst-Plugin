@@ -1834,6 +1834,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     glitchButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.55f));
     glitchButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     glitchButton.onClick = [this] { showInfo (proc.glitch (juce::ModifierKeys::currentModifiers.isShiftDown(), stepView.selection())); stepView.repaint(); };
+    hitechButton.setTooltip (U ("Hitech-Glitch: jeder Bass-Beat in 64stel mit ansteigender Velocity, einzelne Beats mit Triller. Mit Auswahl nur diese Beats."));
+    hitechButton.onClick = [this] { showInfo (proc.hitechGlitch (stepView.selection())); stepView.repaint(); };
+    addChildComponent (hitechButton);
     for (auto* sl : { &velMinSlider, &velMaxSlider })
     {
         sl->setSliderStyle (juce::Slider::LinearBar);
@@ -5031,6 +5034,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
     const bool bassView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
     fillButton.setVisible (bassView);
+    hitechButton.setVisible (bassView);
     libraryBox.setVisible (bassView);
     libFolderButton.setVisible (bassView);
     rhythmButton.setVisible (genView && ! leadView);
@@ -5454,10 +5458,13 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     buttons.removeFromLeft (4);
     glitchButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     fillButton.setVisible (bassView);
+    hitechButton.setVisible (bassView);
     if (bassView)
     {
         buttons.removeFromLeft (4);
         fillButton.setBounds (buttons.removeFromLeft (52).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        hitechButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     }
     buttons.removeFromLeft (4);
     flatButton.setBounds (buttons.removeFromLeft (56).reduced (0, 2));

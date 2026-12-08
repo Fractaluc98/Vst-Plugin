@@ -31,6 +31,7 @@ struct Step
     std::array<float, 4> sub { 0.8f, 0.8f, 0.8f, 0.8f };
     float prob = 1.0f;     // Phase 7: Play Probability (1 = spielt immer)
     float velVar = 0.0f;   // Phase 7: Velocity Variance (0 = feste Velocity)
+    int trill = 0;         // Hitech-Glitch: Tonstufen-Versatz für jede zweite Roll-Note (Triller), 0 = aus
     bool hasChance() const { return prob < 0.999f || velVar > 0.001f; }
 };
 
@@ -77,16 +78,18 @@ struct Pattern
     std::string serialise() const
     {
         // v4 (Wahrscheinlichkeit, Velocity-Streuung) nur, wenn eine Note sie nutzt – sonst exakt das bisherige v3
-        bool v4 = false;
-        for (auto& s : steps) v4 = v4 || s.hasChance();
+        bool v4 = false, v5 = false;
+        for (auto& s : steps) { v4 = v4 || s.hasChance(); v5 = v5 || s.trill != 0; }
+        v4 = v4 || v5;   // v5 (Triller) nur, wenn eine Note ihn nutzt
         std::ostringstream o;
-        o << (v4 ? "v4 " : "v3 ") << steps.size();
+        o << (v5 ? "v5 " : v4 ? "v4 " : "v3 ") << steps.size();
         for (auto& s : steps)
         {
             o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
               << (int) s.legato << ' ' << (int) s.locked << ' ' << s.ratchet << ' ' << (int) s.subSet
               << ' ' << s.sub[0] << ' ' << s.sub[1] << ' ' << s.sub[2] << ' ' << s.sub[3];
             if (v4) o << ' ' << s.prob << ' ' << s.velVar;
+            if (v5) o << ' ' << s.trill;
         }
         return o.str();
     }
@@ -95,10 +98,11 @@ struct Pattern
     {
         std::istringstream in (str);
         size_t n = 0;
-        bool v2 = false, v3 = false, v4 = false;
+        bool v2 = false, v3 = false, v4 = false, v5 = false;
         if (str.rfind ("v2 ", 0) == 0) { std::string tag; in >> tag; v2 = true; }
         if (str.rfind ("v3 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = true; }
         if (str.rfind ("v4 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = true; }
+        if (str.rfind ("v5 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = v5 = true; }
         if (! (in >> n) || n == 0 || n > 256) return false;
         Pattern p;
         p.steps.assign (n, {});
@@ -120,6 +124,7 @@ struct Pattern
                 if (! (in >> s.prob >> s.velVar)) return false;
                 s.prob = std::clamp (s.prob, 0.0f, 1.0f); s.velVar = std::clamp (s.velVar, 0.0f, 1.0f);
             }
+            if (v5 && ! (in >> s.trill)) return false;
         }
         out = p;
         return true;
@@ -953,8 +958,9 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
                 // Roll: Note zerhackt, Lautstärke steigt an
                 const double whole = 1.0;   // ein Step
                 const double sub = whole / r;
+                const int trillNote = s.trill != 0 ? key.degreeToNote (baseDegree + s.degree + s.trill) : note;   // Hitech-Triller
                 for (int k = 0; k < r; ++k)
-                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, note, stepVelocity (ratchetSubVelocity (p, i, k), s, chanceSeed, l, i) });
+                    out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, (k % 2 == 0) ? trillNote : note, stepVelocity (ratchetSubVelocity (p, i, k), s, chanceSeed, l, i) });
             }
         }
     return out;

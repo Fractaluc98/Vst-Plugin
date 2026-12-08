@@ -710,6 +710,23 @@ static int runMidiTests()
         const auto full = count (1.0f), half = count (0.5f);
         check (full.first == full.second && std::abs (half.first - half.second / 2) <= 1, "Schnelle Melodie: Notenanzahl 100 % = alle Sechzehntel, 50 % = die Haelfte");
     }
+    {   // Hitech-Glitch (Vorlage Hitech_16): Bass-Beats in 64stel, Rampe 15 -> 106, Triller mit oberem Nachbarton, keine haengenden Noten
+        FractalKeysProcessor p; fresh (p);
+        setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
+        p.regeneratePreview();
+        const int before = [&] { int c = 0; for (auto& s : p.getPattern().steps) c += s.on; return c; }();
+        p.hitechGlitch ({});
+        MidiRun r (p);
+        r.block ({ on (47) }); r.run (300);
+        int lo = 127, hi = 0;
+        for (int v : r.onVels) { lo = std::min (lo, v); hi = std::max (hi, v); }
+        std::set<int> distinct (r.onNotes.begin(), r.onNotes.end());
+        check (before > 0 && r.ons >= 60 && lo <= 20 && hi >= 100, "Hitech-Glitch: 64stel-Rolls mit Velocity-Rampe");
+        r.block ({ off (47) }); r.run (60);
+        check (r.sounding.empty(), "Hitech-Glitch: keine haengenden Noten");
+    }
     return fails;
 }
 

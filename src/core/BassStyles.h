@@ -363,7 +363,50 @@ inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
 
 inline void removeGlitches (Pattern& p)
 {
-    for (auto& st : p.steps) { st.ratchet = 1; st.subSet = false; }
+    for (auto& st : p.steps) { st.ratchet = 1; st.subSet = false; st.trill = 0; }
+}
+
+// Hitech-Glitch (Vorlage: Fractaluc „Hitech_16“): jeder Bass-Beat wird in 64stel zerhackt, die Velocity steigt
+// über den ganzen Beat durchgehend an (12 Schläge bei K-B-B-B: 15 … 106). Einzelne Beats bekommen einen Triller mit
+// dem oberen Nachbarton (oben, Grundton, oben, …) oder spielen ganz auf dem oberen Nachbarton – bevorzugt am Takt- und
+// Phrasenende. Rhythmus und Töne der übrigen Beats bleiben; beats = Beat-Nummern (leer = alle).
+inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std::mt19937& r, int stepsPerBeat = 4)
+{
+    static const float ramp12[] = { 15, 33, 39, 48, 54, 64, 70, 76, 79, 88, 97, 106 };
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    const int spb = std::max (1, stepsPerBeat);
+    const int total = p.length() / spb;
+    int done = 0, trills = 0, uppers = 0;
+    for (int b = 0; b < total; ++b)
+    {
+        if (! beats.empty() && std::find (beats.begin(), beats.end(), b) == beats.end()) continue;
+        std::vector<int> idx;
+        for (int i = b * spb; i < (b + 1) * spb; ++i) if (p.steps[(size_t) i].on && ! p.steps[(size_t) i].locked) idx.push_back (i);
+        if (idx.empty()) continue;
+        const int hits = (int) idx.size() * 4;
+        int h = 0;
+        // Variante: am Taktende und in der zweiten Hälfte der Phrase häufiger Triller / oberer Nachbarton
+        const int q = b % 4, inPhrase = b % 8;
+        const float pTrill = q == 3 ? 0.55f : (inPhrase >= 4 && q == 2) ? 0.45f : 0.08f;
+        const float pUpper = inPhrase == 7 ? 0.5f : 0.04f;
+        const float x = uni (r);
+        const int variant = x < pUpper ? 2 : x < pUpper + pTrill ? 1 : 0;
+        for (int i : idx)
+        {
+            auto& st = p.steps[(size_t) i];
+            st.ratchet = 4; st.subSet = true; st.legato = false; st.gate = 1.0f;
+            st.trill = variant == 1 ? 1 : 0;
+            if (variant == 2) st.degree += 1;
+            for (int k = 0; k < 4; ++k, ++h)
+            {
+                const float v = hits == 12 ? ramp12[h] : 15.0f + 91.0f * (float) h / (float) std::max (1, hits - 1);
+                st.sub[(size_t) k] = v / 127.0f;
+            }
+            st.velocity = st.sub[3];
+        }
+        ++done; trills += variant == 1; uppers += variant == 2;
+    }
+    return std::to_string (done) + " Beats in 64stel, " + std::to_string (trills) + " Triller, " + std::to_string (uppers) + " auf dem oberen Nachbarton";
 }
 
 // Grundton-Tonhöhe einer importierten Bassline: häufigste Tonklasse, tiefstes Vorkommen

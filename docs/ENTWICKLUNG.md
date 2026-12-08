@@ -236,3 +236,10 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 - Bereiche (`drawPanel`) mit Titelzeile wie im Entwurf, ohne Ornamente; Hintergrund und Kopfzeile flach (Sonne/Mandalas entfernt); aktiver Reiter = Akzentlinie.
 - LFOs und Modulationsringe in der Modulationsfarbe (vier Abstufungen).
 - Bewusst unverändert: Farben der KOSMOS-Bilder (Strahlen, Stern, Torus usw. tragen musikalische Bedeutung), Seiten-Layouts (kommt in D3).
+
+## Hitech-Glitch (Liste 2, Punkt 7) nach Vorlage „Hitech_16.mid“
+
+- Analyse der Vorlage (B1/H Phrygisch, 8 Beats): Kick-Platz frei, die drei Bass-Sechzehntel je in 4 × 64stel zerhackt (12 Schläge pro Beat, je 1/64 lang), Velocity steigt über den ganzen Beat durchgehend 15 → 106. Einzelne Beats als Triller mit dem oberen Nachbarton (oben, Grundton, …; Beats 4 und 7), der letzte Beat ganz auf dem oberen Nachbarton.
+- Umsetzung: neue Taste HITECH (nur Bassline) neben FILL. Ganze Bassline oder nur die Beats der Auswahl; Triller/Nachbarton bevorzugt am Takt- und Phrasenende. Shift + GLITCH entfernt alle Glitches und Triller; ein auf den Nachbarton gelegter Beat kommt über Rückgängig zurück.
+- Neues Notenfeld `trill` (Format v5 nur bei Nutzung, sonst exakt v3/v4 – alte Presets unverändert). Live und Export spielen den Triller.
+- Tests: `tests/hitechglitch_test.cpp` (Rampe, Kick frei, Triller-Reihenfolge, Format), MIDI-Test (Rolls mit Rampe, keine hängenden Noten). Hörtest durch den Nutzer offen.

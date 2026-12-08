@@ -35,6 +35,101 @@ struct MidiRun
     void reset() { ons = offs = 0; onNotes.clear(); onVels.clear(); }
 };
 
+
+// Phase 2: Musterkarte des Design-Systems (nur Screenshot, nicht im Plugin)
+struct DesignGallery : juce::Component
+{
+    Design::Look look;
+    juce::Slider k1, k2, k3, k4;
+    juce::Label l1, l2, l3, l4;
+    juce::TextButton b1 { "Standard laden" }, b2 { "Aktiv" }, b3 { "Aus" };
+    juce::ToggleButton t1 { "Schalter aus" }, t2 { "Schalter an" }, t3 { "Nicht verfuegbar" };
+    juce::ComboBox cb;
+    DesignGallery()
+    {
+        setLookAndFeel (&look);
+        int i = 0;
+        for (auto* k : { &k1, &k2, &k3, &k4 })
+        {
+            k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            k->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
+            k->setRange (i == 1 ? -1.0 : 0.0, 1.0, 0.01);
+            k->setValue (i == 0 ? 0.65 : i == 1 ? -0.4 : i == 2 ? 0.3 : 0.8);
+            addAndMakeVisible (k);
+            ++i;
+        }
+        k3.setEnabled (false);
+        const char* names[] = { "Regler", "Bipolar", "Aus", "Moduliert" };
+        i = 0;
+        for (auto* l : { &l1, &l2, &l3, &l4 }) { l->setText (names[i++], juce::dontSendNotification); l->setJustificationType (juce::Justification::centred); addAndMakeVisible (l); }
+        b2.setClickingTogglesState (true); b2.setToggleState (true, juce::dontSendNotification);
+        b3.setEnabled (false);
+        t2.setToggleState (true, juce::dontSendNotification);
+        t3.setEnabled (false);
+        cb.addItemList ({ "100 %", "115 %", "130 %" }, 1); cb.setSelectedId (1);
+        for (auto* c : std::initializer_list<juce::Component*> { &b1, &b2, &b3, &t1, &t2, &t3, &cb }) addAndMakeVisible (c);
+        setSize (900, 420);
+    }
+    ~DesignGallery() override { setLookAndFeel (nullptr); }
+    juce::Rectangle<int> pKnobs, pControls, pColours;
+    void resized() override
+    {
+        using namespace Design;
+        auto a = getLocalBounds().reduced (S::lg);
+        auto row = a.removeFromTop (S::titleH + S::labelH + S::knob + S::valueH + S::md);
+        pKnobs = row.removeFromLeft (420); row.removeFromLeft (S::md); pControls = row;
+        a.removeFromTop (S::md); pColours = a;
+        auto k = panelContent (pKnobs);
+        const int w = k.getWidth() / 4;
+        juce::Slider* ks[] = { &k1, &k2, &k3, &k4 }; juce::Label* ls[] = { &l1, &l2, &l3, &l4 };
+        for (int j = 0; j < 4; ++j)
+        {
+            auto c = k.removeFromLeft (w).withSizeKeepingCentre (90, S::labelH + S::knob + S::valueH);
+            ls[j]->setBounds (c.removeFromTop (S::labelH));
+            ks[j]->setBounds (c);
+        }
+        auto c = panelContent (pControls);
+        auto r1 = c.removeFromTop (S::controlH); const int bw = (r1.getWidth() - 2 * S::sm) / 3;
+        b1.setBounds (r1.removeFromLeft (bw)); r1.removeFromLeft (S::sm); b2.setBounds (r1.removeFromLeft (bw)); r1.removeFromLeft (S::sm); b3.setBounds (r1);
+        c.removeFromTop (S::md);
+        auto r2 = c.removeFromTop (S::controlH);
+        t1.setBounds (r2.removeFromLeft (bw)); r2.removeFromLeft (S::sm); t2.setBounds (r2.removeFromLeft (bw)); r2.removeFromLeft (S::sm); t3.setBounds (r2);
+        c.removeFromTop (S::md);
+        cb.setBounds (c.removeFromTop (S::controlH).removeFromLeft (bw));
+    }
+    void paint (juce::Graphics& g) override
+    {
+        using namespace Design;
+        g.fillAll (C::bg);
+        panel (g, pKnobs, "Regler");
+        panel (g, pControls, "Tasten, Schalter, Menue");
+        panel (g, pColours, "Farben");
+        // Modulationsring wie im Plugin (LFO-Farbe) um den vierten Regler
+        {
+            auto kb = k4.getBounds().toFloat(); kb.removeFromBottom (16.0f);
+            const float rad = std::min (kb.getWidth(), kb.getHeight()) * 0.5f + 0.5f;
+            const auto ctr = kb.getCentre();
+            const auto rp = k4.getRotaryParameters();
+            auto ang = [&] (float v) { return rp.startAngleRadians + v * (rp.endAngleRadians - rp.startAngleRadians); };
+            juce::Path arc; arc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, ang (0.6f), ang (1.0f), true);
+            const juce::Colour lc (0xff9b7bff);
+            g.setColour (lc.withAlpha (0.9f)); g.strokePath (arc, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        struct Sw { const char* n; juce::Colour c; };
+        const Sw sw[] = { { "bg", C::bg }, { "surface", C::surface }, { "raised", C::raised }, { "hover", C::hover }, { "border", C::border }, { "borderStrong", C::borderStrong },
+                          { "text", C::text }, { "textDim", C::textDim }, { "textMute", C::textMute }, { "accent", C::accent }, { "gold", C::gold }, { "danger", C::danger } };
+        auto a = panelContent (pColours);
+        const int w = a.getWidth() / 6;
+        for (int j = 0; j < 12; ++j)
+        {
+            auto cell = juce::Rectangle<int> (a.getX() + (j % 6) * w, a.getY() + (j / 6) * 70, w - S::sm, 62);
+            g.setColour (sw[j].c); g.fillRoundedRectangle (cell.removeFromTop (34).toFloat(), S::rControl);
+            g.setColour (C::textDim); g.setFont (T::font (T::label));
+            g.drawText (sw[j].n, cell.withTrimmedTop (4), juce::Justification::topLeft);
+        }
+    }
+};
+
 static int runMidiTests()
 {
     int fails = 0;
@@ -429,6 +524,14 @@ int main (int argc, char** argv)
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_" + juce::String (23 + lt) + ".png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {
+        DesignGallery dg;
+        auto img = dg.createComponentSnapshot (dg.getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_26.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

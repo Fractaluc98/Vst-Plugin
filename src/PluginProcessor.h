@@ -20,6 +20,7 @@
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
 #include "core/Harmony.h"
+#include "core/HarmonyStyles.h"
 #include "core/Lfo.h"
 #include "core/MidiExport.h"
 #include "core/Helix.h"
@@ -116,6 +117,9 @@ public:
     std::vector<psy::Chord> makeNewProgression (const std::vector<psy::Chord>& current, std::mt19937& rng, juce::String* label);
     juce::String randomProgression();        // RANDOM-Knopf (Message-Thread)
     void mutateProgression();
+    void smartMutateProgression();
+    void seedProgressionRng (uint32_t s) { progRngUi.seed (s); }   // nur für Tests/Messwerkzeug: reproduzierbares RANDOM           // Phase 4: Smart Mutation (Identität bleibt)
+    bool applyHarmonyStyle (int style);     // Phase 4: Startwerte eines Harmony Styles setzen (nur bei echtem Wechsel)
     void moodProgression (int mood);
     double chordBeats (const psy::Chord& c) const;
     // ---- Akkord-Erweiterungen (ChordPlus) ----

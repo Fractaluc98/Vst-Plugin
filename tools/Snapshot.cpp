@@ -312,6 +312,34 @@ static int runMidiTests()
         p.toggleParamPolarity ("progSpread");
         check (! p.slotIsBipolar (slot), "Shift+Alt-Umschalten: bipolar -> unipolar");
     }
+    {   // Phase 4: Orgelpunkt und rhythmische Variation in der echten Ausgabe
+        auto chordRun = [&] (int pedal, float rv, int& lowCount, int& ons, bool& clean)
+        {
+            FractalKeysProcessor p; fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f);
+            std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
+            p.setProgression (pr);
+            p.setParamIndex ("progPedal", pedal); setFloat (p, "progRhyVar", rv); setFloat (p, "progRhythm", 1.0f);
+            MidiRun r (p);
+            r.block ({ on (66) }); r.run (400);
+            const int lowest = r.onNotes.empty() ? 0 : *std::min_element (r.onNotes.begin(), r.onNotes.end());
+            lowCount = 0;
+            for (int n : r.onNotes) if (n == lowest && psy::posMod (n - p.currentKey().degreeToNote (0), 12) == 0) ++lowCount;
+            ons = r.ons;
+            r.block ({ off (66) }); r.run (60);
+            clean = r.sounding.empty();
+        };
+        int lowRoot = 0, onsA = 0, lowOff = 0, onsB = 0, l3 = 0, onsV = 0, onsV0 = 0, l4 = 0; bool c1 = true, c2 = true, c3 = true, c4 = true;
+        chordRun (psy::harmony::PedalRoot, 0.0f, lowRoot, onsA, c1);
+        chordRun (psy::harmony::PedalOff, 0.0f, lowOff, onsB, c2);
+        check (lowRoot >= 2 && onsA > onsB, "Orgelpunkt Grundton: tiefster Ton ist der Grundton, unter jedem Akkord");
+        check (c1 && c2, "Orgelpunkt: keine haengenden Noten");
+        chordRun (0, 0.0f, l3, onsV0, c3);
+        chordRun (0, 0.9f, l4, onsV, c4);
+        check (onsV != onsV0 && onsV > 0, "Rhythmische Variation veraendert den Rhythmus");
+        check (c3 && c4, "Rhythmische Variation: keine haengenden Noten");
+    }
     {   // Phase 1: Bass-Presets spielen normale Noten mit 100 % Velocity, Rolls behalten ihre Rampe
         int plain = -1, rolled = -1;
         const auto& bl = psy::bassPresets();
@@ -422,9 +450,22 @@ static int runMetrics()
         { "Akkorde Block",    chords (1), nullptr },
         { "Akkorde ARP",      chords (psy::harmony::ArpRhythm), nullptr },
     };
+    // Phase 4: je Harmony Style eine RANDOM-Folge (reproduzierbar) im Stil-Rhythmus
+    auto cfgsAll = cfgs;
+    for (int st = 1; st < (int) psy::harmony::styles().size(); ++st)
+    {
+        auto setupStyle = [base, st] (FractalKeysProcessor& p)
+        {
+            base (p); p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f);
+            p.setParamIndex ("progStyle", st); p.applyHarmonyStyle (st);
+            p.seedProgressionRng (1000u + (uint32_t) st); p.randomProgression();
+        };
+        cfgsAll.push_back ({ std::string ("Stil ") + psy::harmony::styles()[(size_t) st].name, setupStyle,
+                             [] (FractalKeysProcessor& p) { p.randomProgression(); } });
+    }
     const int bars = 16;
     std::printf ("%-18s %5s %6s %6s %6s %6s %5s %6s %6s %6s %6s %6s %5s\n", "Konfiguration", "Noten", "Skala", "Rhyth", "IOI", "Ueber", "Poly", "TaktV", "Spann", "Aufl", "Nacha", "Varia", "Repro");
-    for (const auto& c : cfgs)
+    for (const auto& c : cfgsAll)
     {
         juce::Random::getSystemRandom().setSeed (4242);
         FractalKeysProcessor p; c.setup (p);
@@ -599,7 +640,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     // Akkord-Erweiterungen: Längen- und Melodie-Bereich, Library-Browser
-    for (int lt = 0; lt < 2; ++lt)
+    for (int lt = 0; lt < 3; ++lt)
     {
         FractalKeysProcessor proc;
         {
@@ -612,6 +653,7 @@ int main (int argc, char** argv)
         proc.apvts.state.setProperty ("view", 7, nullptr);
         proc.apvts.state.setProperty ("page", 1, nullptr);
         proc.apvts.state.setProperty ("chordLowTab", lt, nullptr);
+        if (lt == 2) { proc.setParamIndex ("progStyle", 1); proc.applyHarmonyStyle (1); }
         setFloat (proc, "progSpread", 0.85f);
         proc.setParamIndex ("progLenMode", lt == 0 ? 2 : 0);
         proc.setParamIndex ("progJourney", 2);
@@ -625,7 +667,7 @@ int main (int argc, char** argv)
         ed->setVisible (true);
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        auto f = outDir.getChildFile ("ui_" + juce::String (23 + lt) + ".png");
+        auto f = outDir.getChildFile ("ui_" + juce::String (lt == 2 ? 27 : 23 + lt) + ".png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

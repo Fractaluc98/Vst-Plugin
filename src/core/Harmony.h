@@ -153,6 +153,9 @@ struct RandomSettings
     float colour = 0.2f;     // 0 = Dreiklänge, 1 = viele Farben
     float courage = 0.2f;    // 0 = streng in der Skala, 1 = Ausflüge erlaubt
     int forceMethod = -1;
+    // Harmony Style (Phase 4): bevorzugte Stimmungen und Gewichte der Bauweisen. Leer bzw. 1 = wie bisher.
+    std::vector<int> moodPool;
+    float methodMul[6] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 };
 
 inline uint32_t progHash (const std::vector<Chord>& p)
@@ -189,6 +192,7 @@ inline std::vector<Chord> generate (const Key& key, const RandomSettings& s, std
     const int sz = std::max (3, key.size());
     // Bauweise wählen (Mut erlaubt die freieren)
     std::vector<float> w = { 3.0f, 2.0f, 2.0f, 0.6f + 2.4f * s.courage, 1.5f, 0.3f + 2.0f * s.courage };
+    for (size_t k = 0; k < w.size() && k < 6; ++k) w[k] *= s.methodMul[k];
     int method = s.forceMethod;
     if (method < 0)
     {
@@ -208,7 +212,7 @@ inline std::vector<Chord> generate (const Key& key, const RandomSettings& s, std
     switch (method)
     {
         case MMood:
-            out = fromMood (key, (int) (rng() % moods().size()), s.colour, rng);
+            out = fromMood (key, s.moodPool.empty() ? (int) (rng() % moods().size()) : s.moodPool[(size_t) (rng() % (uint32_t) s.moodPool.size())], s.colour, rng);
             // leichte Variation: einen Akkord durch einen Nachbarn ersetzen
             if (out.size() > 2 && uni (rng) < 0.5f)
             {

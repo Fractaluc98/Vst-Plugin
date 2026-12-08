@@ -745,7 +745,8 @@ private:
     VoicingView voicingView { proc };
     juce::TextButton chordVariationBtn { juce::String::fromUTF8 ("VARIATION ▾") }, chordLibBtn { juce::String::fromUTF8 ("LIBRARY") },
                      chordLenNew { juce::String::fromUTF8 ("NEUE LÄNGEN") };
-    juce::TextButton chordLowTabs[2];
+    juce::TextButton chordLowTabs[3];
+    juce::TextButton chordSmart { "SMART MUTATION" };   // Phase 4
     int chordLowTab = 0;
     juce::Rectangle<int> chordLowRect;
     std::unique_ptr<LibraryBrowser> libBrowser;

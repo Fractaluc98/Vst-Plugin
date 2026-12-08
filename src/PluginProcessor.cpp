@@ -403,6 +403,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("progEvolve", "Akkorde: Evolution", 0.0f, 1.0f, 0.0f);
     real ("progChaos", "Akkorde: Chaos", 0.0f, 1.0f, 0.0f);
     choice ("progMelody", "Akkorde: Melodie aus Akkorden", StringArray { "Aus", "8tel", "16tel" }, 0);
+    // Phase 4: Harmony Styles, Complexity, Spannungsbogen, Orgelpunkt, rhythmische Variation, Smart Mutation (Standard = wie bisher)
+    choice ("progStyle", "Akkorde: Harmony Style", toSA (psy::harmony::styleNames()), 0);
+    real ("progComplex", "Akkorde: Complexity", 0.0f, 1.0f, 0.5f);
+    real ("progArc", "Akkorde: Spannungsbogen", 0.0f, 1.0f, 0.0f);
+    choice ("progPedal", "Akkorde: Orgelpunkt", toSA (psy::harmony::pedalNames()), 0);
+    real ("progRhyVar", "Akkorde: Rhythmische Variation", 0.0f, 1.0f, 0.0f);
+    real ("progMutStr", "Akkorde: Smart-Mutation-Stärke", 0.0f, 1.0f, 0.5f);
     // ---- Kosmos-Reise / Varianten ----
     choice ("mrBars", "Kosmos-Reise: Kapitel-Länge", StringArray { "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 2);
     real ("mrArc", "Kosmos-Reise: Bogen", 0.0f, 1.0f, 0.6f);
@@ -1380,6 +1387,13 @@ psy::harmony::RandomSettings FractalKeysProcessor::chordRandomSettings() const
     rs.surprise = value ("progSurprise");
     rs.colour = value ("progColor");
     rs.courage = value ("progCourage");
+    const int st = param ("progStyle");
+    if (st > 0 && st < (int) psy::harmony::styles().size())
+    {
+        const auto& s = psy::harmony::styles()[(size_t) st];
+        rs.moodPool = s.moods;
+        for (int k = 0; k < 6; ++k) rs.methodMul[k] = s.methodMul[(size_t) k];
+    }
     return rs;
 }
 
@@ -1408,6 +1422,8 @@ std::vector<Chord> FractalKeysProcessor::makeNewProgression (const std::vector<C
             for (size_t i = 0; i < current.size() && i < p.size(); ++i) if (current[i].locked) p[i] = current[i];
             if (label != nullptr) *label = juce::String::fromUTF8 (psy::harmony::methodNames()[(size_t) juce::jlimit (0, 5, method)]);
         }
+        psy::harmony::applyComplexity (p, key, value ("progComplex"), rng);   // 0,5 = unverändert
+        psy::harmony::shapeTension (p, key, value ("progArc"));               // 0 = unverändert
         best = p;
         const uint32_t h = psy::harmony::progHash (p);
         if (std::find (recentProg.begin(), recentProg.end(), h) == recentProg.end())
@@ -1433,6 +1449,28 @@ void FractalKeysProcessor::mutateProgression()
     if (p.empty()) { randomProgression(); return; }
     psy::harmony::mutate (p, currentKey(), value ("progCourage"), value ("progColor"), progRngUi);
     setProgression (p);
+}
+
+void FractalKeysProcessor::smartMutateProgression()
+{
+    auto p = getProgression();
+    if (p.empty()) { randomProgression(); return; }
+    psy::harmony::smartMutate (p, currentKey(), value ("progMutStr"), value ("progColor"), progRngUi);
+    setProgression (p);
+}
+
+bool FractalKeysProcessor::applyHarmonyStyle (int style)
+{
+    // nur bei einem echten Wechsel: ein geladenes Projekt behält die eigenen Regler-Werte
+    if ((int) apvts.state.getProperty ("styleApplied", 0) == style) return false;
+    apvts.state.setProperty ("styleApplied", style, nullptr);
+    if (style <= 0 || style >= (int) psy::harmony::styles().size()) return false;
+    const auto& s = psy::harmony::styles()[(size_t) style];
+    auto set = [this] (const char* id, float v) { if (auto* p = apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+    set ("progColor", s.colour); set ("progCourage", s.courage); set ("progTension", s.tension);
+    set ("progComplex", s.complexity); set ("progArc", s.arc); set ("progChaos", s.chaos); set ("progRhyVar", s.rhythmVar);
+    set ("progPedal", (float) s.pedal); set ("progRhythm", (float) s.rhythm);
+    return true;
 }
 
 void FractalKeysProcessor::moodProgression (int mood)
@@ -4875,7 +4913,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         if (! melInstead)
         {
             const uint32_t rseed = (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u;
-            for (const auto& h : psy::harmony::hits (rhythm, L, (int) play.size(), rseed))
+            for (const auto& h : psy::harmony::varyHits (psy::harmony::hits (rhythm, L, (int) play.size(), rseed), value ("progRhyVar"), cycle, idx))
             {
                 const double off = h.start - rel;
                 if (off < -1e-6 || off >= 0.25 - 1e-6) continue;   // gehört in diese 16tel
@@ -4910,10 +4948,11 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
             }
         }
         // Orgelpunkt / Bass unter dem Akkord, einmal pro Akkord (nicht bei „nur Melodie“)
-        if (! melInstead && std::abs (rel) < 1e-6 && c.bass >= 0 && ! progVoicing.empty())
+        const int pedalPc = psy::harmony::pedalBass (param ("progPedal"), c, currentKey(), idx);   // „Wie Folge“ = c.bass
+        if (! melInstead && std::abs (rel) < 1e-6 && pedalPc >= 0 && ! progVoicing.empty())
         {
             int b = progVoicing.front() - 12;
-            b = b - posMod (b - c.bass, 12);
+            b = b - posMod (b - pedalPc, 12);
             seqNoteOn (juce::jlimit (0, 127, b), juce::jlimit (0.05f, 1.0f, vel * 0.9f), L * 0.97 * spb, smp, channel);
         }
         // Übergänge zum nächsten Akkord (die Folge selbst bleibt unverändert)

@@ -91,3 +91,12 @@ generator journey ok
 - Modulation: `m{n}Pol` = Polarität pro Zuweisung (Wie LFO / Bipolar / Unipolar), Shift+Alt-Klick am Regler.
 - Neue Parameter alle hinten im Layout angehängt; neue Rhythmen/Voicings hinten an die Listen angehängt; Längen-Codes 5..7 neu (passen in die 3 Bit).
 - Regression: `FractalKeysSnapshot --regdump` (tools/RegressionDump.h) muss mit dem alten Stand identisch sein (Akkord-Engine, 274 Bassline-Presets, KOSMOS, GENERATOR). Tests: tests/chordplus_test.cpp, tests/library_test.cpp.
+
+## Vergleichsbasis (Phase 0, Masterplan V1.1) – Stand 615738c
+
+- Referenz: `tests/regression/referenz.txt` (129 Zeilen), erzeugt von `FractalKeysSnapshot --regdump` (`tools/RegressionDump.h`) auf dem Stand 615738c (macOS-CI, Release).
+- Inhalt: Akkord-Engine, 274 Bass-Presets (Pattern + MIDI-Ausgabe, Töne/Zeiten und Velocity getrennt), KOSMOS (Klassisch, Stern, Torus, 4 Helix-Modi, Coltrane, Messiaen, Stern-Reise, Kosmos-Reise, 13 Geometrie-Formen, Reise mit Chaos), Generator-Zentrale (13 Karten x 4 Durchläufe), ARP (Step-Sequenzen), GENERATOR.
+- Die CI erzeugt den Dump zweimal (muss identisch sein) und vergleicht ihn mit der Referenz. Eine gewollte Änderung (z. B. Bass-Velocity in Phase 1) ändert nur die jeweils betroffenen Zeilen; die Referenz wird dann bewusst und einzeln aktualisiert.
+- Die Zeilen `arp.modeN` sind absichtlich alle gleich: Die alten Arp-Richtungen wirken nicht auf den Step-Arp. Zufall und Wahrscheinlichkeit sind ausgelassen (Systemzeit als Seed).
+- Sicherungspunkt: Branch `backup-vor-masterplan`, Tag `vor-masterplan-v1.1` (nur lokal).
+

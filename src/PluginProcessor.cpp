@@ -408,7 +408,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("progMelody", "Akkorde: Melodie aus Akkorden", StringArray { "Aus", "8tel", "16tel" }, 0);
     // Phase 4: Harmony Styles, Complexity, Spannungsbogen, Orgelpunkt, rhythmische Variation, Smart Mutation (Standard = wie bisher)
     // Phase 6: Akkord-Ebene je Generator (Standard aus = Ausgabe unverändert)
-    for (int t = 0; t < NumLayerTargets; ++t)
+    for (int t = 0; t < LayerReise; ++t)   // Stern-Reise: siehe hinten
     {
         const String pre (layerPrefix (t));
         const char* nm[] = { "Stern", "Torus", "Geometrie", "Helix", "Generator-Zentrale" };
@@ -497,6 +497,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Pol", 1 }, "Matrix " + String (j) + String::fromUTF8 (" Polarität"),
                                                        StringArray { "Wie LFO", "Bipolar", "Unipolar" }, 0));
+    // ---- Stern-Reise: Akkord-Ebene (Standard aus = Reise unverändert) – hinten angehängt ----
+    {
+        const String pre (layerPrefix (LayerReise));
+        const String n = String::fromUTF8 ("Akkord-Ebene Stern-Reise");
+        boolean ((pre + "On").toRawUTF8(), (n + ": an").toRawUTF8(), false);
+        choice ((pre + "Type").toRawUTF8(), (n + ": Art").toRawUTF8(), toSA (psy::chordlayer::typeNames()), 0);
+        choice ((pre + "Dens").toRawUTF8(), (n + ": Dichte").toRawUTF8(), toSA (psy::chordlayer::densityNames()), 0);
+        choice ((pre + "Pos").toRawUTF8(), (n + ": Lage").toRawUTF8(), toSA (psy::chordlayer::positionNames()), 0);
+    }
     // ---- Phase 13: Skalierungsquelle pro Matrix-Slot (Aus = wie bisher) – hinten angehängt ----
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Scl", 1 }, "Matrix " + String (j) + " Skalierung",
@@ -1237,6 +1246,74 @@ juce::String FractalKeysProcessor::arpRandomize()
         writeArpStep (i, d);
     }
     return U8 ("RANDOMIZE: neues Step-Pattern über ") + juce::String (n) + U8 (" Steps.");
+}
+
+// ---- Init: Bereich auf Startwerte (GUI-Thread). Nur Einstellungen; Inhalte (Pattern, Akkordfolge, Library) bleiben. ----
+const char* FractalKeysProcessor::initAreaName (int a)
+{
+    static const char* n[] = { "ARP-Sequencer", "LFOs", "Matrix", "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde" };
+    return n[juce::jlimit (0, (int) NumInitAreas - 1, a)];
+}
+
+bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
+{
+    auto starts = [&id] (std::initializer_list<const char*> pre) { for (auto* p : pre) if (id.startsWith (p)) return true; return false; };
+    auto is = [&id] (std::initializer_list<const char*> ids) { for (auto* p : ids) if (id == p) return true; return false; };
+    auto numbered = [&id] (const char* pre) { return id.startsWith (pre) && id.length() > (int) std::strlen (pre) && juce::CharacterFunctions::isDigit (id[(int) std::strlen (pre)]); };
+    switch (area)
+    {
+        case InitArp:       return starts ({ "arp" }) && ! is ({ "arpOn", "arpMuster", "arpStable" });            // an/aus bleibt
+        case InitLfo:       return numbered ("lfo") || is ({ "lfoRateAll", "lfoSpread" });
+        case InitMatrix:    return numbered ("m") || is ({ "modDepthAll", "modSlew" });
+        case InitGenerator: return starts ({ "gen", "pat", "lv" }) || is ({ "velMin", "velMax", "velAccent", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
+        case InitKosmos:    return starts ({ "mz", "geo", "journey", "helix", "muster", "mr", "kz", "cl" }) || is ({ "arpMuster" });
+        case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
+        case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
+        case InitAkkorde:   return starts ({ "prog", "chord" }) && ! is ({ "progOn" });
+        default:            return false;
+    }
+}
+
+juce::String FractalKeysProcessor::initArea (int area)
+{
+    if (area < 0 || area >= NumInitAreas) return {};
+    initUndo.clear(); initUndoProps.clear(); initUndoCurves.clear();
+    initUndoArea = area;
+    if (area == InitMatrix)
+        for (int j = 0; j < psy::lfo::numSlots; ++j)
+        {
+            const juce::String k = "m" + juce::String (j + 1) + "Param";
+            initUndoProps.push_back ({ k, apvts.state.getProperty (k) });
+            apvts.state.removeProperty (k, nullptr);
+        }
+    if (area == InitLfo)
+        for (int i = 0; i < psy::lfo::numLfos; ++i) { initUndoCurves.push_back (getLfoCurve (i)); setLfoCurve (i, psy::lfo::Curve::standard()); }
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (initAreaContains (area, rp->getParameterID()))
+            {
+                initUndo.push_back ({ rp->getParameterID(), rp->getValue() });
+                if (std::abs (rp->getValue() - rp->getDefaultValue()) > 1e-6f)
+                {
+                    rp->beginChangeGesture(); rp->setValueNotifyingHost (rp->getDefaultValue()); rp->endChangeGesture();
+                }
+            }
+    if (area == InitMatrix) refreshParamMods();
+    return juce::String::fromUTF8 ("INIT: ") + juce::String::fromUTF8 (initAreaName (area))
+         + juce::String::fromUTF8 (" auf Startwerte gesetzt (Rückgängig im INIT-Menü).");
+}
+
+juce::String FractalKeysProcessor::undoInit()
+{
+    if (initUndo.empty()) return juce::String::fromUTF8 ("Nichts zum Rückgängigmachen.");
+    for (auto& [id, v] : initUndo)
+        if (auto* rp = apvts.getParameter (id)) { rp->beginChangeGesture(); rp->setValueNotifyingHost (v); rp->endChangeGesture(); }
+    for (auto& [k, v] : initUndoProps) { if (v.isVoid()) apvts.state.removeProperty (k, nullptr); else apvts.state.setProperty (k, v, nullptr); }
+    for (int i = 0; i < (int) initUndoCurves.size(); ++i) setLfoCurve (i, initUndoCurves[(size_t) i]);
+    if (initUndoArea == InitMatrix) refreshParamMods();
+    const auto name = juce::String::fromUTF8 (initAreaName (initUndoArea));
+    initUndo.clear(); initUndoProps.clear(); initUndoCurves.clear(); initUndoArea = -1;
+    return juce::String::fromUTF8 ("INIT rückgängig: ") + name + juce::String::fromUTF8 (" wie vorher.");
 }
 
 // Step-Pattern-Werkzeuge: 0 umkehren, 1 rotieren ◀, 2 rotieren ▶, 3 spiegeln, 4 humanize, 5 kopieren, 6 einfügen, 7 zurück (Undo)
@@ -2429,9 +2506,16 @@ std::vector<NoteEvent> FractalKeysProcessor::renderJourney() const
                                          currentJourneySettings(), currentKey());
     int vMin = param ("velMin"), vMax = param ("velMax");
     if (vMin > vMax) std::swap (vMin, vMax);
+    const auto ls = chordLayerSettings (LayerReise);   // Akkord-Ebene auch im Export
     for (auto& e : ev)
+    {
+        const float v = ((float) vMin + e.velocity * (float) (vMax - vMin)) / 127.0f;
         for (int n : e.notes)
-            out.push_back ({ e.start, e.length * 0.95, n, ((float) vMin + e.velocity * (float) (vMax - vMin)) / 127.0f });
+            out.push_back ({ e.start, e.length * 0.95, n, v });
+        if (e.notes.size() == 1 && psy::chordlayer::shouldLayer (ls, e.start))
+            for (int n : psy::chordlayer::addedNotes (currentKey(), e.notes[0], ls))
+                out.push_back ({ e.start, e.length * 0.95, n, v * 0.8f });
+    }
     return out;
 }
 
@@ -2530,6 +2614,18 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
         {
             if (! arp) seqNoteOn (n, v, e.length * (e.cluster ? 0.98 : 0.9) * spb, smp, channel);
             mask |= 1 << psy::posMod (n, 12);
+        }
+        // Akkord-Ebene der Stern-Reise (nur zu Einzeltönen, nur zusätzliche Töne; aus = Reise unverändert)
+        if (! arp && notes.size() == 1)
+        {
+            const auto ls = chordLayerSettings (LayerReise);
+            if (psy::chordlayer::shouldLayer (ls, e.start))
+            {
+                const int keepLast = lastOutputNote.load();
+                for (int n : psy::chordlayer::addedNotes (currentKey(), notes[0], ls))
+                    if (! seqSounding[(size_t) n]) seqNoteOn (n, v * 0.8f, e.length * 0.9 * spb, smp, channel);
+                lastOutputNote = keepLast;
+            }
         }
         if (arp) { journeyNotes = notes; arpSeqDirty = true; }
         jChapter = e.chapter; jIndex = e.index; jCount = e.count; jRay = e.ray; jPole = e.pole; jMask = mask; jCluster = e.cluster;

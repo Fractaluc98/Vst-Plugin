@@ -197,3 +197,12 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 - **Phase 13 reduziert:** Step-Folge-LFO gibt es schon (eigene Kurve, Stift-Raster 1/32, Stufen-Übergang). „Wechsel“ und „Zufall pro Note“ sind durch Akzente und Velocity-Streuung (Phase 7) abgedeckt. Umgesetzt nur die Skalierungsquelle.
 - **Phase 14 gestrichen:** Treppenkurve gibt es (Stufen-Übergang), sehr lange LFOs über „LFO-Tempo global“ 0,25× (8 Takte × 4 = 32 Takte).
 - Bekannte Einschränkung: Das Matrix-Ziel „Dichte (Generatoren)“ wirkt nur auf die (versteckte) Generator-Zentrale. Für alle Seiten: LFO auf den neuen Regler „Dichte“ ziehen. Das alte Ziel bleibt unverändert, damit bestehende Projekte gleich klingen.
+
+## Stern-Reise: Akkord-Ebene
+
+- Wie bei Stern/Torus/Geometrie/Helix: Schalter „Akkord-Ebene“ in der Reise-Spalte (KOSMOS), dazu Art, Dichte, Lage. Parameter `clReOn/Type/Dens/Pos` hinten angehängt, Standard aus = Reise unverändert. Nur zu Einzeltönen (Cluster bleiben wie sie sind), live und im Export.
+
+## INIT pro Bereich
+
+- Taste INIT links neben PANIC: Menü mit dem Bereich der aktuellen Seite oben (ARP-Sequencer, LFOs, Matrix, Generator, Kosmos, Dialog, Stimmen, Akkorde) und „Rückgängig“. Setzt nur Einstellungen des Bereichs auf Startwerte; Inhalte (Pattern, Akkordfolge) und An/Aus-Schalter der Module bleiben. Zusätzlich im ARP unter Werkzeuge: „INIT: Sequencer auf Startwerte“.
+- MIDI-Tests: INIT ARP/Matrix/Kosmos, Rückgängig.

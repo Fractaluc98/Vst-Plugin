@@ -1224,10 +1224,12 @@ void ArpStepView::mouseDown (const juce::MouseEvent& e)
             m.addItem (5, juce::String::fromUTF8 ("Humanize (Chance leicht variieren)"));
             m.addSeparator();
             m.addItem (8, juce::String::fromUTF8 ("Zurück (Undo)"), ! proc.arpUndo.empty());
+            m.addItem (9, juce::String::fromUTF8 ("INIT: Sequencer auf Startwerte"));
             m.addSectionHeader (juce::String::fromUTF8 ("Rechtsklick auf einen Step = kopieren / einfügen"));
             m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [this] (int r)
             {
                 if (r <= 0) return;
+                if (r == 9) { if (onInfo) onInfo (proc.initArea (FractalKeysProcessor::InitArp)); repaint(); return; }
                 const auto t = proc.arpTool (r == 8 ? 7 : r - 1);
                 if (onInfo) onInfo (t);
                 repaint();
@@ -1918,6 +1920,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff7a1f2b));
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     addAndMakeVisible (panicButton);
+    initButton.setTooltip (U ("Einen Bereich auf die Startwerte setzen. Inhalte wie Pattern und Akkordfolge bleiben; Rückgängig im selben Menü."));
+    initButton.onClick = [this] { showInitMenu(); };
+    addAndMakeVisible (initButton);
     presetPrev.onClick = [this] { stepPreset (-1); };
     presetNext.onClick = [this] { stepPreset (+1); };
     addAndMakeVisible (presetPrev);
@@ -2270,7 +2275,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // KOSMOS-Spieler
     addToggle ("kzThru", U ("Eigene Taste hören"));
     // Phase 6: Akkord-Ebene für Stern, Torus, Geometrie und Helix (Generator-Zentrale ist im Plugin derzeit nicht erreichbar)
-    for (int t = 0; t < FractalKeysProcessor::LayerZentrale; ++t)
+    for (int t : { (int) FractalKeysProcessor::LayerStern, (int) FractalKeysProcessor::LayerTorus, (int) FractalKeysProcessor::LayerGeo,
+                   (int) FractalKeysProcessor::LayerHelix, (int) FractalKeysProcessor::LayerReise })
     {
         const juce::String pre (FractalKeysProcessor::layerPrefix (t));
         addToggle (pre + "On", U ("Akkord-Ebene"));
@@ -2909,6 +2915,30 @@ void FractalKeysEditor::stepParam (const char* id, int dir)
     }
 }
 
+// INIT-Menü: der Bereich der aktuellen Seite steht oben, alle anderen darunter
+void FractalKeysEditor::showInitMenu()
+{
+    using P = FractalKeysProcessor;
+    const int here = dock == 1 ? P::InitArp : dock == 2 ? P::InitLfo
+                   : view == 1 ? P::InitKosmos : view == 3 ? P::InitDialog : view == 4 ? P::InitStimmen
+                   : view == 7 ? P::InitAkkorde : view == 8 ? P::InitMatrix : P::InitGenerator;
+    juce::PopupMenu m;
+    m.addSectionHeader (U ("Auf Startwerte setzen (Inhalte bleiben)"));
+    m.addItem (100 + here, U ("INIT ") + U (P::initAreaName (here)) + U ("  (diese Seite)"));
+    m.addSeparator();
+    for (int a = 0; a < P::NumInitAreas; ++a)
+        if (a != here) m.addItem (100 + a, U ("INIT ") + U (P::initAreaName (a)));
+    m.addSeparator();
+    m.addItem (1, proc.canUndoInit() ? U ("Rückgängig: ") + U (P::initAreaName (proc.lastInitArea())) : U ("Rückgängig"), proc.canUndoInit());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&initButton), [this] (int r)
+    {
+        if (r <= 0) return;
+        showInfo (r == 1 ? proc.undoInit() : proc.initArea (r - 100));
+        resized();
+        repaint();
+    });
+}
+
 void FractalKeysEditor::setPage (int p)
 {
     if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
@@ -3250,11 +3280,13 @@ void FractalKeysEditor::resized()
         for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (80));
+        t.removeFromRight (6);
+        initButton.setBounds (t.removeFromRight (56));
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
         // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
         t.removeFromLeft (18);
         const int topOrder[] = { 2, 3, 4 };
-        const int topW[] = { 120, 112, 150 };
+        const int topW[] = { 116, 112, 140 };
         const char* topNames[] = { "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
@@ -4845,7 +4877,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                       "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
-    for (int t = 0; t < FractalKeysProcessor::LayerZentrale; ++t)
+    for (int t : { (int) FractalKeysProcessor::LayerStern, (int) FractalKeysProcessor::LayerTorus, (int) FractalKeysProcessor::LayerGeo,
+                   (int) FractalKeysProcessor::LayerHelix, (int) FractalKeysProcessor::LayerReise })
         for (auto* suf : { "On", "Type", "Dens", "Pos" }) showCtrl (juce::String (FractalKeysProcessor::layerPrefix (t)) + suf, false);
     for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
     for (auto* id : arpTopIds) showCtrl (id, false);
@@ -5313,6 +5346,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 place ("journeyEvolve", left.removeFromTop (26));
                 place ("journeySoft", left.removeFromTop (26));
                 place ("musterMode", left.removeFromTop (46));
+                placeLayer (FractalKeysProcessor::LayerReise, left);   // Akkord-Ebene der Stern-Reise
                 auto chap = a.removeFromBottom (30);
                 a.removeFromBottom (6);
                 const int cw = chap.getWidth() / psy::journey::classicChapters;

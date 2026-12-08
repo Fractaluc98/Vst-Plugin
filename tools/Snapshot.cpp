@@ -344,7 +344,7 @@ static int runMidiTests()
             clean = snd.empty();
         };
         struct T { const char* name; int muster; int hm; const char* pre; };
-        const T targets[] = { { "Stern", 1, -1, "clSt" }, { "Torus", 2, -1, "clTo" }, { "Geometrie", 8, -1, "clGe" }, { "Helix", 3, psy::helix::Pitch, "clHe" } };
+        const T targets[] = { { "Stern", 1, -1, "clSt" }, { "Torus", 2, -1, "clTo" }, { "Geometrie", 8, -1, "clGe" }, { "Helix", 3, psy::helix::Pitch, "clHe" }, { "Stern-Reise", 6, -1, "clRe" } };
         for (const auto& t : targets)
         {
             std::multiset<Ev> a, b; bool ca = true, cb = true; psy::Key key;
@@ -508,6 +508,24 @@ static int runMidiTests()
         check (mx3 > 1e-3f && mx3 <= mx + 1e-4f, "Skalierung mit LFO 2: Staerke folgt LFO 2, nie groesser als ohne");
         p.removeSlot (slot);
         check (p.param (("m" + juce::String (slot + 1) + "Scl").toRawUTF8()) == 0, "Verbindung entfernen setzt die Skalierung zurueck");
+    }
+    {   // INIT: Bereich auf Startwerte, an/aus bleibt, Rückgängig stellt alles wieder her
+        FractalKeysProcessor p; fresh (p);
+        setFloat (p, "arpOn", 1.0f); setFloat (p, "arpSteps", 12.0f); setFloat (p, "arpS3C", 0.3f); setFloat (p, "arpS2V", 0.7f);
+        setFloat (p, "genDensity", 0.2f);
+        p.initArea (FractalKeysProcessor::InitArp);
+        check (p.param ("arpSteps") == 8 && std::abs (p.value ("arpS3C") - 1.0f) < 1e-3f && p.value ("arpS2V") < 1e-3f, "INIT ARP: Steps, Chance und Velocity auf Startwerte");
+        check (p.flag ("arpOn") && std::abs (p.value ("genDensity") - 0.2f) < 0.011f, "INIT ARP: ARP bleibt an, andere Bereiche unveraendert");
+        p.undoInit();
+        check (p.param ("arpSteps") == 12 && std::abs (p.value ("arpS3C") - 0.3f) < 0.011f && std::abs (p.value ("arpS2V") - 0.7f) < 0.011f, "INIT ARP: Rueckgaengig stellt alles wieder her");
+        const int slot = p.assignLfoToParam (0, "progSpread");
+        p.initArea (FractalKeysProcessor::InitMatrix);
+        check (p.param (("m" + juce::String (slot + 1) + "Src").toRawUTF8()) == 0, "INIT Matrix: Verbindungen entfernt");
+        p.undoInit();
+        check (p.param (("m" + juce::String (slot + 1) + "Src").toRawUTF8()) == 1, "INIT Matrix: Rueckgaengig stellt Verbindung wieder her");
+        setFloat (p, "clReOn", 1.0f); setFloat (p, "mzChaos", 0.8f);
+        p.initArea (FractalKeysProcessor::InitKosmos);
+        check (! p.flag ("clReOn") && std::abs (p.value ("mzChaos") - 0.15f) < 0.011f, "INIT Kosmos: Akkord-Ebene und Regler auf Startwerte");
     }
     return fails;
 }

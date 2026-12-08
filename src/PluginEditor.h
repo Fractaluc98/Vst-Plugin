@@ -610,6 +610,8 @@ private:
     void setPage (int p);
     juce::TextButton arpButton { "ARP" };
     juce::TextButton panicButton { "PANIC" };
+    juce::TextButton initButton { "INIT" };   // Bereich auf Startwerte (Menü)
+    void showInitMenu();
     bool arpMore = false;
     juce::TextButton arpMoreButton { juce::String::fromUTF8 ("MEHR ▸") };
     GlowSwitch stepsSwitch { juce::String::fromUTF8 ("STEPS AN"), juce::String::fromUTF8 ("STEPS AUS"), juce::Colour (0xffb9a8ff) };

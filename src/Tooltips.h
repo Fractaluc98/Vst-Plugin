@@ -83,6 +83,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "geoDist",      "Verzerrt die Form und bricht die Regelmäßigkeit auf." },
         { "geoCplx",      "Wie verschlungen die Form ist; höher ergibt eine bewegtere Tonfolge." },
         { "geoEvo",       "Wie stark sich die Form mit der Zeit verändert." },
+        { "cl*On",        "Fügt jeder Einzelnote Akkordtöne aus deiner Skala hinzu. Melodie, Rhythmus und Längen bleiben, aus = wie bisher." },
         { "cl*Type",      "Welcher Akkord zu jeder Note dazukommt: Dreiklang, Quinte, Sus4, Sus2 oder Septakkord aus deiner Skala." },
         { "cl*Dens",      "Bei welchen Noten ein Akkord dazukommt: jede Note, nur betonte Viertel oder nur am Taktanfang." },
         { "cl*Pos",       "Ob die Akkordtöne über oder unter der gespielten Note liegen." },

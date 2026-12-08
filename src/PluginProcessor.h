@@ -122,9 +122,9 @@ public:
     void smartMutateProgression();
     void seedProgressionRng (uint32_t s) { progRngUi.seed (s); }
     // Phase 6: Akkord-Ebene (0 Stern, 1 Torus, 2 Geometrie, 3 Helix, 4 Generator-Zentrale)
-    enum LayerTarget { LayerStern = 0, LayerTorus, LayerGeo, LayerHelix, LayerZentrale, NumLayerTargets };
+    enum LayerTarget { LayerStern = 0, LayerTorus, LayerGeo, LayerHelix, LayerZentrale, LayerReise, NumLayerTargets };   // LayerReise: Stern-Reise (Parameter hinten angehängt)
     psy::chordlayer::Settings chordLayerSettings (int target) const;
-    static const char* layerPrefix (int target) { static const char* p[] = { "clSt", "clTo", "clGe", "clHe", "clZe" }; return p[juce::jlimit (0, 4, target)]; }   // nur für Tests/Messwerkzeug: reproduzierbares RANDOM           // Phase 4: Smart Mutation (Identität bleibt)
+    static const char* layerPrefix (int target) { static const char* p[] = { "clSt", "clTo", "clGe", "clHe", "clZe", "clRe" }; return p[juce::jlimit (0, 5, target)]; }   // nur für Tests/Messwerkzeug: reproduzierbares RANDOM           // Phase 4: Smart Mutation (Identität bleibt)
     bool applyHarmonyStyle (int style);     // Phase 4: Startwerte eines Harmony Styles setzen (nur bei echtem Wechsel)
     void moodProgression (int mood);
     double chordBeats (const psy::Chord& c) const;
@@ -336,6 +336,10 @@ public:
     // Polarität pro Zuweisung (0 = wie LFO, 1 = bipolar, 2 = unipolar) – Shift+Alt am Regler schaltet um
     bool slotIsBipolar (int slot) const;
     void setSlotPolarity (int slot, int pol);
+    std::vector<std::pair<juce::String, float>> initUndo;   // Werte vor dem letzten Init
+    std::vector<std::pair<juce::String, juce::var>> initUndoProps;
+    std::vector<psy::lfo::Curve> initUndoCurves;
+    int initUndoArea = -1;
     juce::String toggleParamPolarity (const juce::String& paramId);
     int paramMods (const juce::String& paramId, ModInfo* out, int maxOut) const;
     juce::String slotParamId (int slot) const;
@@ -355,6 +359,14 @@ public:
     std::array<std::atomic<int>, psy::kMaxArpSteps> arpStepResult {};   // letzter Durchlauf: 0 aus/–, 1 gespielt, 2 durch Chance übersprungen
     bool arpIsPlaying() const { return playingArpStep.load() >= 0; }
     juce::String arpRandomize();
+    // Init: einen Bereich auf die Startwerte setzen (mit Rückgängig). Inhalte wie Pattern und Akkordfolge bleiben.
+    enum InitArea { InitArp = 0, InitLfo, InitMatrix, InitGenerator, InitKosmos, InitDialog, InitStimmen, InitAkkorde, NumInitAreas };
+    static const char* initAreaName (int a);
+    static bool initAreaContains (int area, const juce::String& paramId);
+    juce::String initArea (int area);
+    juce::String undoInit();
+    bool canUndoInit() const { return ! initUndo.empty(); }
+    int lastInitArea() const { return initUndoArea; }
     juce::String arpEvolve();
     juce::String arpTool (int op, int step = 0);
     std::vector<std::vector<psy::ArpStepDef>> arpUndo;

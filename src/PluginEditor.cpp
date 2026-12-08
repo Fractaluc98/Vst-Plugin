@@ -140,6 +140,23 @@ juce::Label* PsyLook::createSliderTextBox (juce::Slider& s)
     return l;
 }
 
+// Hardware-Stil: Wert unter einem Regler = kleines eingelassenes Display mit Cyan-Schrift (ohne hellen Rahmen).
+// Alle anderen Beschriftungen und der flache Stil bleiben beim Standard-Zeichnen.
+void PsyLook::drawLabel (juce::Graphics& g, juce::Label& l)
+{
+    auto* sl = dynamic_cast<juce::Slider*> (l.getParentComponent());
+    if (! Design::hw() || sl == nullptr || ! sl->isRotary() || l.isBeingEdited())
+    {
+        juce::LookAndFeel_V4::drawLabel (g, l);
+        return;
+    }
+    const float alpha = l.isEnabled() ? 1.0f : 0.4f;
+    const auto acc = Design::C::accent;
+    g.setFont (l.getFont());
+    g.setColour (acc.withMultipliedAlpha (alpha));
+    g.drawFittedText (l.getText(), l.getLocalBounds(), juce::Justification::centred, 1, 1.0f);
+}
+
 // Schrift auf Tasten: Farbe nur aus der Rolle (an = Akzent, Hauptaktion = dunkel auf Akzent, Warnung = rot), nie aus Einzelfarben
 void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {

@@ -29,10 +29,27 @@ struct Skin
     juce::Colour mod           { 0xffa78bfa };   // nur Modulation und ihre Quellen (LFO)
     juce::Colour play          { 0xffffb648 };   // klingt gerade / Playhead
     juce::Colour danger        { 0xfff2605c };   // nur PANIC, Löschen, Fehler
+    // Zeichenstil: false = flach (D1/D2), true = Hardware (D1.1: Metall, 3D-Regler, warme LEDs)
+    bool hardware = false;
+
+    // Freigegebener Standard (9.12.): Hardware-Stil „Graphit“ nach Entwurf D1.1
+    static Skin graphit()
+    {
+        Skin k;
+        k.name = "Graphit";
+        k.bg = juce::Colour (0xff151619);  k.surface = juce::Colour (0xff1d1f23);  k.raised = juce::Colour (0xff24272c);
+        k.track = juce::Colour (0xff2f333a);  k.borderStrong = juce::Colour (0xff3d424b);  k.text = juce::Colour (0xffe9e6df);
+        k.textDim = juce::Colour (0xffa6a39b);  k.textMute = juce::Colour (0xff6f6c66);  k.hover = juce::Colour (0xff2b2e34);
+        k.accent = juce::Colour (0xff4fd2e6);  k.mod = juce::Colour (0xffb59cff);  k.play = juce::Colour (0xffffb45a);
+        k.danger = juce::Colour (0xffff6a55);
+        k.hardware = true;
+        return k;
+    }
 };
 
-// Aktiver Skin (Standard = Werte oben). Wird vor dem Aufbau des Editors gesetzt.
-inline Skin& activeSkin() { static Skin s; return s; }
+// Aktiver Skin (Standard = Graphit). Wird vor dem Aufbau des Editors gesetzt.
+inline Skin& activeSkin() { static Skin s = Skin::graphit(); return s; }
+inline bool hw() { return activeSkin().hardware; }
 
 // ---------------- Farben: Rollen, die auf den aktiven Skin zeigen ----------------
 // Regel: Farbwerte stehen NUR im Skin. Komponenten benutzen Rollen, nie eigene Werte.
@@ -127,6 +144,153 @@ inline void hint (juce::Graphics& g, const juce::String& t, juce::Rectangle<int>
     g.setColour (C::textMute);
     g.setFont (T::font (T::caption));
     g.drawFittedText (t, r, juce::Justification::topLeft, lines, 1.0f);
+}
+
+// ---------------- Hardware-Stil (D1.1): Zeichen-Bausteine ----------------
+namespace HW
+{
+    // Gebürstetes Graphit-Metall: Verlauf von oben nach unten, feine senkrechte Bürstung (zurückhaltend)
+    inline void metal (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26282d), r.getX(), r.getY(),
+                                                 juce::Colour (0xff17181b), r.getX(), r.getBottom(), false));
+        g.fillRect (r);
+        g.setColour (juce::Colours::white.withAlpha (0.010f));
+        for (float x = r.getX(); x < r.getRight(); x += 3.0f) g.fillRect (x, r.getY(), 1.0f, r.getHeight());
+    }
+    // Seitenwange: eloxiertes Aluminium mit Rillen
+    inline void cheek (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3e46), r.getX(), 0, juce::Colour (0xff1f2126), r.getRight(), 0, false));
+        g.fillRect (r);
+        g.setColour (juce::Colour (0xff33373e));
+        for (float y = r.getY() + 6.0f; y < r.getBottom(); y += 7.0f) g.fillRect (r.getX(), y, r.getWidth(), 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
+        g.setColour (juce::Colours::black.withAlpha (0.6f));  g.fillRect (r.getRight() - 1.0f, r.getY(), 1.0f, r.getHeight());
+    }
+    // Leiste (Kopfzeile, Dock): leicht gewölbt
+    inline void bar (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2d33), 0, r.getY(), juce::Colour (0xff1f2126), 0, r.getBottom(), false));
+        g.fillRect (r);
+        g.setColour (juce::Colour (0xff0d0e10)); g.fillRect (r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRect (r.getX(), r.getBottom(), r.getWidth(), 1.0f);
+    }
+    // Funktionsbereich: gravierter Rahmen, Titel mittig, Eck-Markierung in warmem Ton
+    inline void section (juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& title, int titleH = 30)
+    {
+        const auto r = ri.toFloat();
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.025f), 0, r.getY(),
+                                                 juce::Colours::black.withAlpha (0.08f), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (juce::Colour (0xff0d0e10));
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.drawHorizontalLine (ri.getY() + 1, r.getX() + 3.0f, r.getRight() - 3.0f);
+        if (title.isNotEmpty())
+        {
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.04f), 0, r.getY(),
+                                                     juce::Colours::white.withAlpha (0.0f), 0, r.getY() + (float) titleH, false));
+            g.fillRect (r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, (float) titleH - 1.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.drawHorizontalLine (ri.getY() + titleH, r.getX() + 1.0f, r.getRight() - 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.04f));
+            g.drawHorizontalLine (ri.getY() + titleH + 1, r.getX() + 1.0f, r.getRight() - 1.0f);
+            g.setColour (juce::Colour (0xffd9d5cc));
+            g.setFont (T::font (11.5f, true).withExtraKerningFactor (0.18f));
+            g.drawText (title.toUpperCase(), ri.getX() + 12, ri.getY() + 5, ri.getWidth() - 24, titleH - 10, juce::Justification::centredLeft);
+        }
+        // Eck-Markierung oben rechts
+        g.setColour (activeSkin().play.withAlpha (0.35f));
+        g.drawHorizontalLine (ri.getY() + 6, r.getRight() - 16.0f, r.getRight() - 6.0f);
+        g.drawVerticalLine (ri.getRight() - 7, r.getY() + 6.0f, r.getY() + 16.0f);
+    }
+    // Eingelassene Fläche (Display, Feld)
+    inline void inset (juce::Graphics& g, juce::Rectangle<float> r, float corner = 3.0f, juce::Colour fill = juce::Colour (0xff0f1012))
+    {
+        g.setColour (fill);
+        g.fillRoundedRectangle (r, corner);
+        g.setColour (juce::Colour (0xff0a0a0b));
+        g.drawRoundedRectangle (r.reduced (0.5f), corner, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.45f));
+        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2.0f, r.getRight() - 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        g.drawHorizontalLine ((int) r.getBottom(), r.getX() + 2.0f, r.getRight() - 2.0f);
+    }
+    // Metall-Taster mit Kante
+    inline void key (juce::Graphics& g, juce::Rectangle<float> r, bool over, bool down, float alpha)
+    {
+        auto top = juce::Colour (0xff3a3d44), bot = juce::Colour (0xff2a2c31);
+        if (over) { top = top.brighter (0.08f); bot = bot.brighter (0.08f); }
+        if (down) std::swap (top, bot);
+        g.setGradientFill (juce::ColourGradient (top.withMultipliedAlpha (alpha), 0, r.getY(), bot.withMultipliedAlpha (alpha), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (juce::Colour (0xff0c0d0f).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.12f * alpha));
+        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2.0f, r.getRight() - 2.0f);
+    }
+    // Warme LED (rund, leuchtend)
+    inline void led (juce::Graphics& g, juce::Point<float> c, float rad, bool on, float alpha = 1.0f)
+    {
+        if (on)
+        {
+            g.setColour (juce::Colour (0xffff9a3a).withAlpha (0.35f * alpha));
+            g.fillEllipse (c.x - rad * 1.8f, c.y - rad * 1.8f, rad * 3.6f, rad * 3.6f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffd39a).withMultipliedAlpha (alpha), c.x - rad * 0.3f, c.y - rad * 0.3f,
+                                                     juce::Colour (0xffa35a14).withMultipliedAlpha (alpha), c.x + rad, c.y + rad, true));
+        }
+        else g.setColour (juce::Colour (0xff0f1012).withMultipliedAlpha (alpha));
+        g.fillEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2);
+        g.setColour ((on ? juce::Colour (0xff6b3a10) : juce::Colour (0xff0a0a0b)).withMultipliedAlpha (alpha));
+        g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 0.8f);
+    }
+    // Gefräster Metallregler: Display-Bogen (Wert), Rändelung, Kappe mit Lichtverlauf, dunkler Zeiger
+    inline void knob (juce::Graphics& g, juce::Rectangle<float> bounds, float angle, float start, float end, float from,
+                      bool hot, float alpha)
+    {
+        const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
+        const auto c = bounds.getCentre();
+        const float ar = r - 1.5f;
+        juce::Path track;
+        track.addCentredArc (c.x, c.y, ar, ar, 0.0f, start, end, true);
+        g.setColour (juce::Colour (0xff0c0d0f).withMultipliedAlpha (alpha));
+        g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (std::abs (angle - from) > 0.01f)
+        {
+            juce::Path val;
+            val.addCentredArc (c.x, c.y, ar, ar, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+            const auto acc = activeSkin().accent;
+            g.setColour (acc.withAlpha ((hot ? 0.35f : 0.22f) * alpha));
+            g.strokePath (val, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (acc.withMultipliedAlpha (alpha));
+            g.strokePath (val, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        const float er = r * 0.73f;                // Rändel-Ring
+        g.setColour (juce::Colours::black.withAlpha (0.45f * alpha));
+        g.fillEllipse (c.x - er - 1.0f, c.y - er + 1.5f, er * 2 + 2.0f, er * 2 + 2.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2c30).withMultipliedAlpha (alpha), c.x, c.y - er,
+                                                 juce::Colour (0xff0d0d0f).withMultipliedAlpha (alpha), c.x, c.y + er, false));
+        g.fillEllipse (c.x - er, c.y - er, er * 2, er * 2);
+        g.setColour (juce::Colour (0xff4a4c52).withMultipliedAlpha (alpha));
+        for (int i = 0; i < 36; ++i)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) i / 36.0f;
+            g.drawLine (c.x + std::sin (a) * er * 0.93f, c.y - std::cos (a) * er * 0.93f,
+                        c.x + std::sin (a) * er * 0.995f, c.y - std::cos (a) * er * 0.995f, 0.8f);
+        }
+        const float cr = r * 0.52f;                // Kappe
+        juce::ColourGradient cap (juce::Colour (0xfff4f2ee).withMultipliedAlpha (alpha), c.x - cr * 0.35f, c.y - cr * 0.55f,
+                                  juce::Colour (0xff5d5b57).withMultipliedAlpha (alpha), c.x + cr, c.y + cr, true);
+        cap.addColour (0.45, juce::Colour (hot ? 0xffc9c6c0 : 0xffb9b6b0).withMultipliedAlpha (alpha));
+        g.setGradientFill (cap);
+        g.fillEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2);
+        g.setColour (juce::Colour (0xff2a2a2c).withMultipliedAlpha (alpha));
+        g.drawEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2, 0.6f);
+        g.setColour (juce::Colour (0xff151517).withMultipliedAlpha (alpha));
+        g.drawLine (c.x + std::sin (angle) * cr * 0.35f, c.y - std::cos (angle) * cr * 0.35f,
+                    c.x + std::sin (angle) * cr * 0.87f, c.y - std::cos (angle) * cr * 0.87f, 2.0f);
+    }
 }
 
 // ---------------- LookAndFeel: einheitliche Regler, Tasten, Menüs, Schalter ----------------

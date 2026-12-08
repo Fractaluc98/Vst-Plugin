@@ -7,7 +7,7 @@
 ## Offene Fragen und Entscheidungen
 | Frage | Meine Annahme bis zur Antwort | Was davon abhängt |
 |---|---|---|
-| Stilrichtung für D3: Hardware-Stil (Entwurf D1.1) als neuer Standard? Die Antwort im Fragebogen war der Hinweis auf die MIDI-Datei, nicht die Stilwahl. | Nichts gebaut; D3 wartet. | Ganzer D3-Umbau (Farben, Regler-Zeichnung, Flächen). |
+| ~~Stilrichtung für D3~~ **Entschieden 9.12. 00:08:** Hardware-Stil (Entwurf D1.1) ist freigegeben als Grundlage für D3; spätere Änderungen möglich. | – | D3 kann starten; Design-Werte zentral halten, damit spätere Änderungen und Skins billig bleiben. |
 | Hitech-Glitch: Trifft der Klang deine Vorlage? | Rhythmus, Rampe und Triller wie in der Datei; Triller-Häufigkeit am Takt-/Phrasenende geschätzt. | Feinabstimmung der Häufigkeiten. |
 | Bild „Akkordfolge hell“ (23:43) | Als irrtümlich gesendet behandelt, nicht verwendet. | – |
 

@@ -5,6 +5,7 @@
 #include "core/Melody.h"
 #include "core/StepArp.h"
 #include "core/Density.h"
+#include "core/Relations.h"
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
 #include "core/FractalucBassPresets.h"
@@ -359,6 +360,10 @@ public:
     std::array<std::atomic<int>, psy::kMaxArpSteps> arpStepResult {};   // letzter Durchlauf: 0 aus/–, 1 gespielt, 2 durch Chance übersprungen
     bool arpIsPlaying() const { return playingArpStep.load() >= 0; }
     juce::String arpRandomize();
+    // Beziehungs-Engine (Stufe 1)
+    void refreshDuo (bool newSeed = false);       // Lead-Partner neu berechnen (GUI-Thread)
+    int progRootAtBeat (double beat) const;       // Grundton (Tonklasse) der Akkordfolge an dieser Position, -1 = keine Folge
+    double relDensityAt (double beat, float& velMul) const;   // Dichte global x Energieverlauf, dazu der Velocity-Faktor
     // Init: einen Bereich auf die Startwerte setzen (mit Rückgängig). Inhalte wie Pattern und Akkordfolge bleiben.
     enum InitArea { InitArp = 0, InitLfo, InitMatrix, InitGenerator, InitKosmos, InitDialog, InitStimmen, InitAkkorde, NumInitAreas };
     static const char* initAreaName (int a);
@@ -382,6 +387,7 @@ private:
     mutable juce::SpinLock patternLock;
     psy::Pattern pattern;
     psy::Pattern audioPattern;
+    psy::Pattern duoPattern, audioDuo;          // Beziehungs-Engine: Lead-Partner zur Bassline (GUI schreibt unter Lock)
     std::vector<psy::Pattern> patternCycles;   // Varianten für "Entwicklung live" (GUI schreibt, unter Lock)
     std::vector<psy::Pattern> audioCycles;     // Kopie für den Audio-Thread
     static constexpr int numLiveCycles = 8;

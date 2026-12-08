@@ -506,6 +506,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
         choice ((pre + "Dens").toRawUTF8(), (n + ": Dichte").toRawUTF8(), toSA (psy::chordlayer::densityNames()), 0);
         choice ((pre + "Pos").toRawUTF8(), (n + ": Lage").toRawUTF8(), toSA (psy::chordlayer::positionNames()), 0);
     }
+    // ---- Beziehungs-Engine Stufe 1 (alles aus = Ausgabe unverändert) – hinten angehängt ----
+    choice ("relKick", "Zusammenspiel: Bass und Kick", toSA (psy::relations::kickRuleNames()), 0);
+    choice ("relKickGrid", "Zusammenspiel: Kick-Raster", toSA (psy::relations::kickGridNames()), 0);
+    boolean ("relChord", "Zusammenspiel: Bass folgt der Akkordfolge", false);
+    boolean ("relDuo", "Zusammenspiel: Lead-Partner zur Bassline", false);
+    choice ("relDuoMode", "Zusammenspiel: Lead-Partner spielt", toSA (psy::relations::duoModeNames()), 0);
+    integer ("relDuoCh", "Zusammenspiel: Lead-Partner MIDI-Kanal", 1, 16, 2);
+    integer ("relDuoOct", "Zusammenspiel: Lead-Partner Oktaven über dem Bass", 0, 3, 2);
+    choice ("relEnergy", "Zusammenspiel: Energieverlauf", toSA (psy::relations::energyNames()), 0);
+    choice ("relEnergyBars", "Zusammenspiel: Energieverlauf Länge", toSA (psy::relations::energyBarsNames()), 1);
+    real ("relEnergyAmt", "Zusammenspiel: Energieverlauf Stärke", 0.0f, 1.0f, 0.7f);
     // ---- Phase 13: Skalierungsquelle pro Matrix-Slot (Aus = wie bisher) – hinten angehängt ----
     for (int j = 1; j <= psy::lfo::numSlots; ++j)
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + String (j) + "Scl", 1 }, "Matrix " + String (j) + " Skalierung",
@@ -949,9 +960,12 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     const uint32_t seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     for (int c = 0; c < numLiveCycles; ++c)
         cycles.push_back (evolveCycle (p, c, numLiveCycles, currentKey().size(), bass, seed));
+    psy::Pattern duo;   // Beziehungs-Engine: Lead-Partner zur Bassline (nur wenn eingeschaltet)
+    if (bass && flag ("relDuo")) duo = makeLeadPattern();
     {
         const juce::SpinLock::ScopedLockType sl (patternLock);
         pattern = p;
+        duoPattern = duo;
         patternCycles = std::move (cycles);
         bool hasGlide = false;
         for (auto& st : p.steps) if (st.on && st.legato) hasGlide = true;
@@ -1252,6 +1266,62 @@ juce::String FractalKeysProcessor::arpRandomize()
     return U8 ("RANDOMIZE: neues Step-Pattern über ") + juce::String (n) + U8 (" Steps.");
 }
 
+// ================= Beziehungs-Engine (Stufe 1) =================
+int FractalKeysProcessor::progRootAtBeat (double beat) const
+{
+    const auto prog = getProgression();
+    if (prog.empty()) return -1;
+    std::array<double, maxProg> lens {};
+    const int n = psy::chordplus::computeLens (prog, lenSettings(), 0, lens);
+    double total = 0.0;
+    for (int i = 0; i < n; ++i) total += lens[(size_t) i];
+    if (n <= 0 || total <= 1e-9) return -1;
+    double pos = beat - total * std::floor (beat / total);
+    for (int i = 0; i < n; ++i)
+    {
+        if (pos < lens[(size_t) i]) return prog[(size_t) i].root;
+        pos -= lens[(size_t) i];
+    }
+    return prog[(size_t) (n - 1)].root;
+}
+
+double FractalKeysProcessor::relDensityAt (double beat, float& velMul) const
+{
+    double dens = (double) value ("densAll");
+    velMul = 1.0f;
+    const int es = param ("relEnergy");
+    if (es > 0)
+    {
+        namespace rel = psy::relations;
+        const double e = rel::energyAt (es, beat, rel::energyBars (param ("relEnergyBars")));
+        const double amt = (double) value ("relEnergyAmt");
+        dens *= rel::energyDensity (e, amt);
+        velMul = (float) rel::energyVelocity (e, amt);
+    }
+    return dens;
+}
+
+void FractalKeysProcessor::refreshDuo (bool newSeed)
+{
+    psy::Pattern d;
+    if (isBass() && flag ("relDuo"))
+    {
+        if (newSeed)
+        {
+            leadRhythmSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+            leadPitchSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+            leadAnswerSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+            leadOverride.clear();
+        }
+        d = makeLeadPattern();
+    }
+    {
+        const juce::SpinLock::ScopedLockType sl (patternLock);
+        duoPattern = d;
+    }
+    ++patternVersion;
+}
+
 // ---- Init: Bereich auf Startwerte (GUI-Thread). Nur Einstellungen; Inhalte (Pattern, Akkordfolge, Library) bleiben. ----
 const char* FractalKeysProcessor::initAreaName (int a)
 {
@@ -1269,7 +1339,7 @@ bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
         case InitArp:       return starts ({ "arp" }) && ! is ({ "arpOn", "arpMuster", "arpStable" });            // an/aus bleibt
         case InitLfo:       return numbered ("lfo") || is ({ "lfoRateAll", "lfoSpread" });
         case InitMatrix:    return numbered ("m") || is ({ "modDepthAll", "modSlew" });
-        case InitGenerator: return starts ({ "gen", "pat", "lv" }) || is ({ "velMin", "velMax", "velAccent", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
+        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
         case InitKosmos:    return starts ({ "mz", "geo", "journey", "helix", "muster", "mr", "kz", "cl" }) || is ({ "arpMuster" });
         case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
         case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
@@ -3782,6 +3852,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const bool arpExport = param ("mode") < 2 && (arpEngaged() || progressionActive());
     double unitBeats = stepBeats;
     const bool dialogExport = dialogActive();
+    bool patternNotes = false;   // reines Pattern (Generator) – nur dort wirkt die Beziehungs-Engine
     if (generatorsActive())
         return writeGeneratorsMidiFile();
     if (voicesActive() && flag ("vTracks"))
@@ -3826,6 +3897,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     }
     else if (evolve)
     {
+        patternNotes = true;
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
             for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, seed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
@@ -3835,7 +3907,37 @@ juce::File FractalKeysProcessor::writeMidiFile() const
             }
     }
     else
+    {
+        patternNotes = true;
         notes = patternToNotes (outputPattern (p), key, exportBaseDegree(), loops, noteLengthFactor(), seed);   // Phase 7: Wahrscheinlichkeit einmal ausgewürfelt
+    }
+
+    // Beziehungs-Engine im Export (nur Bassline, alles aus = wie bisher): Kick-Regel, Bass folgt Akkorden, Lead-Partner als 2. Spur
+    std::vector<NoteEvent> duoNotes;
+    if (patternNotes && bass && p.length() > 0)
+    {
+        namespace rel = psy::relations;
+        const int nDeg = key.size();
+        auto chordShift = [&] (double beat) { const int r = flag ("relChord") ? progRootAtBeat (beat) : -1; return r >= 0 ? rel::degreeForRoot (key, r) : 0; };
+        const int kr = param ("relKick"), kg = param ("relKickGrid");
+        notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const NoteEvent& n) { return ! rel::bassAllowed (n.startSteps * unitBeats, kr, kg); }), notes.end());
+        if (flag ("relChord"))
+            for (auto& n : notes) n.note = key.degreeToNote (key.nearestDegree (n.note) + chordShift (n.startSteps * unitBeats));
+        psy::Pattern duo;
+        { const juce::SpinLock::ScopedLockType sl (patternLock); duo = duoPattern; }
+        if (flag ("relDuo") && duo.length() > 0)
+            for (int l = 0; l < loops; ++l)
+                for (int i = 0; i < p.length(); ++i)
+                {
+                    const auto& st = p.steps[(size_t) i];
+                    const int di = i % duo.length();
+                    const auto& ds = duo.steps[(size_t) di];
+                    const double at = (double) (l * p.length() + i);
+                    if (! rel::duoPlays (param ("relDuoMode"), ds.on, st.on, st.velocity >= 0.8f)) continue;
+                    const int deg = exportBaseDegree() + param ("relDuoOct") * nDeg + ds.degree + chordShift (at * unitBeats);
+                    duoNotes.push_back ({ at, duo.lengthWithFactor (di, noteLengthFactor()), key.degreeToNote (deg), juce::jlimit (0.05f, 1.0f, ds.velocity) });
+                }
+    }
 
     // Swing auch im Export (Pattern: jeder zweite Step später)
     if (! journeyExport && ! arpExport && value ("swing") > 0.001f)
@@ -3844,10 +3946,20 @@ juce::File FractalKeysProcessor::writeMidiFile() const
             const double st = n.startSteps;
             if (std::abs (st - std::round (st)) < 1e-6 && ((int64_t) std::llround (st) & 1) != 0) n.startSteps += value ("swing");
         }
-    for (auto& n : notes) { n.startSteps *= unitBeats; n.lengthSteps *= unitBeats; }
-    {   // Phase 11: Dichte global auch im Export (gleiche Entscheidung wie live an derselben Position)
-        const double dens = (double) value ("densAll");
-        notes.erase (std::remove_if (notes.begin(), notes.end(), [dens] (const NoteEvent& n) { return ! psy::density::keeps (dens, n.startSteps); }), notes.end());
+    if (! journeyExport && ! arpExport && value ("swing") > 0.001f)
+        for (auto& n : duoNotes)
+            if (std::abs (n.startSteps - std::round (n.startSteps)) < 1e-6 && ((int64_t) std::llround (n.startSteps) & 1) != 0) n.startSteps += value ("swing");
+    for (auto* v : { &notes, &duoNotes })
+    {
+        for (auto& n : *v) { n.startSteps *= unitBeats; n.lengthSteps *= unitBeats; }
+        // Phase 11 + Energieverlauf: gleiche Entscheidung wie live an derselben Position
+        v->erase (std::remove_if (v->begin(), v->end(), [this] (NoteEvent& n)
+        {
+            float vm = 1.0f;
+            const bool keep = psy::density::keeps (relDensityAt (n.startSteps, vm), n.startSteps);
+            n.velocity = juce::jlimit (0.01f, 1.0f, n.velocity * vm);
+            return ! keep;
+        }), v->end());
     }
     notes = psy::midiexport::cleanNotes (notes);   // keine doppelten Events, keine überlappenden gleichen Töne
     unitBeats = 1.0;
@@ -3868,6 +3980,20 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     juce::MidiFile file;
     file.setTicksPerQuarterNote (ppq);
     file.addTrack (seq);
+    if (! duoNotes.empty())   // Lead-Partner als zweite Spur auf seinem Kanal
+    {
+        juce::MidiMessageSequence seq2;
+        const int dch = param ("relDuoCh");
+        for (auto& n : psy::midiexport::cleanNotes (duoNotes))
+        {
+            const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
+            auto mOn = juce::MidiMessage::noteOn (dch, n.note, n.velocity); mOn.setTimeStamp (on);
+            auto mOff = juce::MidiMessage::noteOff (dch, n.note); mOff.setTimeStamp (std::max (on + 1.0, off));
+            seq2.addEvent (mOn); seq2.addEvent (mOff);
+        }
+        seq2.sort(); seq2.updateMatchedPairs();
+        file.addTrack (seq2);
+    }
 
     static const char* rootNames[] = { "C", "Cis", "D", "Dis", "E", "F", "Fis", "G", "Gis", "A", "Ais", "H" };
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
@@ -4478,7 +4604,9 @@ void FractalKeysProcessor::seqNoteOn (int note, float vel, double lengthSamples,
 {
     if (note < 0 || note > 127) return;
     // Phase 11: Dichte global (1 = wie bisher). Entscheidung hängt nur von der Song-Position ab -> reproduzierbar, Akkorde bleiben zusammen
-    if (! psy::density::keeps ((double) value ("densAll"), thinBlockBeat + (double) sample / thinSpb)) return;
+    float relVel = 1.0f;   // Beziehungs-Engine: Energieverlauf (aus = 1)
+    if (! psy::density::keeps (relDensityAt (thinBlockBeat + (double) sample / thinSpb, relVel), thinBlockBeat + (double) sample / thinSpb)) return;
+    vel *= relVel;
     if (seqSounding[(size_t) note])
     {
         outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, note) });
@@ -4799,8 +4927,28 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
 
             if (idx >= playPat.length()) continue;
             const auto& st = playPat.steps[(size_t) idx];
+            // ---- Beziehungs-Engine (nur Bassline; alles aus = wie bisher) ----
+            const bool bassRel = isBass();
+            if (bassRel && flag ("relChord"))
+                if (const int rootPc = progRootAtBeat (t); rootPc >= 0)
+                    base += psy::relations::degreeForRoot (key, rootPc);   // Bass folgt der (stummen) Akkordfolge
+            if (bassRel && flag ("relDuo") && audioDuo.length() > 0)
+            {
+                // Lead-Partner auf eigenem MIDI-Kanal: spielt in die Lücken, auf die Akzente oder frei
+                const int di = idx % audioDuo.length();
+                const auto& ds = audioDuo.steps[(size_t) di];
+                const bool bassOn = st.on && psy::stepPlays (st, 0x9e3779b9u, cycle, idx);
+                if (psy::relations::duoPlays (param ("relDuoMode"), ds.on, bassOn, st.velocity >= 0.8f))
+                {
+                    float rv = 1.0f;
+                    if (psy::density::keeps (relDensityAt (t, rv), t))
+                        genNoteOn (param ("relDuoCh"), key.degreeToNote (base + param ("relDuoOct") * n + ds.degree),
+                                   juce::jlimit (0.05f, 1.0f, ds.velocity * rv), audioDuo.lengthWithFactor (di, noteLengthFactor()) * L * samplesPerBeat, s);
+                }
+            }
             if (! st.on) continue;
             if (! psy::stepPlays (st, 0x9e3779b9u, cycle, idx)) continue;   // Phase 7: Play Probability (pro Durchlauf neu)
+            if (bassRel && ! psy::relations::bassAllowed (t, param ("relKick"), param ("relKickGrid"))) continue;   // Bass und Kick
             const int note = key.degreeToNote (base + st.degree);
             if (std::abs (st.ratchet) > 1)
             {
@@ -5283,6 +5431,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (sl.isLocked())
         {
             audioPattern = pattern;
+            audioDuo = duoPattern;
             audioCycles = patternCycles;   // Kopie im Audio-Thread nur bei Pattern-Änderung
             if (normNow != 0)
             {
@@ -5317,7 +5466,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         lastGenMaster = genNow;
     }
     // Generatoren laufen auch ohne Block-Aufruf der Sequenzer weiter aus: Note-Offs nicht vergessen
-    if (! genNow && ! genOffs.empty()) emitGenOffs (0, std::max (1, buffer.getNumSamples()));
+    if ((! genNow || ! generatorsActive()) && ! genOffs.empty()) emitGenOffs (0, 1);   // nur schon fällige Note-Offs; der Rest sample-genau im Block
     const bool arpOnNow = arpEngaged();
     if (mode != lastMode || channel != lastChannel || arpOnNow != lastArpOn || module != lastModule)
     {
@@ -5395,6 +5544,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             runSequencer (blockBeat + pos / spb, blockBeat + to / spb, pos, spb, hostPlaying, mode, channel);
             emitPendingOns (pos, to, channel);
             emitPendingOffs (pos, to, channel);
+            if (! generatorsActive() && ! genOffs.empty()) emitGenOffs (pos, to);   // Lead-Partner (eigener Kanal) sample-genau beenden
         }
         pos = std::max (pos, to);
     };

@@ -588,6 +588,96 @@ static int runMidiTests()
         check (flat.second - flat.first <= 4 && flat.second >= 120, "Lead-Velocity: ohne Zufall und Akzente alle Noten gleich laut (Max)");
         check (wild.second - wild.first >= 20, "Lead-Velocity: mit Zufall und Akzenten deutliche Unterschiede");
     }
+    {   // Timing bei laufendem Song: jede Note liegt sample-genau auf ihrem 1/16-Schritt (Generator, ARP, Kosmos)
+        struct M { const char* name; int module; int mode; bool arp; int muster; };
+        const M ms[] = { { "Generator", 0, 2, false, -1 }, { "ARP", 0, 0, true, -1 }, { "Kosmos Stern", 1, 0, false, 1 } };
+        for (const auto& m : ms)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 147.0; p.setPlayHead (&ph);   // krummes Tempo: Schritte fallen nicht auf Blockgrenzen
+            p.setParamIndex ("module", m.module); p.setParamIndex ("mode", m.mode); p.setParamIndex ("cat", 0);
+            setFloat (p, "arpOn", m.arp ? 1.0f : 0.0f);
+            if (m.muster >= 0) { setFloat (p, "kosmosOn", 1.0f); p.setParamIndex ("arpMuster", m.muster); }
+            const double spb = 48000.0 * 60.0 / ph.bpm, step = 0.25 * spb;
+            int notes = 0; double worst = 0.0;
+            const int64_t s0 = (int64_t) std::llround (2.0 * spb);   // gezeichnete Note auf Schlag 3 (wie im Raster der DAW)
+            const int b0 = (int) (s0 / 512), o0 = (int) (s0 % 512);
+            for (int b = 0; b < 400; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 512);
+                juce::MidiBuffer midi;
+                if (b == b0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), o0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                    if (meta.getMessage().isNoteOn())
+                    {
+                        const double at = (double) (ph.samples + meta.samplePosition);
+                        worst = std::max (worst, std::abs (at - std::round (at / step) * step));
+                        ++notes;
+                    }
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            check (notes >= 8 && worst <= 1.0, (std::string ("Timing ") + m.name + ": alle Noten sample-genau auf dem 1/16-Raster").c_str());
+            std::printf ("      (%d Noten, groesste Abweichung %.2f Samples)\n", notes, worst);
+        }
+    }
+    {   // Beziehungs-Engine Stufe 1 (Bassline): Kick-Regel, Lead-Partner, Bass folgt Akkorden, Energieverlauf
+        struct Hit { int64_t at; int ch, note; };
+        auto runBass = [&] (std::function<void (FractalKeysProcessor&)> setup, int blocks = 600)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; p.setPlayHead (&ph);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+            setup (p);
+            p.regeneratePreview();
+            std::vector<Hit> hits; std::set<std::pair<int,int>> snd;
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 512);
+                juce::MidiBuffer midi;
+                if (b == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 42, (juce::uint8) 100), 0);
+                if (b == blocks - 40) midi.addEvent (juce::MidiMessage::noteOff (1, 42), 0);
+                if (b == blocks - 20) ph.playing = false;
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOn()) { hits.push_back ({ ph.samples + meta.samplePosition, m.getChannel(), m.getNoteNumber() }); snd.insert ({ m.getChannel(), m.getNoteNumber() }); }
+                    else if (m.isNoteOff()) snd.erase ({ m.getChannel(), m.getNoteNumber() });
+                }
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            return std::make_pair (hits, snd.empty());
+        };
+        const double spb = 48000.0 * 60.0 / 140.0;
+        auto onKick = [&] (int64_t at) { const double beat = (double) at / spb; return std::abs (beat - std::round (beat)) < 1.0 / 32.0; };
+        const auto base = runBass ([] (FractalKeysProcessor&) {});
+        const auto avoid = runBass ([] (FractalKeysProcessor& p) { p.setParamIndex ("relKick", 1); });
+        const auto only = runBass ([] (FractalKeysProcessor& p) { p.setParamIndex ("relKick", 2); });
+        bool avoidOk = ! avoid.first.empty(), onlyOk = only.first.size() < base.first.size();   // Rolling-Bass hat auf der Kick oft gar keine Note
+        for (auto& h : avoid.first) if (onKick (h.at)) avoidOk = false;
+        for (auto& h : only.first) if (! onKick (h.at)) onlyOk = false;
+        check (avoidOk && avoid.second, "Zusammenspiel: Bass nie auf der Kick");
+        check (onlyOk && only.second, "Zusammenspiel: Bass nur auf der Kick");
+        const auto duo = runBass ([] (FractalKeysProcessor& p) { setFloat (p, "relDuo", 1.0f); p.setParamIndex ("relDuoMode", 0); });
+        int ch1 = 0, ch2 = 0; bool together = false;
+        std::set<int64_t> bassTimes;
+        for (auto& h : duo.first) if (h.ch == 1) { ++ch1; bassTimes.insert (h.at); }
+        for (auto& h : duo.first) if (h.ch == 2) { ++ch2; if (bassTimes.count (h.at)) together = true; }
+        check (ch1 > 0 && ch2 > 0 && ! together && duo.second, "Zusammenspiel: Lead-Partner auf Kanal 2 spielt nur in die Luecken, Note-Offs sauber");
+        check ((int) base.first.size() == ch1, "Zusammenspiel: Bassline mit Lead-Partner unveraendert");
+        const auto follow = runBass ([] (FractalKeysProcessor& p) { setFloat (p, "relChord", 1.0f); p.setProgression ({ { 7, false } }); });
+        std::map<int, int> pcBase, pcFollow;
+        for (auto& h : base.first) ++pcBase[h.note % 12];
+        for (auto& h : follow.first) ++pcFollow[h.note % 12];
+        auto top = [] (const std::map<int, int>& m) { int best = -1, n = -1; for (auto& [k, v] : m) if (v > n) { n = v; best = k; } return best; };
+        check (top (pcBase) == 6 && top (pcFollow) == 7 && base.first.size() == follow.first.size(), "Zusammenspiel: Bass folgt der Akkordfolge (F# -> G), Rhythmus gleich");
+        const auto energy = runBass ([] (FractalKeysProcessor& p) { p.setParamIndex ("relEnergy", 4); p.setParamIndex ("relEnergyBars", 0); setFloat (p, "relEnergyAmt", 1.0f); }, 1600);
+        const auto energyOff = runBass ([] (FractalKeysProcessor&) {}, 1600);
+        check (energy.first.size() < energyOff.first.size() && energy.second, "Zusammenspiel: Energieverlauf (Breakdown) duennt aus, keine haengenden Noten");
+    }
     return fails;
 }
 

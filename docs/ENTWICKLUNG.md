@@ -213,3 +213,13 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 - Jetzt: lauteste Note = Max, die anderen liegen so weit darunter, wie der Generator sie setzt. Velocity-Zufall 0 und Akzente 0 = alle gleich laut. Der Generator-Algorithmus selbst ist unverändert; Töne und Rhythmus bleiben identisch (Regression unverändert).
 - Min/Max wirken jetzt sofort auf das Pattern (Lead und Schnelle Melodie), nicht erst beim nächsten Würfeln. Bassline nicht betroffen (dort immer 100 %, Presets bleiben).
 - MIDI-Test: ohne Zufall/Akzente gleich laut, mit Zufall/Akzenten deutliche Unterschiede.
+
+## Beziehungs-Engine Stufe 1 (Taste ZUSAMMENSPIEL auf der GENERATOR-Seite)
+
+- Kern `core/Relations.h` (Test `tests/relations_test.cpp`), Panel `src/RelationsPanel.h` (erstes Bauteil komplett im Design-System).
+- **Bass und Kick:** internes Kick-Raster (4/4, Halftime, Breakbeat), Regel „Bass nie auf der Kick“ / „nur auf der Kick“. Keine Audio-Analyse nötig.
+- **Bass folgt der Akkordfolge:** Bassline wird pro Akkord auf dessen Grundton verschoben (Skalenstufe), die Akkorde müssen nicht klingen.
+- **Lead-Partner:** zweite Stimme zur Bassline auf eigenem MIDI-Kanal (Standard 2), spielt in die Lücken, auf die Akzente oder frei; „Partner neu würfeln“ ändert nur den Partner. Im Export als zweite Spur.
+- **Energieverlauf:** Aufbau, Drop, Welle, Breakdown über 8/16/32 Takte; steuert Dichte und Velocity aller Noten (alle Seiten), live und im Export.
+- Alles standardmäßig aus; Parameter `rel*` hinten angehängt; INIT Generator setzt sie zurück. Note-Offs des Partners laufen über die kanalgenaue Buchhaltung (genOffs), sample-genau im Block.
+- MIDI-Tests: Kick-Regeln, Partner nur in Lücken und Bassline unverändert, Bass folgt Akkorden (F# -> G, gleicher Rhythmus), Energie dünnt aus; dazu Timing-Test (sample-genau auf dem Raster bei laufendem Song).

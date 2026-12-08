@@ -611,6 +611,8 @@ private:
     juce::TextButton arpButton { "ARP" };
     juce::TextButton panicButton { "PANIC" };
     juce::TextButton initButton { "INIT" };   // Bereich auf Startwerte (Menü)
+    juce::TextButton relButton;               // Beziehungs-Engine: ZUSAMMENSPIEL (Ausklapp-Panel)
+    void showRelationsPanel();
     void showInitMenu();
     bool arpMore = false;
     juce::TextButton arpMoreButton { juce::String::fromUTF8 ("MEHR ▸") };

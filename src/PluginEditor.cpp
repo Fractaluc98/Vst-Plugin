@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
 #include "Tooltips.h"
+#include "RelationsPanel.h"
 
 using namespace psy;
 using namespace PsyColours;
@@ -1720,6 +1721,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     leadVaryButton.setTooltip (U ("Variationen aus deiner Melodie: Stärke, was sich ändert, Form, Komplexität, Grenzen. Mit Auswahl nur diese Noten."));
     leadVaryButton.onClick = [this] { showLeadVaryPanel(); };
     addChildComponent (leadVaryButton);
+    relButton.setButtonText (U ("ZUSAMMENSPIEL …"));
+    relButton.setTooltip (U ("Beziehungen: Bass und Kick, Bass folgt der Akkordfolge, Lead-Partner zur Bassline, Energieverlauf. Alles aus = wie bisher."));
+    relButton.onClick = [this] { showRelationsPanel(); };
+    addChildComponent (relButton);
     diceButton.setTooltip (U ("Würfeln – neue Variation (gesperrte Noten bleiben). Nur die Auswahl: ⌥/Alt + Klick."));
     backButton.setTooltip (U ("Undo – einen Schritt zurück"));
     fwdButton.setTooltip (U ("Redo – wieder vor"));
@@ -4541,6 +4546,12 @@ void FractalKeysEditor::editModDepth (const juce::String& id, juce::Component* c
 }
 
 // ======================= LEAD-VARIATION (Fenster) =======================
+void FractalKeysEditor::showRelationsPanel()
+{
+    auto panel = std::make_unique<RelationsPanel> (proc, [this] (const juce::String& t) { showInfo (t); });
+    juce::CallOutBox::launchAsynchronously (std::move (panel), relButton.getBounds(), this);
+}
+
 void FractalKeysEditor::showLeadVaryPanel()
 {
     struct Panel : public juce::Component
@@ -4859,7 +4870,7 @@ void FractalKeysEditor::diceVoiceParams()
 
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
-    if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); }   // nur im Generator
+    if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); relButton.setVisible (false); }   // nur im Generator
     // KOSMOS-Spieler gehört nur auf die KOSMOS-Seite: beim Seitenwechsel immer zuerst ausblenden (die KOSMOS-Seite blendet ihn wieder ein)
     if (page != 1)
     {
@@ -5529,6 +5540,9 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     side.removeFromTop (2);
     place ("expEvolve", side.removeFromTop (24));
     showCtrl ("expEvolve", ! leadView);   // Lead: Wiederholung/Antwort ist im Pattern
+    side.removeFromTop (8);
+    relButton.setBounds (side.removeFromTop (28));   // Beziehungs-Engine
+    relButton.setVisible (true);
 
     // ---- Regler je nach Kategorie ----
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());

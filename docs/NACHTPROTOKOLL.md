@@ -23,3 +23,10 @@ MIDI-Anzeige IN/OUT ja · kein Animationen-Schalter · ZUSAMMENSPIEL in die Kopf
 6. MATRIX: feste Spalten wie entschieden.
 7. ARP/LFO-Leisten: Höhe für VELOCITY-Zeile, LFO-Editor nach Entwurf.
 8. DIALOG, STIMMEN, EINSTELLUNGEN nach Entwurf; Infoleiste zeigt bei Bassline 100 %.
+
+## D3 begonnen (nach Freigabe 00:08)
+- **Schritt 1** `f05a553`: Alle Farben in `Design::Skin` gebündelt (Grundlage Skin-System). Optik unverändert.
+- **Schritt 2** `730ef95`: Hardware-Stil „Graphit“ ist Standard-Skin: gebürstetes Metall, gewölbte Kopfzeile, gravierte Bereiche mit Eck-Markierung, gefräste 3D-Regler mit Display-Bogen, Metall-Taster, LEDs statt Häkchen, eingelassene Menüs, Reiter mit warmer Linie. Nur Optik (`Design::hw()`-Zweige), der flache Stil bleibt als Skin erhalten.
+  - CI: Build ✅, MIDI-Tests ✅, REGDUMP identisch ✅, Screenshots angesehen (GENERATOR, KOSMOS): Stil greift auf allen Seiten.
+  - Hinweis: Durch einen zu frühen Push wurde der CI-Lauf des reinen Doku-Commits `d694769` abgebrochen. Folgenlos, der nächste Lauf hat alles neu gebaut.
+- **Offen in D3** (nächste Schritte): Wertfelder unter Reglern zeigen noch einen hellen Rahmen und weiße Schrift statt Display-Cyan (Ursache noch nicht gefunden); Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.

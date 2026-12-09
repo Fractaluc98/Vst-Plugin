@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include <juce_audio_formats/juce_audio_formats.h>   // Voice-to-Melody: WAV/AIFF/FLAC lesen, FLAC fürs Projekt
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
 #include "core/Harmony.h"
@@ -4636,7 +4637,7 @@ juce::Array<juce::File> FractalKeysProcessor::userPresets()
 bool FractalKeysProcessor::saveUserPreset (const juce::File& target)
 {
     juce::MemoryBlock mb;
-    getStateInformation (mb);
+    getPresetState (mb);   // ohne Stimm-Aufnahme (die gehört zum Projekt, nicht zum Preset)
     auto f = target.withFileExtension ("fkpreset");
     lastPresetName = f.getFileNameWithoutExtension();
     return f.replaceWithData (mb.getData(), mb.getSize());
@@ -5846,6 +5847,20 @@ void FractalKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("pattern", juce::String (getPattern().serialise()), nullptr);
     state.setProperty ("prog", progressionString(), nullptr);   // Auto-Wechsel ändert die Folge auch ohne Editor
+    if (voiceInState)
+    {
+        // VOICE-TO-MELODY: erkannte Melodie immer, Original nur auf Wunsch (FLAC, einmal beim Import berechnet)
+        const juce::ScopedLock sl (voiceLock);
+        if (! voiceResult.notes.empty() || ! voiceAudio.empty())
+        {
+            state.setProperty ("vtm", 1, nullptr);
+            state.setProperty ("vtmName", voiceName, nullptr);
+            state.setProperty ("vtmKeep", voiceKeep, nullptr);
+            state.setProperty ("vtmTuning", voiceResult.tuningCents, nullptr);
+            state.setProperty ("vtmNotes", voiceNotesToString (voiceResult.notes), nullptr);
+            if (voiceKeep && voiceAudioB64.isNotEmpty()) state.setProperty ("vtmAudio", voiceAudioB64, nullptr);
+        }
+    }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -5867,6 +5882,26 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
+        if (state.hasProperty ("vtm"))
+        {
+            // VOICE-TO-MELODY: Aufnahme und erkannte Melodie wiederherstellen (nur wenn im Zustand enthalten – Presets ändern sie nicht)
+            auto notes = voiceNotesFromString (state.getProperty ("vtmNotes").toString());
+            auto audio = voiceDecode (state.getProperty ("vtmAudio").toString());
+            const auto name = state.getProperty ("vtmName").toString();
+            const bool keep = (bool) state.getProperty ("vtmKeep", true);
+            const float tuning = (float) state.getProperty ("vtmTuning", 0.0f);
+            for (auto* id : { "vtm", "vtmName", "vtmKeep", "vtmTuning", "vtmNotes", "vtmAudio" }) state.removeProperty (id, nullptr);
+            {
+                const juce::ScopedLock sl (voiceLock);
+                voiceKeep = keep;
+                voiceResult = {};
+                voiceResult.notes = std::move (notes);
+                voiceResult.tuningCents = tuning;
+                voiceMsg = {};
+            }
+            if (! audio.empty()) voiceSetAudio (std::move (audio), name, true, true);   // Kurve neu berechnen, gespeicherte Noten behalten
+            else { const juce::ScopedLock sl (voiceLock); voiceAudio.clear(); voiceAudioB64 = {}; voiceEnv.clear(); voiceName = name; ++voiceVersion; }
+        }
         bool hasModule = false, hasLenKnob = false;
         for (const auto& child : state)
         {
@@ -6174,5 +6209,291 @@ juce::File FractalKeysProcessor::writeMelodyMidiFile() const
     f.deleteFile();
     if (auto out = f.createOutputStream())
         file.writeTo (*out);
+    return f;
+}
+
+// ============================================================================
+//  VOICE-TO-MELODY – A0 (WAV-Import, Aufnahme verwalten, im Projekt speichern) und B (Transkription)
+//  Läuft nur im GUI-Thread und in einem eigenen Hintergrund-Thread. Der Audio-Thread und die MIDI-Eingabe
+//  sind davon nicht berührt (keine gemeinsamen Daten, keine Sperren im Echtzeitpfad).
+// ============================================================================
+void FractalKeysProcessor::getPresetState (juce::MemoryBlock& dest)
+{
+    const juce::ScopedValueSetter<bool> svs (voiceInState, false);
+    getStateInformation (dest);
+}
+
+FractalKeysProcessor::VoiceView FractalKeysProcessor::getVoiceView() const
+{
+    const juce::ScopedLock sl (voiceLock);
+    VoiceView v;
+    v.name = voiceName;
+    v.message = voiceMsg;
+    v.seconds = (double) voiceAudio.size() / psy::voice::kAnalysisRate;
+    v.hasAudio = ! voiceAudio.empty();
+    v.keepAudio = voiceKeep;
+    v.busy = voiceJobs.load() > 0;
+    v.notes = voiceResult.notes;
+    v.pitch = voiceResult.pitch;
+    v.levelDb = voiceResult.levelDb;
+    v.envelope = voiceEnv;
+    v.hopSec = voiceResult.hopSec;
+    v.firstFrameSec = voiceResult.firstFrameSec;
+    v.tuningCents = voiceResult.tuningCents;
+    v.storedBytes = (size_t) voiceAudioB64.getNumBytesAsUTF8();
+    return v;
+}
+
+juce::String FractalKeysProcessor::voiceEncode (const std::vector<float>& audio)
+{
+    if (audio.empty()) return {};
+    juce::MemoryBlock mb;
+    {
+        juce::FlacAudioFormat flac;
+        std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::MemoryOutputStream> (mb, false);
+        auto w = flac.createWriterFor (os, juce::AudioFormatWriterOptions{}.withSampleRate (psy::voice::kAnalysisRate).withNumChannels (1).withBitsPerSample (16));
+        if (w != nullptr)
+        {
+            const float* ch[] = { audio.data() };
+            w->writeFromFloatArrays (ch, 1, (int) audio.size());
+            w.reset();
+            return "F" + mb.toBase64Encoding();
+        }
+    }
+    // Ersatz: 16-Bit-PCM (falls FLAC nicht verfügbar)
+    mb.setSize (audio.size() * 2);
+    auto* p = static_cast<int16_t*> (mb.getData());
+    for (size_t i = 0; i < audio.size(); ++i) p[i] = (int16_t) juce::jlimit (-32767, 32767, juce::roundToInt (audio[i] * 32767.0f));
+    return "P" + mb.toBase64Encoding();
+}
+
+std::vector<float> FractalKeysProcessor::voiceDecode (const juce::String& b64)
+{
+    std::vector<float> out;
+    if (b64.length() < 2) return out;
+    juce::MemoryBlock mb;
+    if (! mb.fromBase64Encoding (b64.substring (1))) return out;
+    if (b64[0] == 'F')
+    {
+        juce::FlacAudioFormat flac;
+        std::unique_ptr<juce::AudioFormatReader> r (flac.createReaderFor (new juce::MemoryInputStream (mb, true), true));
+        if (r == nullptr) return out;
+        const int n = (int) juce::jmin<juce::int64> (r->lengthInSamples, (juce::int64) (voiceMaxSeconds * psy::voice::kAnalysisRate));
+        juce::AudioBuffer<float> buf (1, std::max (1, n));
+        r->read (&buf, 0, n, 0, true, false);
+        out.assign (buf.getReadPointer (0), buf.getReadPointer (0) + n);
+    }
+    else if (b64[0] == 'P')
+    {
+        const auto* p = static_cast<const int16_t*> (mb.getData());
+        out.resize (mb.getSize() / 2);
+        for (size_t i = 0; i < out.size(); ++i) out[i] = (float) p[i] / 32767.0f;
+    }
+    return out;
+}
+
+juce::String FractalKeysProcessor::voiceNotesToString (const std::vector<psy::voice::Note>& notes)
+{
+    juce::String s;
+    for (auto& n : notes)
+        s << juce::String (n.start, 4) << "," << juce::String (n.length, 4) << "," << n.note << "," << juce::String (n.vel, 3) << ","
+          << juce::String (n.cents, 1) << "," << juce::String (n.confidence, 3) << ";";
+    return s;
+}
+
+std::vector<psy::voice::Note> FractalKeysProcessor::voiceNotesFromString (const juce::String& s)
+{
+    std::vector<psy::voice::Note> out;
+    for (auto& item : juce::StringArray::fromTokens (s, ";", ""))
+    {
+        auto f = juce::StringArray::fromTokens (item, ",", "");
+        if (f.size() < 4) continue;
+        psy::voice::Note n;
+        n.start = f[0].getDoubleValue(); n.length = f[1].getDoubleValue(); n.note = juce::jlimit (0, 127, f[2].getIntValue());
+        n.vel = (float) f[3].getDoubleValue();
+        if (f.size() > 4) n.cents = (float) f[4].getDoubleValue();
+        if (f.size() > 5) n.confidence = (float) f[5].getDoubleValue();
+        out.push_back (n);
+    }
+    return out;
+}
+
+// Audio (16 kHz Mono) übernehmen; im Hintergrund: komprimieren (für das Projekt), Übersicht, Analyse
+void FractalKeysProcessor::voiceSetAudio (std::vector<float> audio, const juce::String& name, bool analyse, bool keepNotes)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceAudio = audio;
+        voiceName = name;
+        voiceAudioB64 = {};
+        voiceEnv.clear();
+        if (! keepNotes) voiceResult = {};
+        voiceMsg = analyse ? juce::String::fromUTF8 ("Analysiere …") : juce::String();
+    }
+    ++voiceJobs;
+    ++voiceVersion;
+    voicePool.addJob ([this, audio = std::move (audio), analyse, keepNotes]
+    {
+        // Wellenform-Übersicht
+        std::vector<float> env (600, 0.0f);
+        float peak = 1.0e-6f;
+        for (auto v : audio) peak = std::max (peak, std::abs (v));
+        if (! audio.empty())
+            for (size_t i = 0; i < audio.size(); ++i)
+            {
+                auto& e = env[std::min (env.size() - 1, i * env.size() / audio.size())];
+                e = std::max (e, std::abs (audio[i]) / peak);
+            }
+        const auto b64 = voiceEncode (audio);
+        psy::voice::Result r;
+        if (analyse) r = psy::voice::transcribe (audio, psy::voice::kAnalysisRate);
+        {
+            const juce::ScopedLock sl (voiceLock);
+            voiceEnv = std::move (env);
+            voiceAudioB64 = b64;
+            if (analyse)
+            {
+                auto keptNotes = voiceResult.notes;
+                const float keptTuning = voiceResult.tuningCents;
+                voiceResult = std::move (r);
+                if (keepNotes) { voiceResult.notes = std::move (keptNotes); voiceResult.tuningCents = keptTuning; }
+                voiceMsg = juce::String (voiceResult.notes.size()) + juce::String::fromUTF8 (" Noten erkannt");
+            }
+        }
+        --voiceJobs;
+        ++voiceVersion;
+    });
+}
+
+void FractalKeysProcessor::importVoiceFile (const juce::File& file)
+{
+    {
+        const juce::ScopedLock sl (voiceLock);
+        voiceMsg = juce::String::fromUTF8 ("Lade ") + file.getFileName() + juce::String::fromUTF8 (" …");
+    }
+    ++voiceJobs;
+    ++voiceVersion;
+    voicePool.addJob ([this, file]
+    {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (file));
+        std::vector<float> mono16;
+        juce::String msg;
+        if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples <= 0)
+            msg = juce::String::fromUTF8 ("Datei nicht lesbar (WAV, AIFF oder FLAC verwenden).");
+        else
+        {
+            const auto maxLen = (juce::int64) (voiceMaxSeconds * r->sampleRate);
+            const int n = (int) juce::jmin (r->lengthInSamples, maxLen);
+            if (r->lengthInSamples > maxLen) msg = juce::String::fromUTF8 ("Nur die ersten ") + juce::String ((int) voiceMaxSeconds) + juce::String::fromUTF8 (" s übernommen. ");
+            const int chans = (int) juce::jmax (1u, r->numChannels);
+            juce::AudioBuffer<float> buf (chans, n);
+            r->read (&buf, 0, n, 0, true, chans > 1);
+            std::vector<float> mono ((size_t) n, 0.0f);
+            for (int c = 0; c < chans; ++c)
+            {
+                const float* p = buf.getReadPointer (c);
+                for (int i = 0; i < n; ++i) mono[(size_t) i] += p[i] / (float) chans;
+            }
+            mono16 = psy::voice::resample (mono, r->sampleRate, psy::voice::kAnalysisRate);
+        }
+        if (! mono16.empty()) voiceSetAudio (std::move (mono16), file.getFileNameWithoutExtension(), true, false);
+        {
+            const juce::ScopedLock sl (voiceLock);
+            if (mono16.empty() || msg.isNotEmpty()) voiceMsg = msg + (mono16.empty() ? juce::String() : voiceMsg);
+        }
+        --voiceJobs;
+        ++voiceVersion;
+    });
+}
+
+void FractalKeysProcessor::reanalyzeVoice()
+{
+    std::vector<float> audio;
+    juce::String name;
+    {
+        const juce::ScopedLock sl (voiceLock);
+        audio = voiceAudio;
+        name = voiceName;
+    }
+    if (! audio.empty()) voiceSetAudio (std::move (audio), name, true, false);
+}
+
+void FractalKeysProcessor::deleteVoiceAudio()
+{
+    const juce::ScopedLock sl (voiceLock);
+    voiceAudio.clear();
+    voiceAudioB64 = {};
+    voiceEnv.clear();
+    voiceResult.pitch.clear();
+    voiceResult.levelDb.clear();
+    voiceMsg = juce::String::fromUTF8 ("Original gelöscht – die erkannte Melodie bleibt.");
+    ++voiceVersion;
+}
+
+void FractalKeysProcessor::setVoiceKeepAudio (bool keep)
+{
+    const juce::ScopedLock sl (voiceLock);
+    voiceKeep = keep;
+    ++voiceVersion;
+}
+
+bool FractalKeysProcessor::waitForVoiceIdle (int timeoutMs) const
+{
+    const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    while (voiceJobs.load() > 0)
+    {
+        if (juce::Time::getMillisecondCounter() > end) return false;
+        juce::Thread::sleep (5);
+    }
+    return true;
+}
+
+juce::File FractalKeysProcessor::writeVoiceMidiFile() const
+{
+    std::vector<psy::voice::Note> notes;
+    juce::String name;
+    {
+        const juce::ScopedLock sl (voiceLock);
+        notes = voiceResult.notes;
+        name = voiceName;
+    }
+    if (notes.empty()) return {};
+    const int ppq = 960;
+    const int ch = juce::jlimit (1, 16, param ("channel"));
+    const double bpm = juce::jlimit (20.0, 400.0, lastBpm.load());
+    const double beatsPerSec = bpm / 60.0;
+    juce::MidiMessageSequence seq;
+    auto tn = juce::MidiMessage::textMetaEvent (3, "Stimme");
+    tn.setTimeStamp (0.0); seq.addEvent (tn);
+    auto tempo = juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / bpm));
+    tempo.setTimeStamp (0.0); seq.addEvent (tempo);
+    auto sig = juce::MidiMessage::timeSignatureMetaEvent (4, 4);
+    sig.setTimeStamp (0.0); seq.addEvent (sig);
+    double endTick = 0.0;
+    for (auto& n : notes)
+    {
+        const double on = n.start * beatsPerSec * ppq, off = (n.start + n.length) * beatsPerSec * ppq;
+        auto a = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.vel));
+        a.setTimeStamp (on);
+        auto b = juce::MidiMessage::noteOff (ch, n.note);
+        b.setTimeStamp (std::max (on + 1.0, off));
+        seq.addEvent (a); seq.addEvent (b);
+        endTick = std::max (endTick, off);
+    }
+    auto end = juce::MidiMessage::endOfTrack();
+    end.setTimeStamp (std::ceil (endTick / (4.0 * ppq) - 1e-9) * 4.0 * ppq);
+    seq.addEvent (end);
+    seq.sort();
+    seq.updateMatchedPairs();
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    file.addTrack (seq);
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
+    dir.createDirectory();
+    auto f = dir.getChildFile (juce::File::createLegalFileName ("FractalKeys Stimme " + name + " " + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid"));
+    f.deleteFile();
+    if (auto out = f.createOutputStream()) file.writeTo (*out);
     return f;
 }

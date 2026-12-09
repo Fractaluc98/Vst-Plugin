@@ -22,6 +22,7 @@
 #include "core/Transform.h"
 #include "core/Dialog.h"
 #include "core/MelodyEngine.h"
+#include "core/VoiceTranscribe.h"
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
 #include "core/Harmony.h"
@@ -272,6 +273,29 @@ public:
     struct MelodyCapNote { double start = 0.0, length = 0.0; int note = 60; float vel = 0.8f; bool generated = false; };
     std::vector<MelodyCapNote> melodyCaptureNotes() const;         // GUI-Thread: geschlossene Noten der letzten Aufnahme (ab Taktanfang)
     juce::File writeMelodyMidiFile() const;
+    // ---- VOICE-TO-MELODY (A0 WAV-Import + B Transkription) – nur GUI-/Hintergrund-Thread, nie im Audio-Thread ----
+    struct VoiceView
+    {
+        juce::String name, message;
+        double seconds = 0.0;
+        bool hasAudio = false, keepAudio = true, busy = false;
+        std::vector<psy::voice::Note> notes;     // erkannte Melodie (bleibt auch ohne Audio erhalten)
+        std::vector<float> pitch, levelDb;        // Tonhöhenkurve und Pegel je Fenster (nur mit Audio)
+        std::vector<float> envelope;              // Wellenform-Übersicht (Spitzen, 0..1)
+        double hopSec = 0.005, firstFrameSec = 0.0;
+        float tuningCents = 0.0f;
+        size_t storedBytes = 0;                   // so viel Platz braucht die Original-Aufnahme im Projekt
+    };
+    VoiceView getVoiceView() const;
+    std::atomic<int> voiceVersion { 0 };         // ändert sich, sobald es Neues zum Anzeigen gibt
+    static constexpr double voiceMaxSeconds = 120.0;
+    void importVoiceFile (const juce::File& file);   // lädt im Hintergrund, analysiert danach
+    void reanalyzeVoice();                            // Original erneut analysieren (ersetzt die erkannte Melodie)
+    void deleteVoiceAudio();                          // Original löschen, erkannte Melodie bleibt
+    void setVoiceKeepAudio (bool keep);               // Original im Projekt speichern ja/nein
+    juce::File writeVoiceMidiFile() const;
+    bool waitForVoiceIdle (int timeoutMs) const;      // Tests: bis die Hintergrund-Arbeit fertig ist
+    void getPresetState (juce::MemoryBlock& dest);    // wie getStateInformation, aber ohne Stimm-Aufnahme (Presets, Standard)
     // ---- STIMMEN ----
     bool voicesActive() const { return activeModule() == ModVoices; }
     psy::voices::Settings voiceSettings (int v) const;
@@ -696,6 +720,22 @@ private:
     std::atomic<uint32_t> melCapGen { 0 };
     void melCapture (double beat, int note, int vel127, int type, bool generated);
     void melCaptureReset();
+
+    // ---- VOICE-TO-MELODY: Daten (geschützt durch voiceLock; nie im Audio-Thread) ----
+    mutable juce::CriticalSection voiceLock;
+    std::vector<float> voiceAudio;               // Original, Mono, 16 kHz
+    juce::String voiceName, voiceMsg, voiceAudioB64;   // B64 = FLAC-komprimiert, einmal berechnet (schnelles Speichern)
+    bool voiceKeep = true;
+    psy::voice::Result voiceResult;              // Tonhöhenkurve + erkannte Noten
+    std::vector<float> voiceEnv;
+    std::atomic<int> voiceJobs { 0 };
+    bool voiceInState = true;
+    void voiceSetAudio (std::vector<float> audio16k, const juce::String& name, bool analyse, bool keepNotes);
+    static juce::String voiceEncode (const std::vector<float>& audio16k);
+    static std::vector<float> voiceDecode (const juce::String& b64);
+    static juce::String voiceNotesToString (const std::vector<psy::voice::Note>& notes);
+    static std::vector<psy::voice::Note> voiceNotesFromString (const juce::String& s);
+    juce::ThreadPool voicePool { 1 };            // zuletzt deklariert: wird zuerst beendet (wartet auf laufende Analyse)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)
 };

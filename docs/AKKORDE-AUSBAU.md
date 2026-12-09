@@ -28,7 +28,7 @@ Jeder mögliche Ersatz- oder Folgeakkord bekommt eine Punktzahl aus messbaren Gr
 Die Regler „Überraschung“, „Farbig“ und „Mut“ gewichten diese Werte. Der Zufall wählt gewichtet aus den bestbewerteten Kandidaten, mit Seed, also reproduzierbar. Ergebnis: Zufall, der trotzdem musikalisch begründet ist, und jede Alternative zeigt, *warum* sie passt (z. B. „2 gemeinsame Töne · Stimmführung 3 HT“).
 
 ## Vorgeschlagene Reihenfolge (nach D3 und Schluss-Prüfung, nur nach Priorisierung)
-1. Bewertungsfunktion im Kern (`src/core/`, reines C++, mit Tests). Kein Einfluss auf Bestehendes.
+1. ✅ Bewertungsfunktion im Kern: `src/core/ChordScore.h` mit `tests/chordscore_test.cpp` (9.12.). Noch von keiner Plugin-Funktion benutzt. Gewichte sind ein erster Stand und werden mit dem Alternativen-Raster nach Gehör nachgestellt.
 2. Alternativen-Raster pro Akkord mit Vorschau und Begründung.
 3. Strum und Humanize für Akkorde (eigener Schalter, Standard aus).
 4. Fortsetzung vorschlagen; Einfügen und Löschen an beliebiger Stelle; halbe/doppelte Geschwindigkeit; einzelnen Akkord exportieren.

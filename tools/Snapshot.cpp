@@ -1527,6 +1527,70 @@ static int runMidiTests()
             check (bad == 0, "Master Velocity 50 %: alle Module halbe Anschlagstaerke, gleiche Noten, Note-Offs sauber");
         }
     }
+    // ---------------- PHASE A5: Engine-Einstellungen im Projektzustand, alte Projekte ----------------
+    {
+        auto stateOf = [] (FractalKeysProcessor& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; };
+        FractalKeysProcessor a; fresh (a);
+        const auto s0 = stateOf (a);
+        check (! s0.toString().contains ("engSettings"), "Engine-Einstellungen: unveraendertes Projekt speichert kein engSettings (Zustand wie bisher)");
+        psy::engine::EngineSettings es; es.weights[2] = 1700; es.seed = 99;
+        a.setEngineSettings (es);
+        setFloat (a, "meStrength", 0.8f); a.setParamIndex ("meProfile", 2);
+        const auto s1 = stateOf (a);
+        FractalKeysProcessor b; fresh (b);
+        b.setStateInformation (s1.getData(), (int) s1.getSize());
+        const auto eff = b.effectiveEngineSettings();
+        check (b.engineSettings() == psy::engine::clamped (es) && eff.profile == 2 && eff.strength == 800,
+               "Engine-Einstellungen: Details und Host-Parameter ueberstehen Speichern/Laden");
+        b.setStateInformation (s0.getData(), (int) s0.getSize());
+        check (b.engineSettings().isDefault(), "Engine-Einstellungen: Projekt ohne engSettings laedt Standardwerte");
+        // altes Projekt ohne die neuen Parameter (Master, Engine) -> Standardwerte, Oktave bleibt erhalten
+        FractalKeysProcessor c; fresh (c); setFloat (c, "octShift", 1.0f);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (stateOf (c).getData(), (int) stateOf (c).getSize());
+        if (xml != nullptr)
+            for (auto* id : { "masterVol", "masterVel", "meProfile", "meStrength", "meCourage" })
+                if (auto* e = xml->getChildByAttribute ("id", id)) xml->removeChildElement (e, true);
+        juce::MemoryBlock old; if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        FractalKeysProcessor d; fresh (d);
+        setFloat (d, "masterVol", 50.0f); setFloat (d, "masterVel", 0.3f); d.setParamIndex ("meProfile", 0);
+        d.setStateInformation (old.getData(), (int) old.getSize());
+        check (d.param ("masterVol") == -1 && std::abs (d.value ("masterVel") - 1.0f) < 1e-6f && d.param ("meProfile") == 1 && d.param ("octShift") == 1,
+               "Altes Projekt ohne neue Parameter: Master-Vol aus, Velocity 100 %, Engine-Modus Standard, Oktave erhalten");
+    }
+    // ---------------- PHASE A4: Melodie offline = live ----------------
+    {
+        const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+        FractalKeysProcessor p; fresh (p);
+        TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+        p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 1); p.setProgression (prog);
+        static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54, 66, 64, 61, 59 };
+        psy::phrase::Phrase src;
+        std::vector<int> liveGen;
+        juce::AudioBuffer<float> buf (2, 512);
+        const double beatsPerBlock = 512.0 / 48000.0 * 140.0 / 60.0;
+        int k = 0;
+        for (int b = 0; b < 600; ++b)
+        {
+            juce::MidiBuffer midi;
+            const bool start = b % 40 == 4 && k < 12, stop = b % 40 == 30 && k > 0 && (int) src.notes.size() == k;
+            if (start) midi.addEvent (on (seq[k]), 0);
+            if (stop) midi.addEvent (off (seq[k - 1]), 0);
+            p.processBlock (buf, midi);
+            for (const auto meta : midi) if (meta.getMessage().isNoteOn()) liveGen.push_back (meta.getMessage().getNoteNumber());
+            if (start)
+            {
+                psy::phrase::Note n; n.start = (int64_t) std::llround (b * beatsPerBlock * 960.0); n.length = (int32_t) std::llround (26 * beatsPerBlock * 960.0);
+                n.pitch = (uint8_t) seq[k]; n.velocity = 100; src.notes.push_back (n); ++k;
+            }
+            ph.samples += 512;
+        }
+        p.setPlayHead (nullptr);
+        src.length = 4 * 4 * 960 * 4;
+        const auto r = p.melodyInterpretOffline (src);
+        std::vector<int> offGen; for (auto& n : r.phrase.notes) if (n.voice == 1) offGen.push_back (n.pitch);
+        check (r.ok && liveGen.size() == 12 && offGen == liveGen && r.decisions.size() == 12,
+               "Melodie INTERPRETATION: Offline-Engine ueber die Phrase = Live-Ausgabe (12 Noten, gleiche Entscheidungen)");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

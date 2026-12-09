@@ -541,6 +541,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // ---- MASTER (hinten angehängt): MIDI-Lautstärke als CC7 (−1 = aus, Standard) und Velocity-Skalierung neuer Noten ----
     integer ("masterVol", "Master: MIDI-Lautstärke (CC7)", -1, 127, -1);
     real ("masterVel", "Master: Velocity", 0.0f, 1.0f, 1.0f);
+    // ---- ENGINE-EINSTELLUNGEN (Entwicklungsplan Phase A5, hinten angehängt): Modus, Eingriffsstärke, Mut; Seed = meSeed.
+    //      Phase A: noch ohne Wirkung auf die Ausgabe (Melody Engine Phase 1 unverändert) ----
+    choice ("meProfile", "Melodie-Engine: Modus", { "Bewahren", "Interpretieren", "Verwandeln" }, (int) psy::engine::Interpret);
+    real ("meStrength", "Melodie-Engine: Eingriff", 0.0f, 1.0f, 0.5f);
+    real ("meCourage", "Melodie-Engine: Mut", 0.0f, 1.0f, 0.0f);
 
     return l;
 }
@@ -553,6 +558,7 @@ FractalKeysProcessor::FractalKeysProcessor()
     // MELODIE: feste Speicher jetzt anlegen (im Audio-Thread wird nichts mehr angefordert)
     melProgBuf.reserve ((size_t) maxProg);
     for (auto& row : outPitch) row.fill (-1);
+    engToAudio.publish (engDetail);
     ccSent.fill (-1);
     (void) psy::melody::chordShapes();
     // Generator-Parameter für die schnelle Änderungs-Erkennung (kein String-Vergleich im Audio-Thread)
@@ -633,6 +639,32 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
 }
 
 // Master Oktave für Exporte: wie am Live-Ausgang (writeOutput); −1 = außerhalb 0..127, wird nicht exportiert
+void FractalKeysProcessor::setEngineSettings (const psy::engine::EngineSettings& s)
+{
+    engDetail = psy::engine::clamped (s);
+    engToAudio.publish (engDetail);   // ein Schreiber (Nachrichten-Thread), ein Leser (Audio-Thread)
+}
+
+psy::engine::EngineSettings FractalKeysProcessor::effectiveEngineSettings() const
+{
+    auto s = engDetail;
+    s.profile = param ("meProfile");
+    s.strength = (int) std::lround (value ("meStrength") * 1000.0f);
+    s.courage = (int) std::lround (value ("meCourage") * 1000.0f);
+    s.seed = (uint32_t) std::max (1, param ("meSeed"));
+    return psy::engine::clamped (s);
+}
+
+psy::engine::Result FractalKeysProcessor::melodyInterpretOffline (const psy::phrase::Phrase& src)
+{
+    const auto hc = harmonyForGui.read();   // GUI-Thread ist der einzige Leser
+    psy::engine::MelodyInterpretEngine eng;
+    eng.melSettings = melodySettings();
+    psy::engine::Request rq;
+    rq.source = &src; rq.harmony = &hc; rq.settings = effectiveEngineSettings(); rq.seed = rq.settings.seed;
+    return eng.process (rq);
+}
+
 int FractalKeysProcessor::masterNote (int note) const
 {
     const int o = note + 12 * param ("octShift");
@@ -5681,6 +5713,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+    engRt = engToAudio.read();   // Phase A5: Engine-Details lock-frei übernehmen (Phase A: noch ohne Wirkung)
     // --- Eingehendes MIDI einsammeln ---
     thinBlockBeat = blockBeat; thinSpb = std::max (1.0, (double) spb);   // Phase 11
     melBeatValid = true;
@@ -5914,6 +5947,8 @@ void FractalKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("pattern", juce::String (getPattern().serialise()), nullptr);
     state.setProperty ("prog", progressionString(), nullptr);   // Auto-Wechsel ändert die Folge auch ohne Editor
+    if (! engDetail.isDefault())   // Phase A5: nur wenn geändert -> unveränderte Projekte/Presets speichern exakt wie bisher
+        state.setProperty ("engSettings", juce::String (psy::engine::serialise (engDetail)), nullptr);
     if (voiceInState)
     {
         // VOICE-TO-MELODY: erkannte Melodie immer, Original nur auf Wunsch (FLAC, einmal beim Import berechnet)
@@ -5949,6 +5984,12 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
+        {   // Phase A5: Engine-Details (fehlt in alten Projekten/Presets -> Standard)
+            psy::engine::EngineSettings es;
+            if (state.hasProperty ("engSettings")) psy::engine::parse (state.getProperty ("engSettings").toString().toStdString(), es);
+            state.removeProperty ("engSettings", nullptr);
+            setEngineSettings (es);
+        }
         if (state.hasProperty ("vtm"))
         {
             // VOICE-TO-MELODY: Aufnahme und erkannte Melodie wiederherstellen (nur wenn im Zustand enthalten – Presets ändern sie nicht)

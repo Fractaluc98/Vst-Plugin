@@ -23,6 +23,7 @@
 #include "core/Dialog.h"
 #include "core/MelodyEngine.h"
 #include "core/HarmonyContext.h"
+#include "core/EngineApi.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
 #include "core/Voices.h"
@@ -345,6 +346,11 @@ public:
     double stepLengthBeats (const juce::String& rateParamId) const;
     int exportBaseDegree() const;
     int baseOctave() const;
+    // ---- Engine-Einstellungen und Offline-Engine (Phase A4/A5) – nur Nachrichten-/GUI-Thread ----
+    void setEngineSettings (const psy::engine::EngineSettings& s);
+    psy::engine::EngineSettings engineSettings() const { return engDetail; }
+    psy::engine::EngineSettings effectiveEngineSettings() const;   // Details + Host-Parameter (Modus, Eingriff, Mut, Seed)
+    psy::engine::Result melodyInterpretOffline (const psy::phrase::Phrase& src);   // Melodie Phase 1 offline über eine Phrase (GUI-Thread)
     int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
     juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
     float noteLengthFactor() const;
@@ -704,6 +710,10 @@ private:
 
     // ---- MELODIE: eigene Zustandsverwaltung (nur Audio-Thread), feste Speicher – keine Allokation im Echtzeitpfad ----
     psy::melody::Engine melEngine;
+    // Phase A5: Detail-Einstellungen der Engines (Nachrichten-Thread, im Projektzustand „engSettings“) und lock-freie Kopie im Audio-Thread
+    psy::engine::EngineSettings engDetail;
+    psy::Exchange<psy::engine::EngineSettings> engToAudio;
+    psy::engine::EngineSettings engRt;
     psy::hctx::Context harmonyCtx;                      // Phase A3: harmonische Zeitachse (Audio-Thread)
     psy::Exchange<psy::hctx::Context> harmonyForGui;    // lock-freie Kopie für die GUI
     std::vector<psy::Chord> melProgBuf;          // im Konstruktor auf maxProg reserviert (danach keine Allokation)

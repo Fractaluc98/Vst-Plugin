@@ -177,11 +177,11 @@ jobs:
           gh release view neueste-version >/dev/null 2>&1 || gh release create neueste-version --title "FractalKeys – neueste Version" --notes "Automatisch gebaut. Details in ANLEITUNG.md." || true
           gh release upload neueste-version dl/FractalKeys-Mac.zip --clobber
 
-  # Test-Downloads nur für den Entwicklungszweig der Melody Engine – eigenes Release, „neueste-version“ bleibt unberührt
+  # Test-Downloads je Entwicklungszweig (dev/xyz -> Release test-xyz) – „neueste-version“ bleibt unberührt
   test-release:
-    name: Test-Download (dev/melody-engine)
+    name: Test-Download (Entwicklungszweig)
     needs: [windows, mac]
-    if: github.ref == 'refs/heads/dev/melody-engine'
+    if: startsWith(github.ref, 'refs/heads/dev/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -197,5 +197,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release view test-melody-engine >/dev/null 2>&1 || gh release create test-melody-engine --prerelease --target dev/melody-engine --title "FractalKeys – TEST Melody Engine (nicht main)" --notes "Testversion aus dev/melody-engine. Nicht der Hauptstand." || true
-          gh release upload test-melody-engine dl/FractalKeys-Windows.zip dl/FractalKeys-Mac.zip --clobber
+          TAG="test-${GITHUB_REF_NAME#dev/}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_REF_NAME" --title "FractalKeys – TEST ${GITHUB_REF_NAME} (nicht main)" --notes "Testversion aus ${GITHUB_REF_NAME}. Nicht der Hauptstand." || true
+          gh release upload "$TAG" dl/FractalKeys-Windows.zip dl/FractalKeys-Mac.zip --clobber

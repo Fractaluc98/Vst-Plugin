@@ -315,3 +315,97 @@ Spätere Erweiterungen (geplant, nicht terminiert): Akkordvorschläge aus der Me
 | Voice-to-Melody B (Tonhöhe → MIDI) | geplant, **nicht freigegeben** |
 | Voice-to-Melody C (Korrektur, Quantisierung, Vergleich, Export) | geplant, **nicht freigegeben** |
 | Voice-to-Melody D (PRESERVE/INTERPRET/TRANSFORM, Varianten, Lock) | geplant, **nicht freigegeben**; braucht Phase 2 und 3 |
+
+---
+
+# Voice-to-Melody A0 + B – Ergebnis (09.12.2026, Zweig `dev/voice-to-melody`)
+
+Freigegeben vom Nutzer: A0 (WAV-Import, Audioverwaltung) und B (Tonhöhenerkennung, Transkription).
+
+## Zweige
+
+| Zweig | Inhalt | Test-Download |
+|---|---|---|
+| `main` | Hauptstand (unverändert, Inhalt = `0bfbbea`) | Release „neueste-version“ |
+| `dev/melody-engine` | Melody Engine Phase 1 | Release „test-melody-engine“ |
+| `dev/voice-to-melody` | baut auf `dev/melody-engine` auf, dazu A0 + B | Release „test-voice-to-melody“ |
+
+## Umgesetzt
+
+- **Import:** WAV, AIFF und FLAC (jede Abtastrate, Mono/Stereo) per Ziehen aufs Plugin oder über „WAV laden …“. Maximal 2 Minuten.
+  - Läuft komplett im **Hintergrund-Thread**.
+  - Wandelt auf Mono mit 16 kHz (Tiefpass gegen Aliasing).
+- **Tonhöhenerkennung** (`src/core/VoiceTranscribe.h`, ohne JUCE):
+  - YIN mit bis zu 5 Kandidaten je 5-ms-Fenster und Viterbi-Glättung (pYIN-Prinzip, gegen Oktavfehler),
+  - adaptives Rauschgate,
+  - Atem gilt als stimmlos.
+- **Transkription:**
+  - Medianfilter,
+  - Ausgleich der Gesamtstimmung,
+  - neue Note erst ab 0,6 Halbtönen für mindestens 70 ms (Vibrato bleibt eine Note),
+  - Gleiten gehört zur Zielnote,
+  - Silben auf gleicher Tonhöhe über Pegel-Einbruch,
+  - Mindestlänge 60 ms,
+  - Velocity aus dem Pegel,
+  - Sicherheit je Note.
+- **Gleiche Engine für das Mikrofon:** Später wird `FrameAnalyzer` Fenster für Fenster aus dem Sidechain gefüttert. Die Glättung läuft dann mit festem Nachlauf. Nichts muss doppelt entwickelt werden.
+- **Anzeige** auf der Seite MELODIE, Bereich „STIMME → MIDI“:
+  - Wellenform, Tonhöhenkurve der Stimme, erkannte Noten (Deckkraft = Sicherheit),
+  - Info: Länge, Noten, Stimmung, Größe im Projekt.
+- **MIDI-Clip ziehen:** die erkannte Melodie als MIDI, Tempo = Host-Tempo.
+- **Original verwalten:**
+  - „Neu analysieren“ (ersetzt die erkannte Melodie),
+  - „Original löschen“ (die Melodie bleibt),
+  - Schalter „Original im Projekt speichern“.
+
+## Speicherung im Projekt
+
+- **Erkannte Melodie:** immer im Projektzustand (wenige KB).
+- **Original:** optional, als **FLAC, Mono, 16 kHz, 16 Bit**, Base64 im Zustand.
+  - Das Kodieren passiert **einmal beim Import** im Hintergrund.
+  - Speichern kopiert danach nur noch einen fertigen Text. Das ist wichtig, weil Ableton den Zustand oft abfragt.
+- **Presets und „Als Standard speichern“** enthalten die Aufnahme bewusst **nicht**. Sie gehört zum Projekt. Ein Preset zu laden ändert Aufnahme und Melodie nicht.
+- **Gemessen** (CI, Mac):
+
+  | Fall | Wert |
+  |---|---|
+  | 3,4 s Aufnahme | Zustand 68 KB, Laden 3,5 ms |
+  | 2 Minuten Aufnahme | Zustand **1,05 MB**, Laden **37 ms**, Import + Analyse 11,3 s im Hintergrund |
+
+- **Cubase/Ableton:** Beide speichern den Plugin-Zustand als Datenblock im Projekt (Ableton im .als). 1 MB ist dort unkritisch; Sampler speichern deutlich mehr. Der Zustand bleibt XML wie bisher. Ältere Projekte ohne Stimme laden unverändert, weil die neuen Einträge fehlen und nichts passiert.
+- **Wiederherstellung:** Nach dem Öffnen eines Projekts sind Original, erkannte Melodie und Tonhöhenkurve wieder da. Die Kurve wird im Hintergrund neu berechnet; die gespeicherte Melodie wird nicht überschrieben.
+
+## Tests
+
+- **Kern** (`tests/voicetranscribe_test.cpp`, Testsignale), alle bestanden:
+  - Tonfolge (Tonhöhe, Anfang ±30 ms, Länge),
+  - Vibrato ±50 Cent,
+  - 4 s gehaltener Ton,
+  - Portamento,
+  - Silben auf gleicher Tonhöhe,
+  - Atem zwischen Tönen,
+  - 30 Cent verstimmte Stimme,
+  - lauter 2. Oberton (kein Oktavfehler),
+  - G2 und A5,
+  - 44,1 → 16 kHz,
+  - nur Rauschen (keine Noten),
+  - −30 dB leise,
+  - 30 s mit 73 von 73 Noten exakt, reproduzierbar.
+- **Im echten Plugin** (CI), alle bestanden:
+  - WAV laden und Melodie erkennen,
+  - MIDI-Export,
+  - Schließen/Öffnen,
+  - neu analysieren,
+  - Presets ohne Aufnahme,
+  - Preset laden ändert nichts,
+  - „Original speichern“ aus,
+  - Original löschen und neu laden,
+  - Keyboard-Eingabe während der Analyse unverändert,
+  - 2 Minuten mit 215 von 215 Noten exakt, < 6 MB, Laden < 2 s.
+- Melody-Engine-Tests und REGDUMP unverändert grün.
+
+## Grenzen / nächste Schritte
+
+- **Getestet mit künstlichen Stimmsignalen.** Echte Stimmen (Konsonanten, Hauchen, Raum) müssen im Hörtest geprüft werden. Danach stimme ich die Schwellen nach (Gate, 0,6 Halbtöne, 70 ms).
+- **Analysezeit:** ca. 11 s für 2 Minuten auf dem CI-Mac. Für das spätere Live-Mikrofon wird die YIN-Differenzfunktion auf FFT umgestellt (gleiches Ergebnis, deutlich schneller).
+- **Phase C** (Korrektur, Quantisierung, Skala, Vergleich, Übernahme in die Engine) ist noch nicht begonnen.

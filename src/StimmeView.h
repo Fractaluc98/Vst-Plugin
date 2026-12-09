@@ -39,9 +39,8 @@ public:
         reBtn.setBounds (top.removeFromLeft (118)); top.removeFromLeft (4);
         delBtn.setBounds (top.removeFromLeft (110));
         r.removeFromTop (4);
-        auto row = r.removeFromTop (22);
-        keepBtn.setBounds (row.removeFromLeft (260));
-        infoRect = row;
+        keepBtn.setBounds (r.removeFromTop (22).withWidth (260));
+        infoRect = r.removeFromTop (18);
         r.removeFromTop (4);
         viewRect = r;
     }

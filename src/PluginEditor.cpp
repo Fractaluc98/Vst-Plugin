@@ -3315,6 +3315,20 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     else
     {
         drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("KOSMOS  ·  Strukturen, die sich selbst spielen"), genView ? gold : cyan);
+        if (page == 1 && ! kzLeftCol.isEmpty())   // D3: KOSMOS – linke Spalte als eigener Bereich, Akkord-Ebene mit Trenner
+        {
+            const auto lc = kzLeftCol.toFloat();
+            if (Design::hw()) Design::HW::inset (g, lc, 4.0f, juce::Colours::black.withAlpha (0.18f));
+            else { g.setColour (Design::C::bg.withAlpha (0.35f)); g.fillRoundedRectangle (lc, 4.0f); g.setColour (Design::C::track); g.drawRoundedRectangle (lc.reduced (0.5f), 4.0f, 1.0f); }
+            if (! kzLayerRect.isEmpty())
+            {
+                const int y = kzLayerRect.getY() + 4;
+                g.setColour (juce::Colours::black.withAlpha (0.5f));
+                g.drawHorizontalLine (y, lc.getX() + 6.0f, lc.getRight() - 6.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.05f));
+                g.drawHorizontalLine (y + 1, lc.getX() + 6.0f, lc.getRight() - 6.0f);
+            }
+        }
         if (genView && ! genLowerTitle.isEmpty())   // D3: Unterbereich RHYTHMUS & TÖNE – gravierte Trennlinie mit Titel
         {
             const auto t = genLowerTitle.withX (panelGen.getX() + 1).withWidth (panelGen.getWidth() - 2);
@@ -5398,6 +5412,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     kzDiceButton.setVisible (false);
     kzPanel = {};
     kzInfo = {};
+    kzLeftCol = kzLayerRect = {};
     kosmosPlayerShown = false;
     if (! genView)
     {
@@ -5490,11 +5505,13 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
             auto left = a.removeFromLeft (250);
             a.removeFromLeft (10);
+            kzLeftCol = left;                     // D3: Rahmen „MUSTER“ (nur Zeichnung)
+            left = left.reduced (8, 0).withTrimmedTop (6);   // Abstand zum Rahmen
             // Phase 6: Akkord-Ebene (eingeklappt: nur der Schalter; an: Art, Dichte, Lage)
             auto placeLayer = [this] (int t, juce::Rectangle<int>& col)
             {
                 const juce::String pre (FractalKeysProcessor::layerPrefix (t));
-                col.removeFromTop (6);
+                kzLayerRect = col.removeFromTop (12);   // D3: Trennlinie vor der Akkord-Ebene (nur Zeichnung)
                 place (pre + "On", col.removeFromTop (26));
                 showCtrl (pre + "On", true);
                 const bool on = proc.flag ((pre + "On").toRawUTF8());

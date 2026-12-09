@@ -279,3 +279,12 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Undo: `beginNoteEdit` / `applyNoteEdit` / `endNoteEdit`; eine Mausrad-Bewegung (bis 450 ms Pause) = ein Rückgängig-Schritt.
 - Glide-Schutz: `applyGlideShare(…, kickSteps)` – bei der Bassline kein automatischer Glide über den ersten Step eines Beats. Greift nur bei neu erzeugten Basslines (Presets werden ohne `withGlide` geladen); von Hand gezogene Glides bleiben.
 - Tests: Kern-Test (Länge/Text, Velocity, Tonhöhe mit/ohne Skala, Umschalten ohne Änderung, Mehrfachauswahl, Bassline-Regeln, Speicherformat, Glide-Schutz); MIDI-Tests (Handwerte exakt im Export, andere Noten mit Regeln, Live = Export, Undo/Redo, Speichern/Laden, 20 Basslines mit 100 % Glide); Regression identisch (alle Presets unverändert).
+
+## Entwicklungsphase 9.12.2026 (aus Chat B übernommen, Branch `dev/fill-glide-glitch` → `main`)
+
+- **Bass-Fill** (`src/core/BassFill.h`): Fill-Länge 1–4 Beats; neue Charaktere 9–15 (Melodisch, Rhythmisch, Steigend, Fallend, Oktavsprünge, Rolls, Stop-and-Go) hinten in `genFill`; nur Steps im Fill-Bereich, Kick-Plätze, Hand- und gesperrte Noten bleiben; Seed-reproduzierbar; FILL-Knopf wirkt auf Auswahl oder Endbereich. Alte Typen 0–8 unverändert. Neue Instanzen: Fill = Melodisch, Länge 2 (Regression pinnt die alten Werte).
+- **Glide/Velocity**: `fitVelocities()` genau einmal pro erzeugtem Pattern (Handwerte ausgenommen); Glide-Regler über `withGlideOnly()` ohne Velocity-Änderung; Glide-Überlappung `glideOverlapFor(Stärke)` (0 = alter Wert 0,3 Steps). Glide-Schutz über den Kick-Platz gilt weiter (gemeinsamer Pfad `applyGlideShare`).
+- **Glitch/Hitech**: HITECH-Taste entfernt; Hitech-Rampe über Strg/Cmd + GLITCH, Shift = entfernen; Kick-, Hand- und Sperr-Schutz; Glides in Glitch-Noten werden gelöst; Roll-Velocity nach Referenz.
+- **Bedienung**: Mausrad in Auswahlfeldern (`src/WheelStep.h`, `src/core/WheelLogic.h`); überarbeitete Tooltips; **Umfang Okt.** für Schnelle Melodie und Lead (1 = exakt wie vorher, 2–4 = überwiegend unten mit Spitzen, „Sprünge“ = Häufigkeit).
+- Tests: Kern-Tests `bassfill_test`, `glide_velocity_test`, `glitch_test`, `range_test`, `wheel_test` (insgesamt 52, alle bestanden); MIDI-Tests für Fill und Glide/Velocity; Regression identisch.
+- Offen: Hörtests (Fill, Glitch, Glide, Umfang); Mausrad in der ARP-Parameterliste; `vary()`/Teil-Würfeln rechnen Velocity noch wie früher um.

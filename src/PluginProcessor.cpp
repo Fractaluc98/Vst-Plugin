@@ -128,7 +128,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // Pattern (live)
     choice ("patRate", "Pattern-Tempo", rateNames(), 3);
     real ("swing", "Swing", 0.0f, 0.6f, 0.0f);
-    choice ("module", "Aktives Modul", StringArray { "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde" }, 0);
+    choice ("module", "Aktives Modul", StringArray { "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde", "Melodie" }, 0);   // Module nur hinten anhängen
     boolean ("dlgOn", "Dialog an", false);
     boolean ("voicesOn", "Stimmen an", false);
     for (int i = 1; i <= psy::lfo::numLfos; ++i)
@@ -531,6 +531,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
                                                       NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
     // ---- Home/Base (9.12.): Bassline – Taste startet nur, Tonhöhe = Pianoroll. Neue Instanzen an; alte Projekte laden „aus“ (siehe setStateInformation) ----
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "bassHome", 1 }, String::fromUTF8 ("Bassline: Taste startet nur (Home-Note fest)"), true));
+    // ---- MELODIE (Intelligent Melody Engine, Phase 1) – eigenes Modul, wirkt nur, wenn das Modul aktiv ist – hinten angehängt ----
+    choice ("meInMode", "Melodie: Eingabe", toSA (psy::melody::inputModeNames()), (int) psy::melody::Interpretation);
+    integer ("meGenOct", "Melodie: Oktave Melodie", -2, 2, 0);
+    real ("meOrigVel", "Melodie: Anteil Original", 0.0f, 1.0f, 0.8f);
+    real ("meGenVel", "Melodie: Anteil Melodie", 0.0f, 1.0f, 1.0f);
+    integer ("meSeed", "Melodie: Seed", 1, 999, 1);
 
     return l;
 }
@@ -540,6 +546,9 @@ FractalKeysProcessor::FractalKeysProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "FractalKeys", createLayout())
 {
+    // MELODIE: feste Speicher jetzt anlegen (im Audio-Thread wird nichts mehr angefordert)
+    melProgBuf.reserve ((size_t) maxProg);
+    (void) psy::melody::chordShapes();
     // Generator-Parameter für die schnelle Änderungs-Erkennung (kein String-Vergleich im Audio-Thread)
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
@@ -1371,7 +1380,7 @@ void FractalKeysProcessor::refreshDuo (bool newSeed)
 // ---- Init: Bereich auf Startwerte (GUI-Thread). Nur Einstellungen; Inhalte (Pattern, Akkordfolge, Library) bleiben. ----
 const char* FractalKeysProcessor::initAreaName (int a)
 {
-    static const char* n[] = { "ARP-Sequencer", "LFOs", "Matrix", "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde" };
+    static const char* n[] = { "ARP-Sequencer", "LFOs", "Matrix", "Generator", "Kosmos", "Dialog", "Stimmen", "Akkorde", "Melodie" };
     return n[juce::jlimit (0, (int) NumInitAreas - 1, a)];
 }
 
@@ -1390,6 +1399,7 @@ bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
         case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
         case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
         case InitAkkorde:   return starts ({ "prog", "chord" }) && ! is ({ "progOn" });
+        case InitMelodie:   return is ({ "meInMode", "meGenOct", "meOrigVel", "meGenVel", "meSeed" });
         default:            return false;
     }
 }
@@ -3920,6 +3930,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     bool patternNotes = false;   // reines Pattern (Generator) – nur dort wirkt die Beziehungs-Engine
     if (generatorsActive())
         return writeGeneratorsMidiFile();
+    if (melodyActive())
+        return writeMelodyMidiFile();   // MELODIE: die letzte Darbietung, genau wie gesendet
     if (voicesActive() && flag ("vTracks"))
     {
         // eine Spur pro Stimme, jede auf ihrem MIDI-Kanal
@@ -4732,6 +4744,14 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
     pendingOffs.clear();
     pendingOns.clear();
     genAllOff (sample);
+    // MELODIE: Engine vergisst alles (die Note-Offs sind oben schon gesendet); Aufnahme: alles aus
+    melEngine.reset();
+    melNewTake = true;
+    if (melCapCount.load (std::memory_order_relaxed) > 0)
+    {
+        if (melBeatValid) melCapture (thinBlockBeat + (double) sample / thinSpb, 0, 0, 2, false);
+        else melKillPending = sample + 1;
+    }
 }
 
 std::vector<int> FractalKeysProcessor::notesForArp() const
@@ -4820,6 +4840,12 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
+    if (melodyActive())
+    {
+        // MELODIE: eigene Verarbeitung – Original durchlassen, unterdrücken oder ergänzen (je nach Eingabemodus)
+        melodyNoteOn (note, (km == KeyMapMode::Off) ? note : key.degreeToNote (degree), vel, sample, channel, wasEmpty);
+        return;
+    }
     if (kosmosActive() && ! arpEngaged() && ! progressionActive())
     {
         // KOSMOS: die Taste ist nur Grundton – zu hören ist nur die Melodie (optional die Taste selbst)
@@ -4901,6 +4927,7 @@ void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel
     for (int n : directOut[(size_t) note]) directNoteOff (n, sample, channel);
     directOut[(size_t) note].clear();
     if (dialogActive()) dialogNoteOff (note);
+    if (melodyActive()) melodyNoteOff (note, sample, channel);
     arpSeqDirty = true;
     updateDetectedChord();
 }
@@ -4920,6 +4947,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     if (beatTo <= beatFrom) return;
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
+    if (melodyActive()) return;   // MELODIE: alles passiert beim Anschlag (keine zeitgesteuerten Noten, keine Latenz)
     if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
     {
@@ -5536,6 +5564,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int channel = param ("channel");
 
     wasBypassed = false;
+    melBeatValid = false;
     const bool panicNow = panicRequest.exchange (false);
     const bool killAll = flushRequest.exchange (false) || panicNow;
     if (killAll)
@@ -5571,6 +5600,16 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         lastChannel = channel;
     }
     if (! flag ("latch") && ! latched.empty()) { latched.clear(); arpSeqDirty = true; }
+    {
+        // MELODIE: Eingabemodus gewechselt oder Preset/Projekt geladen -> alle Noten der Engine sauber beenden
+        const bool rq = melResetRequest.exchange (false);
+        if (module == ModMelody)
+        {
+            const int mm = param ("meInMode");
+            if (rq || mm != melLastMode) { melodyAllOff (0, channel); melLastMode = mm; }
+        }
+        else melLastMode = -1;
+    }
 
     // --- Tempo / Transport ---
     double bpm = 140.0;
@@ -5616,6 +5655,16 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // --- Eingehendes MIDI einsammeln ---
     thinBlockBeat = blockBeat; thinSpb = std::max (1.0, (double) spb);   // Phase 11
+    melBeatValid = true;
+    melNowBeat = blockBeat;
+    if (melKillPending > 0) { melCapture (blockBeat + (double) (melKillPending - 1) / spb, 0, 0, 2, false); melKillPending = 0; }
+    if (module == ModMelody)
+    {
+        // Anzeige: Akkord jetzt / nächster Akkord (ohne Oberfläche berechnet, reine Lese-Operation)
+        int cp = -1, np = -1;
+        const auto ctx = melodyContextAt (blockBeat, &cp, &np);
+        melUiChord = cp; melUiNext = np; melUiToNext = (float) ctx.beatsToNext;
+    }
     runLfos (blockBeat, numSamples, spb, channel);
 
     auto& in = inEvents;
@@ -5803,6 +5852,7 @@ void FractalKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void FractalKeysProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    melResetRequest = true;   // MELODIE: Preset/Projekt geladen -> klingende Melodie-Noten beenden
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
         auto state = juce::ValueTree::fromXml (*xml);
@@ -5879,3 +5929,250 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
 juce::AudioProcessorEditor* FractalKeysProcessor::createEditor() { return new FractalKeysEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new FractalKeysProcessor(); }
+
+// ============================================================================
+//  MELODIE – Intelligent Melody Engine, Phase 1 (docs/MELODY-ENGINE.md)
+//  Audio-Thread: keine Speicheranforderung, keine Sperren. Ausgabe über directNoteOn/Off (Zählung je Tonhöhe),
+//  damit PANIC, Modulwechsel und Host-Reset wie überall greifen.
+// ============================================================================
+psy::melody::Settings FractalKeysProcessor::melodySettings() const
+{
+    psy::melody::Settings s;
+    s.mode = param ("meInMode");
+    s.genOct = param ("meGenOct");
+    s.origVel = value ("meOrigVel");
+    s.genVel = value ("meGenVel");
+    s.seed = (uint32_t) std::max (1, param ("meSeed"));
+    return s;
+}
+
+// Akkord an einer Song-Position – direkt aus den Atomics der Akkordfolge (unabhängig von der Oberfläche).
+// Zeitachse wie „Bass folgt der Akkordfolge“ (progRootAtBeat): Längen von Durchlauf 0.
+psy::melody::Context FractalKeysProcessor::melodyContextAt (double beat, int* chordPacked, int* nextPacked)
+{
+    psy::melody::Context ctx;
+    ctx.scaleMask = psy::melody::scaleMaskOf (currentKey());
+    if (chordPacked != nullptr) *chordPacked = -1;
+    if (nextPacked != nullptr) *nextPacked = -1;
+    const int n = juce::jlimit (0, maxProg, progLen.load());
+    if (n <= 0) return ctx;
+    melProgBuf.clear();   // Kapazität bleibt (im Konstruktor reserviert)
+    for (int i = 0; i < n; ++i) melProgBuf.push_back (psy::Chord::unpack (progData[(size_t) i].load()));
+    std::array<double, maxProg> lens {};
+    const int m = psy::chordplus::computeLens (melProgBuf, lenSettings(), 0, lens);
+    double total = 0.0;
+    for (int i = 0; i < m; ++i) total += lens[(size_t) i];
+    if (m <= 0 || total <= 1e-9) return ctx;
+    const double pos = beat - total * std::floor (beat / total);
+    int idx = m - 1;
+    double acc = 0.0;
+    for (int i = 0; i < m; ++i)
+    {
+        if (pos < acc + lens[(size_t) i]) { idx = i; break; }
+        if (i < m - 1) acc += lens[(size_t) i];
+    }
+    const auto& c = melProgBuf[(size_t) idx];
+    const auto& nx = melProgBuf[(size_t) ((idx + 1) % m)];
+    ctx.chordRoot = posMod (c.root, 12);
+    ctx.chordMask = psy::melody::chordMaskOf (c);
+    ctx.nextRoot = posMod (nx.root, 12);
+    ctx.nextMask = psy::melody::chordMaskOf (nx);
+    ctx.beatsToNext = std::max (0.0, acc + lens[(size_t) idx] - pos);
+    if (chordPacked != nullptr) *chordPacked = c.pack();
+    if (nextPacked != nullptr) *nextPacked = nx.pack();
+    return ctx;
+}
+
+void FractalKeysProcessor::melodyOut (int note, float vel, bool on, bool generated, int sample, int channel, double beat)
+{
+    if (note < 0 || note > 127) return;
+    if (on)
+    {
+        const bool fresh = refCount[(size_t) note] == 0;   // klingt die Tonhöhe schon, wird sie nicht neu angeschlagen
+        directNoteOn (note, vel, sample, channel);
+        if (fresh)
+            melCapture (beat, note, juce::jlimit (1, 127, juce::roundToInt (juce::jlimit (0.01f, 1.0f, vel * (1.0f + modVel)) * 127.0f)), 0, generated);
+    }
+    else
+    {
+        const bool was = refCount[(size_t) note] > 0;
+        directNoteOff (note, sample, channel);
+        if (was && refCount[(size_t) note] == 0) melCapture (beat, note, 0, 1, generated);
+    }
+}
+
+void FractalKeysProcessor::melodyNoteOn (int key, int pitch, float vel, int sample, int channel, bool wasEmpty)
+{
+    double beat = dlgNowBeat;
+    // neue Aufnahme: nach einem Rücksetzpunkt, nach 2 Takten Pause oder wenn die Song-Position zurückspringt (Loop)
+    const bool newTake = melNewTake || melCapCount.load (std::memory_order_relaxed) == 0
+                         || (wasEmpty && beat - melLastReleaseBeat >= 8.0) || beat < melLastEventBeat - 1e-6;
+    if (newTake)
+    {
+        melNewTake = false;
+        melKillPending = 0;
+        melCaptureReset();
+        if (! wasHostPlaying)
+        {
+            restartSeq = true;   // ohne DAW: die Akkordfolge beginnt mit diesem Anschlag beim ersten Akkord
+            beat = 0.0;
+            melLastReleaseBeat = -1.0e9;
+        }
+    }
+    int cp = -1, np = -1;
+    const auto ctx = melodyContextAt (beat, &cp, &np);
+    const auto r = melEngine.noteOn (key, pitch, vel, ctx, melodySettings());
+    if (r.orig >= 0) melodyOut (r.orig, r.origVel, true, false, sample, channel, beat);
+    if (r.gen >= 0)  melodyOut (r.gen, r.genVel, true, true, sample, channel, beat);
+    melLastEventBeat = beat;
+    melUiChord = cp; melUiNext = np; melUiToNext = (float) ctx.beatsToNext;
+    const int i = melUiPairCount.load (std::memory_order_relaxed);
+    melUiPairs[(size_t) (i % melUiPairsN)].store ((key + 1) | ((r.orig + 1) << 8) | ((r.gen + 1) << 16), std::memory_order_relaxed);
+    melUiPairCount.store (i + 1, std::memory_order_release);
+}
+
+void FractalKeysProcessor::melodyNoteOff (int key, int sample, int channel)
+{
+    const auto r = melEngine.noteOff (key);
+    const double beat = dlgNowBeat;
+    if (r.orig >= 0) melodyOut (r.orig, 0.0f, false, false, sample, channel, beat);
+    if (r.gen >= 0)  melodyOut (r.gen, 0.0f, false, true, sample, channel, beat);
+    if (held.empty()) melLastReleaseBeat = beat;
+    melLastEventBeat = std::max (melLastEventBeat, beat);
+}
+
+void FractalKeysProcessor::melodyAllOff (int sample, int channel)
+{
+    melEngine.releaseAll ([this, sample, channel] (int o, int g)
+    {
+        if (o >= 0) directNoteOff (o, sample, channel);
+        if (g >= 0) directNoteOff (g, sample, channel);
+    });
+    melNewTake = true;
+    if (melCapCount.load (std::memory_order_relaxed) > 0)
+    {
+        if (melBeatValid) melCapture (thinBlockBeat + (double) sample / thinSpb, 0, 0, 2, false);
+        else melKillPending = sample + 1;
+    }
+}
+
+void FractalKeysProcessor::melCapture (double beat, int note, int vel127, int type, bool generated)
+{
+    const int i = melCapCount.load (std::memory_order_relaxed);
+    if (i >= melCapMax) return;   // voll: die Aufnahme endet hier (der Export schließt offene Noten)
+    melCapBeat[(size_t) i].store (beat, std::memory_order_relaxed);
+    melCapData[(size_t) i].store ((uint32_t) (note & 127) | ((uint32_t) (vel127 & 127) << 7) | ((uint32_t) (type & 3) << 14) | ((generated ? 1u : 0u) << 16),
+                                  std::memory_order_relaxed);
+    melCapCount.store (i + 1, std::memory_order_release);
+}
+
+void FractalKeysProcessor::melCaptureReset()
+{
+    melCapGen.fetch_add (1, std::memory_order_relaxed);
+    std::atomic_thread_fence (std::memory_order_release);
+    melCapCount.store (0, std::memory_order_relaxed);
+}
+
+std::vector<FractalKeysProcessor::MelodyCapNote> FractalKeysProcessor::melodyCaptureNotes() const
+{
+    std::vector<std::pair<double, uint32_t>> ev;
+    for (int tries = 0; tries < 8; ++tries)
+    {
+        const uint32_t g1 = melCapGen.load (std::memory_order_acquire);
+        const int n = juce::jlimit (0, melCapMax, melCapCount.load (std::memory_order_acquire));
+        ev.resize ((size_t) n);
+        for (int i = 0; i < n; ++i)
+            ev[(size_t) i] = { melCapBeat[(size_t) i].load (std::memory_order_relaxed), melCapData[(size_t) i].load (std::memory_order_relaxed) };
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (melCapGen.load (std::memory_order_relaxed) == g1) break;   // während des Lesens nicht zurückgesetzt
+        ev.clear();
+    }
+    std::vector<MelodyCapNote> out;
+    struct Open { bool on = false; double start = 0.0; float vel = 0.0f; bool gen = false; };
+    std::array<Open, 128> open {};
+    auto close = [&] (int p, double at)
+    {
+        auto& o = open[(size_t) p];
+        if (! o.on) return;
+        out.push_back ({ o.start, std::max (1.0e-3, at - o.start), p, o.vel, o.gen });
+        o.on = false;
+    };
+    double last = 0.0;
+    for (const auto& e : ev)
+    {
+        const int p = (int) (e.second & 127u), type = (int) ((e.second >> 14) & 3u);
+        last = std::max (last, e.first);
+        if (type == 0) { close (p, e.first); open[(size_t) p] = { true, e.first, (float) ((e.second >> 7) & 127u) / 127.0f, ((e.second >> 16) & 1u) != 0 }; }
+        else if (type == 1) close (p, e.first);
+        else for (int q = 0; q < 128; ++q) close (q, e.first);
+    }
+    // noch gehaltene Tasten: bis jetzt (oder 1 Viertel, falls die Zeit nicht passt)
+    const double now = melNowBeat.load();
+    const double endAt = (now >= last && now - last < 64.0) ? now : last + 1.0;
+    for (int q = 0; q < 128; ++q) close (q, endAt);
+    if (out.empty()) return out;
+    std::sort (out.begin(), out.end(), [] (const MelodyCapNote& a, const MelodyCapNote& b) { return a.start != b.start ? a.start < b.start : a.note < b.note; });
+    const double barStart = std::floor (out.front().start / 4.0 + 1e-9) * 4.0;
+    for (auto& n : out) n.start -= barStart;
+    return out;
+}
+
+juce::File FractalKeysProcessor::writeMelodyMidiFile() const
+{
+    const auto notes = melodyCaptureNotes();
+    if (notes.empty()) return {};
+    const int ppq = 960;
+    const int ch = juce::jlimit (1, 16, param ("channel"));
+    double endBeat = 0.0;
+    for (auto& n : notes) endBeat = std::max (endBeat, n.start + n.length);
+    const double endTick = std::ceil (endBeat / 4.0 - 1e-9) * 4.0 * ppq;
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    bool first = true;
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        bool any = false;
+        for (auto& n : notes) if (n.generated == (kind == 1)) any = true;
+        if (! any) continue;
+        juce::MidiMessageSequence seq;
+        auto name = juce::MidiMessage::textMetaEvent (3, kind == 0 ? juce::String ("Original") : juce::String ("Melodie"));
+        name.setTimeStamp (0.0);
+        seq.addEvent (name);
+        if (first)
+        {
+            auto tempo = juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / juce::jlimit (20.0, 400.0, lastBpm.load())));
+            tempo.setTimeStamp (0.0);
+            seq.addEvent (tempo);
+            auto sig = juce::MidiMessage::timeSignatureMetaEvent (4, 4);
+            sig.setTimeStamp (0.0);
+            seq.addEvent (sig);
+            first = false;
+        }
+        for (auto& n : notes)
+        {
+            if (n.generated != (kind == 1)) continue;
+            const double on = n.start * ppq, off = (n.start + n.length) * ppq;
+            auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.vel));
+            mOn.setTimeStamp (on);
+            auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+            mOff.setTimeStamp (std::max (on + 1.0, off));
+            seq.addEvent (mOn);
+            seq.addEvent (mOff);
+        }
+        auto end = juce::MidiMessage::endOfTrack();
+        end.setTimeStamp (std::max (endTick, (double) ppq));
+        seq.addEvent (end);
+        seq.sort();
+        seq.updateMatchedPairs();
+        file.addTrack (seq);
+    }
+    static const char* modeName[] = { "Original", "Interpretation", "Kombination" };
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
+    dir.createDirectory();
+    auto f = dir.getChildFile (juce::File::createLegalFileName (juce::String ("FractalKeys Melodie ") + modeName[juce::jlimit (0, 2, param ("meInMode"))]
+                                                                + " " + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid"));
+    f.deleteFile();
+    if (auto out = f.createOutputStream())
+        file.writeTo (*out);
+    return f;
+}

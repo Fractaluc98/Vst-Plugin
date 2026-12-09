@@ -114,7 +114,7 @@ public:
     juce::String loadLibraryFile (const juce::File& file);
     juce::String loadBassPreset (int index);
     juce::String loadArpBank (int index);
-    juce::String glitch (bool remove, const std::vector<int>& selection = {});
+    juce::String glitch (bool remove, const std::vector<int>& selection = {}, bool wholeHitech = false);
     juce::String splitNotes (const std::vector<int>& selection);
     juce::String mergeNotes (const std::vector<int>& selection);
     juce::String leadVariation (const std::vector<int>& selection);
@@ -378,7 +378,6 @@ public:
     std::array<std::atomic<int>, psy::kMaxArpSteps> arpStepResult {};   // letzter Durchlauf: 0 aus/–, 1 gespielt, 2 durch Chance übersprungen
     bool arpIsPlaying() const { return playingArpStep.load() >= 0; }
     juce::String arpRandomize();
-    juce::String hitechGlitch (const std::vector<int>& selection);   // Hitech-Glitch (64stel-Rolls mit Rampe und Trillern)
     // Beziehungs-Engine (Stufe 1)
     void refreshDuo (bool newSeed = false);       // Lead-Partner neu berechnen (GUI-Thread)
     int progRootAtBeat (double beat) const;       // Grundton (Tonklasse) der Akkordfolge an dieser Position, -1 = keine Folge

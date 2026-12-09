@@ -305,35 +305,65 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
     return p;
 }
 
-// Bestimmte Noten in Rolls verwandeln. Die Velocity steigt (oder fällt) durchgehend über alle
-// kleinen Noten – danach ist jede kleine Note einzeln bearbeitbar.
-// type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade)
-inline std::string glitchNotes (Pattern& p, const std::vector<int>& idx, int type)
+// Ein Glide, der in eine zerhackte Note hineinläuft, würde mit den 64steln kollidieren (Überlappung) – lösen.
+inline void releaseGlideInto (Pattern& p, int i)
+{
+    for (int j = 0; j < p.length(); ++j)
+        if (p.steps[(size_t) j].on && p.steps[(size_t) j].legato && (j + p.distanceToNextNote (j)) % p.length() == i)
+            p.steps[(size_t) j].legato = false;
+}
+
+// Bestimmte Noten in Rolls verwandeln (Referenz Hi-Tech 7/17: Phrasenende, Velocity steigt von Note zu Note).
+// type 0 = Roll 64stel steigend (43 -> 84 nach der Referenz), 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade).
+// kickSteps > 0: der erste Step jedes Beats gehört der Kick und bleibt unberührt; von Hand bearbeitete Noten bleiben.
+inline std::string glitchNotes (Pattern& p, const std::vector<int>& idx, int type, int kickSteps = 0)
 {
     const int r = type == 1 ? 2 : 4;
-    const int total = (int) idx.size() * r;
-    int n = 0;
+    std::vector<int> use;
     for (int i : idx)
     {
+        const auto& s = p.steps[(size_t) i];
+        if (! s.on || s.locked || s.manual) continue;
+        if (kickSteps > 0 && i % kickSteps == 0) continue;
+        use.push_back (i);
+    }
+    const int c = (int) use.size();
+    const int total = c * r;
+    int n = 0, j = 0;
+    for (int i : use)
+    {
         auto& st = p.steps[(size_t) i];
-        if (! st.on) continue;
+        releaseGlideInto (p, i);
         st.legato = false;
         st.ratchet = type == 2 ? -4 : r;
         st.subSet = true;
         for (int k = 0; k < 4; ++k)
         {
-            const float t = total > 1 ? (float) std::min (n + k, total - 1) / (float) (total - 1) : 1.0f;
-            st.sub[(size_t) k] = type == 0 ? 0.25f + 0.75f * t : type == 1 ? 0.9f - 0.15f * (float) (k % 2) : 1.0f - 0.7f * t;
+            float v;
+            if (type == 0)
+            {
+                // Referenz: je Note eine Stufe, 43 -> 59 -> 84 bei drei Noten; bei einer Note steigt die Rampe innerhalb der Note
+                const float t = c > 1 ? (float) j / (float) (c - 1) : (float) k / 3.0f;
+                v = (43.0f + 41.0f * std::pow (t, 1.4f)) / 127.0f;
+            }
+            else
+            {
+                const float t = total > 1 ? (float) std::min (n + k, total - 1) / (float) (total - 1) : 1.0f;
+                v = type == 1 ? 0.9f - 0.15f * (float) (k % 2) : 1.0f - 0.7f * t;
+            }
+            st.sub[(size_t) k] = v;
         }
         st.velocity = st.sub[(size_t) (r - 1)];
-        n += r;
+        n += r; ++j;
     }
     static const char* names[] = { "Roll 64stel (ansteigend)", "Stotter 32stel", "Roll 64stel (Fade)" };
     return names[type];
 }
 
 // GLITCH: einen Beat in Rolls verwandeln (wie in den VB-1-Dateien), bevorzugt am Phrasenende.
-// type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade)
+// type 0 = Roll 64stel steigend, 1 = Stotter 32stel, 2 = Roll 64stel fallend (Fade), 3 = Hitech-Rampe (Vorlage Hitech_16)
+// Vorwärtsdeklaration: hitechGlitch steht weiter unten
+inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std::mt19937& r, int stepsPerBeat);
 inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
 {
     const int spb = std::max (1, stepsPerBeat);
@@ -355,10 +385,11 @@ inline std::string addGlitch (Pattern& p, int stepsPerBeat, std::mt19937& r)
     int beat = cand.back().first;
     for (auto [b, w] : cand) if ((x -= w) <= 0.0f) { beat = b; break; }
 
-    const int type = std::uniform_int_distribution<int> (0, 2) (r);
+    const int type = std::uniform_int_distribution<int> (0, 3) (r);
+    if (type == 3) return "Hitech: " + hitechGlitch (p, { beat }, r, spb) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
     std::vector<int> idx;
     for (int i = beat * spb; i < (beat + 1) * spb; ++i) if (p.steps[(size_t) i].on) idx.push_back (i);
-    return glitchNotes (p, idx, type) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
+    return glitchNotes (p, idx, type, spb) + " auf Beat " + std::to_string (beat % 4 + 1) + " in Takt " + std::to_string (beat / 4 + 1);
 }
 
 inline void removeGlitches (Pattern& p)
@@ -370,7 +401,7 @@ inline void removeGlitches (Pattern& p)
 // über den ganzen Beat durchgehend an (12 Schläge bei K-B-B-B: 15 … 106). Einzelne Beats bekommen einen Triller mit
 // dem oberen Nachbarton (oben, Grundton, oben, …) oder spielen ganz auf dem oberen Nachbarton – bevorzugt am Takt- und
 // Phrasenende. Rhythmus und Töne der übrigen Beats bleiben; beats = Beat-Nummern (leer = alle).
-inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std::mt19937& r, int stepsPerBeat = 4)
+inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std::mt19937& r, int stepsPerBeat)
 {
     static const float ramp12[] = { 15, 33, 39, 48, 54, 64, 70, 76, 79, 88, 97, 106 };
     std::uniform_real_distribution<float> uni (0.0f, 1.0f);
@@ -381,7 +412,8 @@ inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std:
     {
         if (! beats.empty() && std::find (beats.begin(), beats.end(), b) == beats.end()) continue;
         std::vector<int> idx;
-        for (int i = b * spb; i < (b + 1) * spb; ++i) if (p.steps[(size_t) i].on && ! p.steps[(size_t) i].locked) idx.push_back (i);
+        for (int i = b * spb; i < (b + 1) * spb; ++i)
+            if (p.steps[(size_t) i].on && ! p.steps[(size_t) i].locked && ! p.steps[(size_t) i].manual && i % spb != 0) idx.push_back (i);   // Kick-Platz und Handwerte bleiben
         if (idx.empty()) continue;
         const int hits = (int) idx.size() * 4;
         int h = 0;
@@ -394,6 +426,7 @@ inline std::string hitechGlitch (Pattern& p, const std::vector<int>& beats, std:
         for (int i : idx)
         {
             auto& st = p.steps[(size_t) i];
+            releaseGlideInto (p, i);
             st.ratchet = 4; st.subSet = true; st.legato = false; st.gate = 1.0f;
             st.trill = variant == 1 ? 1 : 0;
             if (variant == 2) st.degree += 1;

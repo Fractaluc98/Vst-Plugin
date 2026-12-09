@@ -1536,51 +1536,52 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
            + U8 (", auf deinem Grundton") + scaleInfo + U8 (". Glide-Anteil drehen = Glide dazu.");
 }
 
-juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& selection)
+juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& selection, bool wholeHitech)
 {
     auto p = getPattern();
     const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
     juce::String msg;
     std::vector<int> selNotes;
     for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) selNotes.push_back (i);
+    std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
     if (remove && ! selNotes.empty())
     {
-        for (int i : selNotes) { p.steps[(size_t) i].ratchet = 1; p.steps[(size_t) i].subSet = false; }
+        for (int i : selNotes) { p.steps[(size_t) i].ratchet = 1; p.steps[(size_t) i].subSet = false; p.steps[(size_t) i].trill = 0; }
         msg = U8 ("Glitch bei den ausgewählten Noten entfernt.");
     }
     else if (remove) { bass::removeGlitches (p); msg = U8 ("Alle Glitches entfernt."); }
+    else if (wholeHitech)
+    {
+        // Strg/Cmd + GLITCH: Hitech-Glitch (Vorlage „Hitech_16“) auf die ganze Bassline oder die Beats der Auswahl
+        std::vector<int> beats;
+        for (int i : selNotes) beats.push_back (i / spb);
+        const auto d = bass::hitechGlitch (p, beats, r, spb);
+        msg = U8 ("GLITCH (Hitech-Rampe, ") + (beats.empty() ? U8 ("ganze Bassline): ") : U8 ("Auswahl): ")) + U8 (d.c_str())
+              + U8 ("  · Shift + GLITCH entfernt alle Glitches, Rückgängig stellt das Original wieder her.");
+    }
     else if (! selNotes.empty())
     {
-        // genau die ausgewählten Noten glitchen
-        const int type = juce::Random::getSystemRandom().nextInt (3);
-        msg = U8 ("GLITCH auf Auswahl: ") + U8 (bass::glitchNotes (p, selNotes, type).c_str())
-              + U8 ("  – jede kleine Note ist in der Velocity-Spur einzeln ziehbar.");
+        // genau die ausgewählten Noten glitchen (Kick-Platz und Handwerte bleiben)
+        const int type = std::uniform_int_distribution<int> (0, 3) (r);
+        if (type == 3)
+        {
+            std::vector<int> beats;
+            for (int i : selNotes) beats.push_back (i / spb);
+            msg = U8 ("GLITCH auf Auswahl: Hitech-Rampe, ") + U8 (bass::hitechGlitch (p, beats, r, spb).c_str());
+        }
+        else
+            msg = U8 ("GLITCH auf Auswahl: ") + U8 (bass::glitchNotes (p, selNotes, type, spb).c_str())
+                  + U8 ("  – jede kleine Note ist in der Velocity-Spur einzeln ziehbar.");
     }
     else
     {
-        std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
         const auto d = bass::addGlitch (p, spb, r);
         if (d.empty()) return U8 ("Kein freier Beat mehr für einen Glitch – Shift + GLITCH entfernt alle.");
-        msg = U8 ("GLITCH: ") + U8 (d.c_str()) + U8 ("  (Shift + GLITCH = alle entfernen)");
+        msg = U8 ("GLITCH: ") + U8 (d.c_str()) + U8 ("  (Shift + GLITCH = alle entfernen, Strg/Cmd + GLITCH = Hitech-Rampe auf alles)");
     }
     setPattern (p, true);
     patternFromImport = true;   // wie eine Handbearbeitung: Regler würfeln den Glitch nicht weg
     return msg;
-}
-
-// Hitech-Glitch (Vorlage „Hitech_16“): ganze Bassline oder nur die Beats der Auswahl
-juce::String FractalKeysProcessor::hitechGlitch (const std::vector<int>& selection)
-{
-    auto p = getPattern();
-    const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
-    std::vector<int> beats;
-    for (int i : selection) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) beats.push_back (i / spb);
-    std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
-    const auto d = bass::hitechGlitch (p, beats, r, spb);
-    setPattern (p, true);
-    patternFromImport = true;   // wie eine Handbearbeitung: Regler würfeln es nicht weg
-    return U8 ("HITECH-GLITCH") + (beats.empty() ? U8 (" (ganze Bassline): ") : U8 (" (Auswahl): ")) + U8 (d.c_str())
-         + U8 ("  · Shift + GLITCH entfernt alle Glitches, Rückgängig stellt das Original wieder her.");
 }
 
 // ---------------- Akkordfolge ----------------

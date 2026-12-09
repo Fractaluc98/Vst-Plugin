@@ -10,7 +10,7 @@ int main()
     // altes Format bleibt exakt v3, solange kein Triller genutzt wird
     assert (p.serialise().rfind ("v3 ", 0) == 0);
     std::mt19937 r (5);
-    bass::hitechGlitch (p, {}, r);
+    bass::hitechGlitch (p, {}, r, 4);
     int trillBeats = 0;
     for (int b = 0; b < 8; ++b)
     {

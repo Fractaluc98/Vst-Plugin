@@ -718,7 +718,7 @@ static int runMidiTests()
         p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
         p.regeneratePreview();
         const int before = [&] { int c = 0; for (auto& s : p.getPattern().steps) c += s.on; return c; }();
-        p.hitechGlitch ({});
+        p.glitch (false, {}, true);   // Hitech-Rampe auf die ganze Bassline (Strg/Cmd + GLITCH)
         MidiRun r (p);
         r.block ({ on (47) }); r.run (300);
         int lo = 127, hi = 0;

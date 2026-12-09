@@ -748,7 +748,6 @@ private:
     juce::TextButton swapButton { juce::String::fromUTF8 ("Blöcke tauschen") };
     juce::TextButton splitButton { "Teilen" };
     juce::TextButton glitchButton { "GLITCH" };
-    juce::TextButton hitechButton { "HITECH" };   // Hitech-Glitch (nur Bassline)
     juce::TextButton fillButton { "FILL" };
     juce::TextButton transformButton { juce::String::fromUTF8 ("VERWANDELN ▾") };
     juce::TextButton intervalButton { juce::String::fromUTF8 ("INTERVALLE ▾") };

@@ -138,3 +138,97 @@ Ohne Akkordfolge zählt nur die Skala. Ist kein erlaubter Ton frei, bleibt die T
 - Akkordinformation: aus den Atomics der Akkordfolge (`progData`, `progLen`), ohne Oberfläche und ohne Speicheranforderung. Die Akkordformen werden einmal beim Start als Tabelle berechnet.
 - Aufnahme für den Export: fester Puffer aus Atomics (lock-frei); die Oberfläche liest mit Generationszähler.
 - Ausgabe über die bestehende Ausgabeschicht (`directNoteOn/Off` mit Zählung je Tonhöhe), damit PANIC und Modulwechsel wie überall greifen.
+
+---
+
+# Erweiterung: Voice-to-Melody (Summen → MIDI) – Analyse und Architektur
+
+Stand 09.12.2026. **Nur Planung, keine Implementierung.** Phase 1 der Melody Engine bleibt davon unberührt.
+
+## 1. Ausgangslage im Plugin (geprüft im Code)
+
+- FractalKeys ist ein **Instrument** (`IS_SYNTH`, AU-Typ `MusicDevice`) mit **nur einem Stereo-Ausgang** und **keinem Audio-Eingang** (`BusesProperties().withOutput(...)`).
+- Der Audio-Puffer wird heute nur geleert und für die Vorhör-Funktion genutzt.
+- **Ein Mikrofonsignal kommt also heute gar nicht im Plugin an.** Ohne Änderung der Bus-Konfiguration ist Voice-to-Melody nicht möglich. Eine Funktion, die nur grafisch existiert, wäre wertlos.
+
+## 2. Wege, wie die Stimme ins Plugin kommt
+
+| Weg | Wie | Vorteile | Risiken |
+|---|---|---|---|
+| **A1: Sidechain-Eingang** (empfohlen für live) | Optionaler Audio-Eingang „Mikrofon“ (standardmäßig inaktiv). In der DAW eine Audiospur mit Mikrofon als Sidechain auf FractalKeys routen. | Echtes Live-Einsingen, sample-genau zur Song-Position. | Ändert die Bus-Konfiguration: Das muss vor einer Freigabe in **Cubase (VST3)** und **Ableton 12 (VST3 und AU)** mit **alten Projekten** getestet werden. Sidechain bei Instrumenten unterstützt nicht jeder Host gleich gut; in Cubase gängig, in Ableton noch zu prüfen. |
+| **A2: Audiodatei hineinziehen** (empfohlen als erster Schritt) | Gesummte Aufnahme in der DAW machen und die WAV-Datei auf FractalKeys ziehen. | Funktioniert in jedem Host, ändert nichts am Audio-Bus, kein Risiko für alte Projekte. | Nicht live; ein Zwischenschritt in der DAW. |
+| A3: Mikrofon direkt öffnen | Plugin öffnet selbst ein Audiogerät. | – | **Nicht empfohlen:** konkurriert mit dem Audiotreiber des Hosts; auf dem Mac hängt die Mikrofon-Erlaubnis an der DAW, nicht am Plugin. Unzuverlässig. |
+
+Die **Auswahl des Mikrofons** passiert immer im Host (Spur-Eingang). Ein Plugin kann keine Hardware-Eingänge auswählen. FractalKeys zeigt Pegel und Signal an.
+
+## 3. Trennung Audio ↔ Analyse ↔ MIDI (keine Latenz für die normale MIDI-Eingabe)
+
+1. **Audio-Thread:** kopiert bei laufender Aufnahme nur Samples (Mono-Mix) in einen vorab angelegten Puffer. Keine Analyse, keine Speicheranforderung. Die MIDI-Verarbeitung bleibt unverändert und unverzögert.
+2. **Analyse-Thread (Hintergrund):** startet nach STOP und arbeitet offline auf der Aufnahme: Tonhöhe, Noten, Rhythmus. Die Oberfläche zeigt den Fortschritt.
+3. **Ergebnis:** eine Notenliste (Start, Länge, Tonhöhe, Velocity, Sicherheit), getrennt gespeichert als:
+   - **Original-Audio**,
+   - **erkannte MIDI-Melodie**, unverändert,
+   - **bearbeitete Version**.
+
+   Das Original ist jederzeit wiederherstellbar.
+
+## 4. Tonhöhenerkennung (monophone Stimme)
+
+- **Verfahren: YIN mit pYIN-Glättung.** YIN liefert pro Analysefenster (ca. 40 ms, Schritt ca. 5 ms) Tonhöhe und Periodizität. Eine Viterbi-Glättung über die Kandidaten (pYIN-Prinzip) verhindert Oktavsprünge.
+  - Gut geeignet für Summen und Gesang.
+  - Ohne fremde Bibliotheken umsetzbar, als testbarer Kern ohne JUCE.
+- **Noten statt Zittern:**
+  - Tonhöhe in Cent, Medianfilter.
+  - Neue Note erst bei stabiler Abweichung über ca. ±60 Cent für mindestens ca. 70 ms (Hysterese).
+  - Mindestlänge einer Note.
+  - **Vibrato** wird gemittelt (Median der Note).
+  - **Portamento/Gleiten** zählt zur Zielnote.
+  - Lange Töne bleiben eine Note.
+- **Notenanfang und -ende:**
+  - Pegelhüllkurve mit adaptivem Rauschgate.
+  - Eine neue Silbe auf gleicher Tonhöhe (Pegeleinbruch + Wiederanstieg) wird als neuer Anschlag erkannt.
+  - Pausen = stimmlos oder unter dem Gate.
+- **Atem und Geräusche:** Niedrige Periodizität (YIN-Wert) und hohe spektrale Flachheit gelten als stimmlos und werden ignoriert. Das Gate passt sich an das Grundrauschen der ersten Sekunden an.
+- **Velocity:** aus dem Pegel der Note.
+- **Optional:**
+  - Quantisierung (Raster, Stärke),
+  - Einrasten in Tonart und Skala,
+  - Ausrichtung am Akkord.
+
+  Alles abschaltbar. Das Unverarbeitete bleibt immer erhalten.
+- **Tests:** synthetische Signale mit festen Tönen, Vibrato ±50 Cent, Glissando, Rauschen und Atem-Rauschstößen, dazu einige echte Summ-Aufnahmen als Referenz.
+
+## 5. Zusammenarbeit mit `MelodyEngine.h`
+
+- Die Transkription liefert eine Notenliste. Sie ist **Material**, keine Live-Eingabe.
+- Die Engine kann diese Liste offline durchspielen, so deterministisch wie live. Gleiche Einstellungen und gleicher Seed ergeben gleiches Ergebnis.
+- Die Akkorde kommen aus derselben Kontext-Funktion wie in Phase 1 (`Context`, Akkordfolge).
+- PRESERVE, INTERPRET und TRANSFORM (Melody Engine Phase 2) wirken auf eingesummte Melodien genauso wie auf das Keyboard. Die **Stärke** ist ein Regler.
+- Motiv-, Intervall- und Rhythmusanalyse (Melody Engine Phase 3) arbeiten auf derselben Notenliste. Voice-to-Melody **braucht** deshalb für Phase D die Phasen 2 und 3 der Engine.
+
+## 6. Speicher und CPU (Schätzung)
+
+- **Aufnahmepuffer:** max. 60 s Mono, 48 kHz, float ≈ **11,5 MB**, einmal beim Aktivieren angelegt.
+- **Analyse:** offline im Hintergrund. 30 s Summen dauern geschätzt **unter einer Sekunde** auf einem aktuellen Rechner. Im Audio-Thread entsteht **keine** zusätzliche Last außer dem Kopieren.
+- **Speichern im Projekt:** Rohaudio würde den Projektzustand stark vergrößern (30 s ≈ 2,9 MB als 16 Bit). **Entscheidung nötig:**
+  - (a) Audio als eigene Datei neben dem Preset oder Projekt,
+  - (b) komprimiert im Zustand,
+  - (c) nur die MIDI-Melodie speichern, Audio verwerfen.
+
+## 7. Phasen (jede einzeln testbar und freizugeben)
+
+| Phase | Inhalt | Voraussetzung |
+|---|---|---|
+| **A0** | Audiodatei (WAV/AIFF) hineinziehen → Aufnahme-Objekt; Wellenform-Anzeige | keine (ändert keinen Bus) |
+| **A** | Sidechain-Eingang „Mikrofon“, RECORD/STOP, Pegel/Monitoring | Freigabe der Bus-Änderung **nach** Host-Tests in Cubase und Ableton mit alten Projekten |
+| **B** | Tonhöhenerkennung + Transkription (Kern ohne JUCE, Testsignale) | A0 oder A |
+| **C** | Piano-Roll-Vorschau, Korrektur (Tonhöhe, Länge), Quantisierung, Skala, Vergleich Original/bearbeitet, MIDI-Export | B |
+| **D** | PRESERVE/INTERPRET/TRANSFORM, Varianten A–D, Probability, Lock, Motive | Melody Engine Phase 2 und 3 |
+
+Spätere Erweiterungen (geplant, nicht terminiert): Akkordvorschläge aus der Melodie, zweite Stimme / Gegenmelodie, chromatische Durchgangstöne, Stile, Fraktal-Transformationen.
+
+## 8. Offene Entscheidungen
+
+1. Reihenfolge: zuerst A0 (Datei, kein Risiko) und B, danach A (Sidechain)? **Empfehlung: ja.**
+2. Speichern der Original-Aufnahme: (a), (b) oder (c)?
+3. Darf der optionale Sidechain-Eingang später überhaupt angelegt werden (Bus-Änderung)? Entscheidung erst nach den Host-Tests.

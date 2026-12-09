@@ -1449,8 +1449,8 @@ static int runMidiTests()
             const auto b0 = onsOf (base);
             bool cc7 = false; for (auto& e : base) if (e.kind == 'c' && e.note == 7) cc7 = true;
             check (! b0.empty() && clean (base) && ! cc7, (std::string ("Master Standard: ") + c.name + " spielt, sauber, kein CC7").c_str());
-            // gesamter Bereich -12..+12: jede Note genau um k Oktaven verschoben, nicht darstellbare fehlen, sonst identisch
-            for (int k = -12; k <= 12; ++k)
+            // gesamter Bereich -4..+4: jede Note genau um k Oktaven verschoben, nicht darstellbare fehlen, sonst identisch
+            for (int k = -4; k <= 4; ++k)
             {
                 if (k == 0) continue;
                 const auto r = shiftedOk (c.setup, c.in, base, k);
@@ -1458,7 +1458,7 @@ static int runMidiTests()
                 if (! r.first) { ++octBad; std::printf ("      Master Oktave %+d bei %s: %zu statt %zu Noten oder falsche Tonhoehe\n", k, c.name, r.second.first, r.second.second); }
             }
         }
-        check (octBad == 0, ("Master Oktave -12..+12: alle Module exakt verschoben, Note-Offs sauber (" + std::to_string (octChecked) + " Laeufe)").c_str());
+        check (octBad == 0, ("Master Oktave -4..+4: alle Module exakt verschoben, Note-Offs sauber (" + std::to_string (octChecked) + " Laeufe)").c_str());
         {   // Grenzen: höchste/tiefste Tasten (Tonart-Einrasten wie gewohnt), Verschiebung um 1 und 10 Oktaven;
             // was über 127 / unter 0 läge, fehlt (kein Note-On, kein Note-Off), der Rest exakt verschoben
             const Setup noteMode = [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); };
@@ -1466,7 +1466,7 @@ static int runMidiTests()
             for (auto in : { chordIn ({ 118, 122, 127 }), chordIn ({ 0, 4, 9 }) })
             {
                 const auto base = runSc (noteMode, in, {});
-                for (int k : { -10, -1, 1, 10 })
+                for (int k : { -4, -1, 1, 4 })
                 {
                     const auto r = shiftedOk (noteMode, in, base, k);
                     if (! r.first) ++edgeBad;
@@ -1494,10 +1494,13 @@ static int runMidiTests()
                         for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ns.push_back (e->message.getNoteNumber());
                 return ns;
             };
-            const auto e0 = exportNotes (0), e2 = exportNotes (2), e12 = exportNotes (12);
+            const auto e0 = exportNotes (0), e2 = exportNotes (2), eMax = exportNotes (12);   // 12 wird auf den Bereich (+4) begrenzt
             bool ok = ! e0.empty() && e0.size() == e2.size();
             for (size_t i = 0; ok && i < e0.size(); ++i) ok = e2[i] == e0[i] + 24;
-            check (ok && e12.empty(), "Master Oktave im MIDI-Export: +2 Oktaven = +24, +12 Oktaven = nichts ausserhalb des Bereichs");
+            size_t inRange = 0; for (int n : e0) if (n + 48 <= 127) ++inRange;
+            bool okMax = eMax.size() == inRange;
+            for (size_t i = 0, j = 0; okMax && i < e0.size(); ++i) if (e0[i] + 48 <= 127) okMax = eMax[j++] == e0[i] + 48;
+            check (ok && okMax, "Master Oktave im MIDI-Export: +2 Oktaven = +24, Hoechstwert +4 = +48 (Bereich -4..+4)");
         }
         // ---- Master MIDI-Lautstaerke (CC7) ----
         {

@@ -6223,7 +6223,7 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "helixDens",   "Dichte: Anteil der Schritte mit Note (Zählzeiten fast immer)." },
         { "helixVel",    "Velocity-Welle: die Lautstärke folgt der Drehung der Helix (eine Umdrehung pro Takt)." },
         { "helixRProb",  "Rhythmus-Chance: wie viele Schritte im Rhythmus angeschlagen werden." },
-        { "octShift",    "Oktave: verschiebt die gesamte MIDI-Ausgabe aller Module um ganze Oktaven (−12 bis +12)." },
+        { "octShift",    "Oktave: verschiebt die gesamte MIDI-Ausgabe aller Module um ganze Oktaven (−4 bis +4)." },
         { "masterVol",   "MIDI-Vol: sendet CC7 (Lautstärke) an das externe Instrument. Aus = nichts senden." },
         { "masterVel",   "Velocity: skaliert die Anschlagstärke aller neuen Noten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },

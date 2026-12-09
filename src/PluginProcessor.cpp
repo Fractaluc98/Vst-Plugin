@@ -69,7 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "noteLen", 1 }, String::fromUTF8 ("Notenlänge"),
                                                   NormalisableRange<float> (10.0f, 200.0f, 1.0f), 100.0f,
                                                   AudioParameterFloatAttributes().withLabel ("%")));
-    integer ("octShift", "Oktave verschieben", -12, 12, 0);   // Master Oktave: zentral am Ausgang (writeOutput + Exporte)
+    integer ("octShift", "Oktave verschieben", -4, 4, 0);   // Master Oktave: zentral am Ausgang (writeOutput + Exporte)
     real ("previewVol", "Vorhör-Lautstärke", 0.0f, 1.0f, 0.6f);
 
     // Akkorde

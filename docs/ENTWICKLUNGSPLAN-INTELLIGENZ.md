@@ -468,7 +468,7 @@ Freigegeben vom Nutzer: Phase 0 und danach Phase A. Entscheidungen:
 - **Master Volume:** Der Regler „Lautst.“ ist `previewVol` und steuert nur den eingebauten Vorhör-Klang (Audio). Ein externes Instrument wie Serum erreicht er nie.
 
 **Lösung (deine Entscheidung vom 9.12.):**
-- **Master Oktave (−12 bis +12):**
+- **Master Oktave (−4 bis +4; anfangs −12 bis +12, am 9.12. auf Wunsch verkleinert):**
   - Die Module rechnen `octShift` nicht mehr ein. Verschoben wird genau einmal: am Ausgang (`writeOutput`) und in allen MIDI-Exporten.
   - Die Buchhaltung bleibt bei der Quell-Tonhöhe. Jede Quell-Note merkt sich die beim Note-On gesendete Tonhöhe, daher passt jedes Note-Off, auch wenn der Regler während gehaltener Noten bewegt wird.
   - Halten zwei Quellen nach einem Oktav-Wechsel dieselbe gesendete Tonhöhe, wird sauber neu angeschlagen; das Note-Off kommt erst, wenn keine Quelle sie mehr hält.
@@ -501,7 +501,7 @@ Freigegeben vom Nutzer: Phase 0 und danach Phase A. Entscheidungen:
 | Pattern-Rundreise | alle 274 Bass-Presets × 3 Tonarten: exakt (822/822), musikalischer Inhalt auch ohne Extras |
 | Erklärung = Bewertung | 200 000 Kandidaten: Gesamtwert exakt `rate()`, Teilwerte passen |
 | Offline = Live (Melodie) | Kern: 180 Läufe identisch; Processor: 12 Noten live = offline |
-| Master Oktave | 9 Szenarien (Generator Noten/ARP/Bassline, Kosmos, Akkorde+ARP, Dialog, Stimmen, Melodie, 2 Kanäle) × alle 24 Werte −12…+12: exakt verschoben; Grenzen 0/127; Regler während der Wiedergabe bewegt: keine hängenden Noten; Export +24/nichts außerhalb |
+| Master Oktave | 9 Szenarien (Generator Noten/ARP/Bassline, Kosmos, Akkorde+ARP, Dialog, Stimmen, Melodie, 2 Kanäle) × alle Werte −4…+4 (anfangs −12…+12): exakt verschoben; Grenzen 0/127; Regler während der Wiedergabe bewegt: keine hängenden Noten; Export +24/nichts außerhalb |
 | Master MIDI-Vol | CC7 je benutztem Kanal vor der ersten Note, nur bei Änderung; Noten, Note-Offs, andere Controller unverändert |
 | Master Velocity | 50 %: alle Szenarien exakt halbe Anschlagstärke, gleiche Noten |
 | Projektzustand | unverändertes Projekt speichert kein `engSettings`; Speichern/Laden; alte Projekte ohne neue Parameter → Standardwerte |

@@ -63,3 +63,78 @@ Stand 09.12.2026. Nur Analyse und Plan, noch kein Code. Umsetzung erst nach Frei
 1. Eigenes Modul „Melodie“ (empfohlen) oder vierter Modus im Dialog?
 2. Look-ahead als abschaltbare Verzögerung, Standard aus – einverstanden?
 3. Start mit Phase 1 in diesem Umfang?
+
+---
+
+# Phase 1 – Festlegung vor der Implementierung (09.12.2026)
+
+## Ausgangsstand
+
+| | |
+|---|---|
+| Zweig | `dev/melody-engine` (neu, von `main` abgezweigt) |
+| Basis-Commit | `0bfbbea` „Doku: Melody Engine – Analyse und Vorschlag (noch kein Code)“ |
+| Arbeitsverzeichnis | sauber, keine offenen Änderungen; `main` = Remote-Stand, CI grün |
+| Regel | Der Zweig wird nicht ohne Freigabe nach `main` übernommen. |
+
+## Entscheidungen des Nutzers
+
+- Eigenes Modul „Melodie“, hinten an die Modul-Liste angehängt, standardmäßig aus, unabhängig vom Dialog.
+- Look-ahead in Phase 1 nicht enthalten: Die Verarbeitung ist verzögerungsfrei.
+- Phase 1: Grundarchitektur, drei Eingabemodi, Note-On/Off, gleichzeitige Noten, Akkordwechsel, Trennung Original/erzeugt, Aktivieren/Deaktivieren.
+
+## Die drei Eingabemodi (verbindlich)
+
+Grundsatz für alle Modi: **Alles wird im Moment des Anschlags entschieden.** Es gibt keine Verzögerung und keine zeitgesteuerten Noten. Jede ausgegebene Note gehört zu genau einer gehaltenen Taste und endet, wenn diese Taste losgelassen wird.
+
+„Original“ heißt: die gespielte Note so, wie der globale Tasten-Modus sie abbildet. Standard ist „Aus“, dann ist sie unverändert.
+
+### ORIGINAL
+
+| Originalnote | durchgelassen, unverändert, mit unveränderter Velocity |
+|---|---|
+| Erzeugte Note | keine |
+| Zweck | Referenz und Vergleich |
+
+### INTERPRETATION
+
+| Originalnote | **unterdrückt**, sie wird nie ausgegeben |
+|---|---|
+| Erzeugte Note | genau **eine** pro Anschlag, Velocity = gespielte Velocity, Oktave = Regler „Oktave Melodie“ |
+
+Die erzeugte Note wird beim Anschlag aus diesen Informationen bestimmt:
+- gespielte Note (Nähe zur Eingabe),
+- Richtung gegenüber der vorigen gespielten Note (Kontur bleibt erhalten: aufwärts bleibt aufwärts, Tonwiederholung bleibt Tonwiederholung),
+- vorige erzeugte Note (Stimmführung),
+- Skala,
+- Akkord der Akkordfolge an genau dieser Song-Position.
+
+Ohne Akkordfolge zählt nur die Skala. Ist kein erlaubter Ton frei, bleibt die Taste stumm. Das ist praktisch ausgeschlossen, wird aber nie durch eine doppelte Note ersetzt.
+
+### COMBINATION (Kombination)
+
+| Originalnote | durchgelassen, Velocity × Regler „Anteil Original“ |
+|---|---|
+| Erzeugte Note | eine pro Anschlag wie bei INTERPRETATION, Velocity × „Anteil Melodie“ |
+
+- Die erzeugte Note ist nie dieselbe Tonhöhe wie das eigene Original.
+- Sie ist nie eine Tonhöhe, die die Engine gerade schon spielt.
+- Sekunden zum Original werden vermieden, damit Terzen, Quarten oder Quinten entstehen (Stimmenverteilung).
+- Steht ein Anteil auf 0, wird dieser Strom gar nicht gesendet.
+
+## Gemeinsame Regeln
+
+1. **Gleichzeitige Tasten:** Jede Taste hat ihr eigenes Notenpaar. Eine erzeugte Tonhöhe wird nie doppelt belegt. Trifft ein Original auf eine Tonhöhe, die schon klingt, wird sie nicht neu angeschlagen. Sie klingt, bis beide Tasten los sind (gemeinsame Zählung der bestehenden Ausgabe).
+2. **Dieselbe Taste ohne Note-Off erneut:** Das alte Paar wird zuerst beendet.
+3. **Akkordwechsel bei gehaltener Taste:** Klingende Noten bleiben unverändert, nichts wird rückwirkend geändert. Der nächste Anschlag nutzt den neuen Akkord.
+4. **Alles beenden:** Bei Wechsel des Eingabemodus, Modulwechsel, PANIC, Host-Reset (Stop/Start) und Laden eines Presets oder Projekts enden alle Noten der Engine sofort. Gehaltene Tasten bleiben danach still, bis sie neu angeschlagen werden.
+5. **Ohne laufende DAW:** Der erste Anschlag nach einer Pause von mindestens 2 Takten startet die Akkordfolge beim ersten Akkord.
+6. **Reproduzierbar:** Gleiche Tastenfolge, gleiche Einstellungen und gleicher Seed ergeben ab einem Rücksetzpunkt (Punkt 4 oder Aktivieren) dieselben Noten. Der Seed entscheidet in Phase 1 nur bei Gleichstand.
+7. **Live = Export:** Aufgezeichnet wird, was tatsächlich gesendet wurde, also dieselben Ereignisse. Der Export schreibt die letzte Aufnahme (ab dem ersten Anschlag nach einer Pause von 2 Takten) als Spuren „Original“ und „Melodie“.
+
+## Technik in Phase 1
+
+- Kern `src/core/MelodyEngine.h`: ohne JUCE, feste Arrays, keine Speicheranforderung, keine Sperren.
+- Akkordinformation: aus den Atomics der Akkordfolge (`progData`, `progLen`), ohne Oberfläche und ohne Speicheranforderung. Die Akkordformen werden einmal beim Start als Tabelle berechnet.
+- Aufnahme für den Export: fester Puffer aus Atomics (lock-frei); die Oberfläche liest mit Generationszähler.
+- Ausgabe über die bestehende Ausgabeschicht (`directNoteOn/Off` mit Zählung je Tonhöhe), damit PANIC und Modulwechsel wie überall greifen.

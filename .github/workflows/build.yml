@@ -234,7 +234,8 @@ jobs:
   test-release:
     name: Test-Download (Entwicklungszweig)
     needs: [windows, mac, snapshot]
-    if: startsWith(github.ref, 'refs/heads/dev/') && github.ref != 'refs/heads/dev/engine'   # dev/engine: kein Test-Download ohne Freigabe
+    # dev/engine: Test-Download nur bei manuellem Start (workflow_dispatch) nach ausdrücklicher Freigabe, nie automatisch beim Push
+    if: startsWith(github.ref, 'refs/heads/dev/') && (github.ref != 'refs/heads/dev/engine' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -251,5 +252,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="test-${GITHUB_REF_NAME#dev/}"
+          if [ "$GITHUB_REF_NAME" = "dev/engine" ]; then
+            # Entwicklungs- und Testversion: Titel und Notizen nennen Zweig und Commit, immer als Vorabversion markiert
+            NOTES="ENTWICKLUNGS- UND TESTVERSION aus dev/engine, Commit ${GITHUB_SHA:0:7}. Nicht der Hauptstand, nicht fuer Produktionen. Offizieller Download bleibt 'neueste-version'."
+            gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "FractalKeys – ENTWICKLUNGS-/TESTVERSION dev/engine" --notes "$NOTES" || true
+            gh release edit "$TAG" --prerelease --notes "$NOTES" || true
+          else
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_REF_NAME" --title "FractalKeys – TEST ${GITHUB_REF_NAME} (nicht main)" --notes "Testversion aus ${GITHUB_REF_NAME}. Nicht der Hauptstand." || true
+          fi
           gh release upload "$TAG" dl/FractalKeys-Windows.zip dl/FractalKeys-Mac.zip --clobber

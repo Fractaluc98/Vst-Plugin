@@ -22,6 +22,8 @@
 #include "core/Transform.h"
 #include "core/Dialog.h"
 #include "core/MelodyEngine.h"
+#include "core/HarmonyContext.h"
+#include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
@@ -698,6 +700,8 @@ private:
 
     // ---- MELODIE: eigene Zustandsverwaltung (nur Audio-Thread), feste Speicher – keine Allokation im Echtzeitpfad ----
     psy::melody::Engine melEngine;
+    psy::hctx::Context harmonyCtx;                      // Phase A3: harmonische Zeitachse (Audio-Thread)
+    psy::Exchange<psy::hctx::Context> harmonyForGui;    // lock-freie Kopie für die GUI
     std::vector<psy::Chord> melProgBuf;          // im Konstruktor auf maxProg reserviert (danach keine Allokation)
     int melLastMode = -1;
     bool melNewTake = true;

@@ -5985,37 +5985,27 @@ psy::melody::Settings FractalKeysProcessor::melodySettings() const
 // Zeitachse wie „Bass folgt der Akkordfolge“ (progRootAtBeat): Längen von Durchlauf 0.
 psy::melody::Context FractalKeysProcessor::melodyContextAt (double beat, int* chordPacked, int* nextPacked)
 {
-    psy::melody::Context ctx;
-    ctx.scaleMask = psy::melody::scaleMaskOf (currentKey());
-    if (chordPacked != nullptr) *chordPacked = -1;
-    if (nextPacked != nullptr) *nextPacked = -1;
+    // Phase A3: gemeinsamer HarmonyContext. Eingaben wie bisher (Akkordfolge, Längen, Tonart); Neubau nur bei geänderter
+    // Signatur, ohne Speicheranforderung. Abfrage rechnet identisch zur bisherigen Funktion (Test: harmonycontext_test).
     const int n = juce::jlimit (0, maxProg, progLen.load());
-    if (n <= 0) return ctx;
-    melProgBuf.clear();   // Kapazität bleibt (im Konstruktor reserviert)
-    for (int i = 0; i < n; ++i) melProgBuf.push_back (psy::Chord::unpack (progData[(size_t) i].load()));
+    std::array<int, maxProg> packed {};
     std::array<double, maxProg> lens {};
-    const int m = psy::chordplus::computeLens (melProgBuf, lenSettings(), 0, lens);
-    double total = 0.0;
-    for (int i = 0; i < m; ++i) total += lens[(size_t) i];
-    if (m <= 0 || total <= 1e-9) return ctx;
-    const double pos = beat - total * std::floor (beat / total);
-    int idx = m - 1;
-    double acc = 0.0;
-    for (int i = 0; i < m; ++i)
+    int m = 0;
+    if (n > 0)
     {
-        if (pos < acc + lens[(size_t) i]) { idx = i; break; }
-        if (i < m - 1) acc += lens[(size_t) i];
+        melProgBuf.clear();   // Kapazität bleibt (im Konstruktor reserviert)
+        for (int i = 0; i < n; ++i) { packed[(size_t) i] = progData[(size_t) i].load(); melProgBuf.push_back (psy::Chord::unpack (packed[(size_t) i])); }
+        m = psy::chordplus::computeLens (melProgBuf, lenSettings(), 0, lens);
     }
-    const auto& c = melProgBuf[(size_t) idx];
-    const auto& nx = melProgBuf[(size_t) ((idx + 1) % m)];
-    ctx.chordRoot = posMod (c.root, 12);
-    ctx.chordMask = psy::melody::chordMaskOf (c);
-    ctx.nextRoot = posMod (nx.root, 12);
-    ctx.nextMask = psy::melody::chordMaskOf (nx);
-    ctx.beatsToNext = std::max (0.0, acc + lens[(size_t) idx] - pos);
-    if (chordPacked != nullptr) *chordPacked = c.pack();
-    if (nextPacked != nullptr) *nextPacked = nx.pack();
-    return ctx;
+    const auto key = currentKey();
+    const int kg = param ("relKickGrid");
+    const uint64_t sig = psy::hctx::signatureOf (packed, n, lens, m, key.root, key.scale, kg);
+    if (sig != harmonyCtx.signature || harmonyCtx.generation == 0)
+    {
+        psy::hctx::build (harmonyCtx, packed, n, lens, m, key, kg, sig);
+        harmonyForGui.publish (harmonyCtx);
+    }
+    return harmonyCtx.melodyContextAtBeat (beat, chordPacked, nextPacked);
 }
 
 void FractalKeysProcessor::melodyOut (int note, float vel, bool on, bool generated, int sample, int channel, double beat)

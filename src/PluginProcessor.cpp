@@ -1166,7 +1166,7 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
            + (triplets ? U8 (" (Triolen, Tempo 1/8 T)") : juce::String());
 }
 
-Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
+Pattern FractalKeysProcessor::withGlide (Pattern p, bool full, bool fitVelocity) const
 {
     // FLAT: alle Noten auf dem Grundton ("Zuhause") – Würfeln ändert dann nur den Rhythmus
     if (flag ("genFlat"))
@@ -1205,37 +1205,15 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
     // 9.12.: Bassline – kein Glide über den Kick-Platz (erster Step jedes Beats). Geladene Presets laufen nicht hier durch.
     const int kickSteps = isBass() ? std::max (1, (int) std::lround (1.0 / std::max (1e-6, stepLengthBeats ("patRate")))) : 0;
     applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed, kickSteps);
-    // Velocity in den Bereich Min..Max bringen – die Betonungen des Generators bleiben erhalten.
-    // Die lauteste Note liegt auf Max; die anderen liegen so weit darunter, wie der Generator sie wirklich setzt
-    // (Akzente, Velocity-Zufall). Vorher wurde jeder kleine Unterschied auf den ganzen Bereich Min..Max gedehnt,
-    // dadurch hatten Velocity-Zufall und Akzente keine hörbare Wirkung.
-    {
-        float lo = 1.0f, hi = 0.0f;
-        for (auto& st : p.steps) if (st.on) { lo = std::min (lo, st.velocity); hi = std::max (hi, st.velocity); }
-        int vMin = param ("velMin"), vMax = param ("velMax");
-        if (vMin > vMax) std::swap (vMin, vMax);
-        if (hi >= lo)
-        {
-            constexpr float genSpan = 0.8f;   // Velocity-Bereich des Generators (0,2 … 1,0)
-            auto fit = [&] (float v)
-            {
-                const float n = std::clamp (1.0f - (hi - v) / genSpan, 0.0f, 1.0f);
-                return juce::jlimit (1.0f / 127.0f, 1.0f, ((float) vMin + n * (float) (vMax - vMin)) / 127.0f);
-            };
-            for (auto& st : p.steps)
-                if (st.on)
-                {
-                    st.velocity = fit (st.velocity);
-                    if (st.subSet) for (auto& x : st.sub) x = juce::jlimit (1.0f / 127.0f, 1.0f, x);
-                }
-        }
-    }
+    // Velocity in den Bereich Min..Max bringen – genau einmal pro erzeugtem Pattern (fitVelocities, Pattern.h).
+    // Glide-Änderungen an einem vorhandenen Pattern laufen über withGlideOnly() und fassen die Velocity nicht an.
+    if (fitVelocity) fitVelocities (p, param ("velMin"), param ("velMax"));
     return p;
 }
 
 void FractalKeysProcessor::applyGlideToCurrent()
 {
-    setPattern (withGlide (getPattern(), false), false);
+    setPattern (withGlideOnly (getPattern()), false);
 }
 
 juce::String FractalKeysProcessor::loadArpBank (int index)

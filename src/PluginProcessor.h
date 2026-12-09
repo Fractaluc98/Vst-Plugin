@@ -102,7 +102,8 @@ public:
     bool usesStandardBassLength() const;
     psy::Pattern outputPattern (const psy::Pattern& p) const;
     juce::String lastBassDiceInfo;
-    psy::Pattern withGlide (psy::Pattern p, bool full = true) const;   // Glide-Anteil anwenden
+    psy::Pattern withGlide (psy::Pattern p, bool full = true, bool fitVelocity = true) const;   // Glide-Anteil anwenden (+ Velocity-Fit, genau einmal pro neuem Pattern)
+    psy::Pattern withGlideOnly (psy::Pattern p) const { return withGlide (std::move (p), false, false); }   // nur Glide: Velocity, Länge, Tonhöhe bleiben unberührt
     void applyGlideToCurrent();
     psy::BassSettings currentBassSettings() const;
     // Bassline-Bibliothek (eigener MIDI-Ordner, bleibt auf dem Rechner)

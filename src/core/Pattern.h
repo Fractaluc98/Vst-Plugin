@@ -920,6 +920,29 @@ inline void applyGlideShare (Pattern& p, float share, uint32_t seed, int kickSte
         if ((int) j < k) p.steps[(size_t) notes[j].second].legato = true;
 }
 
+// Velocity in den Bereich Min..Max bringen (Generator-Pipeline). Die lauteste Note liegt auf Max, die anderen so weit
+// darunter, wie der Generator sie gesetzt hat. WICHTIG: Diese Umrechnung ist nicht idempotent – sie darf pro erzeugtem
+// Pattern genau EINMAL laufen (nach dem Würfeln), nie nach Glide-Änderungen. Von Hand bearbeitete Noten (manual) bleiben.
+inline void fitVelocities (Pattern& p, int vMin, int vMax)
+{
+    float lo = 1.0f, hi = 0.0f;
+    for (auto& st : p.steps) if (st.on && ! st.manual) { lo = std::min (lo, st.velocity); hi = std::max (hi, st.velocity); }
+    if (vMin > vMax) std::swap (vMin, vMax);
+    if (! (hi >= lo)) return;
+    constexpr float genSpan = 0.8f;   // Velocity-Bereich des Generators (0,2 … 1,0)
+    auto fit = [&] (float v)
+    {
+        const float n = std::clamp (1.0f - (hi - v) / genSpan, 0.0f, 1.0f);
+        return std::clamp (((float) vMin + n * (float) (vMax - vMin)) / 127.0f, 1.0f / 127.0f, 1.0f);
+    };
+    for (auto& st : p.steps)
+        if (st.on && ! st.manual)
+        {
+            st.velocity = fit (st.velocity);
+            if (st.subSet) for (auto& x : st.sub) x = std::clamp (x, 1.0f / 127.0f, 1.0f);
+        }
+}
+
 // Bassline: einheitliche Standardlänge (Referenz Hi-Tech 1 = 0,925 Steps). Nur normale Noten zwischen 0,85 und 1,0
 // werden angeglichen – bewusst kürzere/längere Noten, Rolls und Glides bleiben, wie sie sind.
 constexpr float kStandardBassGate = 0.925f;

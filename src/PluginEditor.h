@@ -1,4 +1,5 @@
 #pragma once
+#include "StimmeView.h"
 #include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -677,7 +678,8 @@ private:
     juce::TextButton modeButtons[3];
     juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     juce::TextButton melodyPageBtn { "MELODIE" };    // MELODIE (Ansicht 10): eigenes Modul, eigene Seite
-    juce::Rectangle<int> melPanels[4];               // Eingabe · Kombination/Ausgabe · Export · Live
+    juce::Rectangle<int> melPanels[5];               // Eingabe · Kombination/Ausgabe · Export · Live · Stimme → MIDI
+    std::unique_ptr<StimmeView> stimmeView;          // Voice-to-Melody (A0 + B)
     int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;
     int page = 0;
     juce::Rectangle<int> tabBar;

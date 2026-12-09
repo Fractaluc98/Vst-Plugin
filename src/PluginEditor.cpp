@@ -1708,6 +1708,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     melodyPageBtn.setTooltip (U ("MELODIE: du spielst frei, die Engine macht daraus eine Melodie (Original, Interpretation oder Kombination)."));
     melodyPageBtn.onClick = [this] { setPage (10); };
     addAndMakeVisible (melodyPageBtn);
+    stimmeView = std::make_unique<StimmeView> (proc);
+    addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
@@ -2309,7 +2311,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     setSaveStd.onClick = [this]
     {
         juce::MemoryBlock mb;
-        proc.getStateInformation (mb);
+        proc.getPresetState (mb);   // Standard ohne Stimm-Aufnahme
         auto f = standardFile();
         f.getParentDirectory().createDirectory();
         showInfo (f.replaceWithData (mb.getData(), mb.getSize()) ? U ("Als Standard gespeichert: ") + f.getFullPathName() : U ("Konnte nicht speichern."));
@@ -3645,6 +3647,7 @@ void FractalKeysEditor::layoutDock()
     showCtrl ("progMelody", false);
     for (auto* id : { "meInMode", "meOrigVel", "meGenVel", "meGenOct", "meSeed" }) showCtrl (id, false);
     for (auto& r : melPanels) r = {};
+    if (stimmeView != nullptr) stimmeView->setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -3953,7 +3956,15 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         melPanels[1] = top.removeFromLeft (440); top.removeFromLeft (6);
         melPanels[2] = top;
         area.removeFromTop (6);
-        melPanels[3] = area;
+        melPanels[3] = area.removeFromLeft (560);
+        area.removeFromLeft (6);
+        melPanels[4] = area;
+        if (stimmeView != nullptr)
+        {
+            stimmeView->setBounds (melPanels[4].reduced (12).withTrimmedTop (26));
+            stimmeView->setVisible (true);
+            front (stimmeView.get());
+        }
         {
             auto r = melPanels[0].reduced (12).withTrimmedTop (22);
             place ("meInMode", r.removeFromTop (46).withWidth (230));
@@ -4303,6 +4314,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         drawPanel (g, melPanels[1], U ("KOMBINATION  ·  AUSGABE"), mc);
         drawPanel (g, melPanels[2], U ("EXPORT  ·  LETZTE DARBIETUNG"), mc);
         drawPanel (g, melPanels[3], U ("LIVE  ·  WAS DIE ENGINE GERADE SPIELT"), mc);
+        drawPanel (g, melPanels[4], U ("STIMME → MIDI  ·  SUMMEN WIRD MELODIE"), mc);
         static const char* desc[] = {
             "Deine Noten gehen unverändert raus. Es wird nichts erzeugt – zum Vergleichen.",
             "Deine Noten werden nicht gesendet. Jede Taste erzeugt genau eine neue Note: passend zu Skala und Akkord, mit deiner Richtung (aufwärts bleibt aufwärts, Wiederholung bleibt Wiederholung).",
@@ -4333,8 +4345,8 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         }
         {
             auto r = melPanels[3].reduced (14).withTrimmedTop (24);
-            auto left = r.removeFromLeft (300);
-            r.removeFromLeft (16);
+            auto left = r.removeFromLeft (200);
+            r.removeFromLeft (14);
             auto chordName = [] (int packed) { return juce::String::fromUTF8 (psy::chordName (psy::Chord::unpack (packed)).c_str()); };
             const int cp = proc.melUiChord.load(), np = proc.melUiNext.load();
             g.setColour (dim);
@@ -4342,7 +4354,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
             g.drawText (U ("AKKORD JETZT"), left.removeFromTop (16), juce::Justification::centredLeft);
             g.setColour (cp >= 0 ? mc : Design::C::text);
             g.setFont (juce::FontOptions (cp >= 0 ? 30.0f : 15.0f, juce::Font::bold));
-            g.drawText (cp >= 0 ? chordName (cp) : U ("keine Akkordfolge – nur Skala"), left.removeFromTop (38), juce::Justification::centredLeft);
+            g.drawFittedText (cp >= 0 ? chordName (cp) : U ("keine Akkordfolge – nur Skala"), left.removeFromTop (38), juce::Justification::centredLeft, 2);
             left.removeFromTop (6);
             if (cp >= 0 && np >= 0)
             {
@@ -4358,14 +4370,14 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
             g.setColour (dim);
             g.setFont (juce::FontOptions (11.0f));
             g.drawFittedText (U ("Die Akkorde kommen aus der Akkordfolge (Seite AKKORDE), auch wenn dort nichts spielt. Klingende Noten ändern sich beim Akkordwechsel nicht."),
-                              left.removeFromTop (48), juce::Justification::topLeft, 3);
+                              left.removeFromTop (70), juce::Justification::topLeft, 5);
 
             // letzte Anschläge (neueste oben)
             auto nn = [] (int n) { return n < 0 ? juce::String (U ("–")) : juce::MidiMessage::getMidiNoteName (n, true, true, 3); };
             auto head = r.removeFromTop (18);
             g.setColour (dim);
             g.setFont (juce::FontOptions (11.5f));
-            const int cw = 120;
+            const int cw = 102;
             g.drawText (U ("TASTE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
             g.drawText (U ("ORIGINAL"), head.removeFromLeft (cw), juce::Justification::centredLeft);
             g.drawText (U ("MELODIE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
@@ -6114,6 +6126,8 @@ bool FractalKeysEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
         if (f.endsWithIgnoreCase (".mid") || f.endsWithIgnoreCase (".midi")) return true;
+    for (auto& f : files)   // Voice-to-Melody: gesummte Aufnahme
+        if (f.endsWithIgnoreCase (".wav") || f.endsWithIgnoreCase (".aif") || f.endsWithIgnoreCase (".aiff") || f.endsWithIgnoreCase (".flac")) return true;
     return false;
 }
 
@@ -6126,6 +6140,13 @@ void FractalKeysEditor::filesDropped (const juce::StringArray& files, int, int)
         {
             const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
             showInfo (proc.importMidiFile (juce::File (f)));
+            return;
+        }
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".wav") || f.endsWithIgnoreCase (".aif") || f.endsWithIgnoreCase (".aiff") || f.endsWithIgnoreCase (".flac"))
+        {
+            proc.importVoiceFile (juce::File (f));
+            showInfo (U ("Stimme wird geladen und analysiert – Ergebnis auf der Seite MELODIE unter „STIMME → MIDI“."));
             return;
         }
 }

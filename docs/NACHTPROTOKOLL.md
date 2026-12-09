@@ -44,4 +44,6 @@ MIDI-Anzeige IN/OUT ja · kein Animationen-Schalter · ZUSAMMENSPIEL in die Kopf
   - CI ✅, MIDI-Tests ✅, REGDUMP identisch ✅.
 - **Schritt 12**: AKKORDE – eigener Bereich VOICING links unten: Voicing-Kosmos mit Voicing-Menü und Spread in einem Bereich (beides aus KREATIV verschoben). Umkehrung, Offene Lage und Bass dazu bleiben im AKKORD-MODUS, weil sie den Tasten-Akkord betreffen, nicht den Kosmos. Easy-Modus unverändert. CI ✅, REGDUMP identisch ✅, Screenshot geprüft.
 - **Akkord-Ausbau-Idee** festgehalten in `docs/AKKORDE-AUSBAU.md` (nur Planung).
+- **Schritt 13**: KOSMOS – linke Spalte als eigener eingelassener Bereich, Trennlinie vor der Akkord-Ebene. Screenshots (Stern-Reise, Kosmos-Reise, Geometrie) geprüft. CI: Design-Job brach einmal beim Hochladen ab (GitHub-Zeitüberschreitung, kein Code-Fehler), Wiederholung ✅; MIDI-Tests ✅, REGDUMP identisch ✅.
+- **D3 Stand:** Hauptpunkte erledigt. Nächster Haltepunkt: Schluss-Prüfung (Phase 9) – nur nach Freigabe. Offene Frage: Akkord-Ausbau vor oder nach Phase 9?
 - **Offen in D3** (nächste Schritte): Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.

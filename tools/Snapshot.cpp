@@ -728,6 +728,68 @@ static int runMidiTests()
         r.block ({ off (47) }); r.run (60);
         check (r.sounding.empty(), "Hitech-Glitch: keine haengenden Noten");
     }
+    {   // 9.12.: Bass-Fill (neue Logik) – nur die letzten Beats, Kick frei, Charaktere verschieden, Rest bitgleich
+        FractalKeysProcessor p; fresh (p);
+        setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
+        p.setParamIndex ("genFill", 0); p.regeneratePreview();
+        const auto none = p.getPattern();
+        auto fillSig = [&] (int type, int beats)
+        {
+            p.setParamIndex ("genFill", type); setFloat (p, "genFillLen", (float) beats); p.regeneratePreview();
+            return p.getPattern();
+        };
+        bool restSame = true, kickFree = true, changed = false;
+        std::set<std::string> sigs;
+        for (int type = 9; type <= 15; ++type)
+            for (int beats = 1; beats <= 4; ++beats)
+            {
+                const auto q = fillSig (type, beats);
+                const int len = q.length(), from = len - beats * 4;
+                if (len != none.length()) { restSame = false; continue; }
+                for (int i = 0; i < from; ++i)
+                {
+                    const auto &a = q.steps[(size_t) i], &b = none.steps[(size_t) i];
+                    if (a.on != b.on || a.degree != b.degree || a.ratchet != b.ratchet || a.gate != b.gate) restSame = false;
+                }
+                for (int i = from; i < len; ++i)
+                {
+                    if (i % 4 == 0 && q.steps[(size_t) i].on && ! none.steps[(size_t) i].on) kickFree = false;
+                    if (q.steps[(size_t) i].on != none.steps[(size_t) i].on || q.steps[(size_t) i].degree != none.steps[(size_t) i].degree) changed = true;
+                }
+                if (beats == 2) { std::string sg; for (int i = len - 8; i < len; ++i) sg += q.steps[(size_t) i].on ? std::to_string (q.steps[(size_t) i].degree) + "r" + std::to_string (q.steps[(size_t) i].ratchet) + " " : ". "; sigs.insert (sg); }
+            }
+        check (restSame, "Bass-Fill: nur der eingestellte Bereich am Ende aendert sich (1-4 Beats, alle Charaktere)");
+        check (kickFree && changed, "Bass-Fill: Kick-Plaetze bleiben frei, im Fill-Bereich entsteht hoerbar etwas");
+        check (sigs.size() >= 6, "Bass-Fill: Charaktere unterscheiden sich in der Ausgabe");
+    }
+    {   // 9.12.: Glide-Regler darf Velocity, Laenge, Position und Tonhoehe nicht veraendern (Pianoroll und MIDI-Ausgabe)
+        FractalKeysProcessor p; fresh (p);
+        setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
+        p.regeneratePreview();
+        const auto before = p.getPattern();
+        auto play = [&] (FractalKeysProcessor& q) { MidiRun r (q); r.block ({ on (47) }); r.run (300); auto v = r.onVels; auto n = r.onNotes; r.block ({ off (47) }); r.run (60); return std::make_pair (v, n); };
+        const auto ref = play (p);
+        bool same = true;
+        for (float gl : { 0.4f, 1.0f, 0.2f, 0.0f, 0.7f })
+            for (float share : { 0.3f, 1.0f, 0.5f })
+            {
+                setFloat (p, "genGlide", gl); setFloat (p, "genLegato", share); p.applyGlideToCurrent();
+                const auto now = p.getPattern();
+                for (size_t i = 0; i < before.steps.size(); ++i)
+                {
+                    const auto &a = now.steps[i], &b = before.steps[i];
+                    if (a.on != b.on || a.velocity != b.velocity || a.gate != b.gate || a.degree != b.degree || a.ratchet != b.ratchet) same = false;
+                }
+            }
+        check (same, "Glide/Glide-Anteil aendern Velocity, Laenge, Position und Tonhoehe nicht (Pianoroll)");
+        setFloat (p, "genGlide", 0.0f); p.applyGlideToCurrent();
+        const auto after = play (p);
+        check (after.first == ref.first && after.second == ref.second, "Glide-Regler: MIDI-Ausgabe (Velocity und Toene) nach mehreren Aenderungen identisch");
+    }
     {   // 9.12.: Flache Bassline – der MIDI-Clip spielt genau die Pianoroll (Variationen im Clip Standard aus)
         FractalKeysProcessor p; fresh (p);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);

@@ -493,7 +493,7 @@ Freigegeben vom Nutzer: Phase 0 und danach Phase A. Entscheidungen:
   - MIDI-Tests gesamt bestanden (215 OK), inklusive aller bisherigen Phase-1-Melodie-Tests.
   - REGDUMP auf dem Mac identisch mit der Referenz.
   - Plattform-Check auf Windows und Mac identisch.
-  - Windows-Build grün.
+  - Windows- und Mac-Build (VST3, AU) grün.
 
 | Prüfung | Ergebnis |
 |---|---|

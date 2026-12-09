@@ -1628,7 +1628,7 @@ static int runMidiTests()
             setFloat (p, "arpOn", 0.0f);
             p.setParamIndex ("arpMuster", muster);
             p.setParamIndex ("journeyRate", rateIdx);
-            p.setParamIndex ("journeyBars", 2);
+            p.setParamIndex ("journeyBars", 0);   // „Natürlich“: nur dann gilt das Reise-Tempo (feste Kapitel-Länge staucht die Kapitel)
             setFloat (p, "journeyChaos", 0.0f);
             setFloat (p, "journeyOct", -1.0f);
             setFloat (p, "octShift", (float) oct);
@@ -1662,7 +1662,7 @@ static int runMidiTests()
         const double e0 = measure (1, 0, 6, "Stern-Reise 1/8, Oktave 0");
         const double k0 = measure (0, 0, 7, "Kosmos-Reise 1/4, Oktave 0");
         check (std::abs (q0 - 1.0) < 0.02 && std::abs (q1 - 1.0) < 0.02 && std::abs (e0 - 0.5) < 0.02,
-               "Stern-Reise bei 180 BPM: 1/4 = 1 Schlag, 1/8 = 1/2 Schlag, unabhaengig von der Master-Oktave");
+               "Stern-Reise (Natuerlich) bei 180 BPM: 1/4 = 1 Schlag, 1/8 = 1/2 Schlag, unabhaengig von der Master-Oktave");
         (void) k0;
     }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);

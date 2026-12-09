@@ -123,12 +123,6 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "dlgExport",    "Original: deine Noten. Response: die Antwort; Complete: beides mit den echten Abständen." },
         { "dlgTwoTracks", "Complete wird als zwei Spuren exportiert: deine Noten und die Antwort." },
         { "dlgThru",      "Deine eigenen Noten sind mit zu hören." },
-        // ---- MELODIE ----
-        { "meInMode",     "Original: deine Noten unverändert. Interpretation: nur die neue Melodie; Kombination: beides, die Melodie als zweite Stimme." },
-        { "meOrigVel",    "Kombination: Lautstärke deiner Originalnoten. Auf 0 werden sie gar nicht gesendet." },
-        { "meGenVel",     "Kombination: Lautstärke der erzeugten Melodie. Auf 0 wird sie gar nicht gesendet." },
-        { "meGenOct",     "Oktave der erzeugten Melodie gegenüber deiner Taste." },
-        { "meSeed",       "Gleicher Seed, gleiches Spiel, gleiche Einstellungen ergeben dieselbe Melodie." },
 
         // ---- STIMMEN ----
         { "vgMode",       "Wie die Stimmen zusammenspielen: alle zusammen, abwechselnd, nacheinander, als Ruf und Antwort oder schichtweise aufbauend." },

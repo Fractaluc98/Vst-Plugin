@@ -106,26 +106,6 @@ jobs:
         with:
           name: regression-dump
           path: reg
-      - name: Screenshots hochladen (auch auf Entwicklungszweigen)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: shots
-      - name: Screenshots von Entwicklungszweigen in Branch "screenshots-dev" ablegen
-        if: github.ref != 'refs/heads/main'
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          cd shots
-          rm -rf .git
-          git init -q
-          git config user.name "fractalkeys-ci"
-          git config user.email "ci@users.noreply.github.com"
-          git checkout -q -b screenshots-dev
-          git add *.png
-          git commit -q -m "Screenshots ${GITHUB_REF_NAME} ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screenshots-dev
       - name: Screenshots in Branch "screenshots" ablegen
         if: github.ref == 'refs/heads/main'
         env:

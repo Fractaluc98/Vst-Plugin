@@ -676,9 +676,6 @@ private:
 
     juce::TextButton modeButtons[3];
     juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
-    juce::TextButton melodyPageBtn { "MELODIE" };    // MELODIE (Ansicht 10): eigenes Modul, eigene Seite
-    juce::Rectangle<int> melPanels[4];               // Eingabe · Kombination/Ausgabe · Export · Live
-    int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;
     int page = 0;
     juce::Rectangle<int> tabBar;
     juce::Rectangle<int> midiLeds;
@@ -929,7 +926,7 @@ private:
     int dock = 0;                               // Werkzeug unten (aufklappbar): 0 zu, 1 ARP, 2 LFO
     // Seiten oben: 0 GENERATOR, 1 KOSMOS, 3 DIALOG, 4 STIMMEN (Hauptseiten) und 7 AKKORDE, 8 MATRIX, 9 EINSTELLUNGEN (ganze Seite)
     int view = 0;
-    int fullDock() const { return view == 7 ? 3 : view == 8 ? 4 : view == 9 ? 5 : view == 10 ? 6 : 0; }
+    int fullDock() const { return view == 7 ? 3 : view == 8 ? 4 : view == 9 ? 5 : 0; }
     juce::Rectangle<int> pageRect;
     std::vector<juce::Component*> pageFront;
     void layoutDockContent (int which, juce::Rectangle<int> rect, juce::Component& bg, std::vector<juce::Component*>& frontList);

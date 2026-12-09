@@ -373,3 +373,71 @@ Aufwand als grobe Größe: **S** etwa 1 Sitzung, **M** 2–3, **L** 4–6. Jede 
 - Der Bewerter ist eine gemeinsame Bibliothek für live und offline. Die MIDI-Sicherheit bleibt im bestehenden Live-Kern (`MelodyEngine.h`).
 - Varianten-Umschaltung am Taktanfang.
 - Keine Übernahme fremden Codes. Ideen aus der Recherche werden in eigenen Worten und mit eigenen Zahlen umgesetzt.
+
+---
+
+# Phase 0 – Ergebnis (9.12.2026, Zweig `dev/engine`, Commit `a2604c9`)
+
+Freigegeben vom Nutzer: Phase 0 und danach Phase A. Entscheidungen:
+- Host-Parameter nur für Modus, Eingriffsstärke, Mut und Seed.
+- Live-Zusatznoten später.
+- Die 74 bestehenden Zufallsstellen bleiben unverändert.
+
+## Umgesetzt
+
+| Paket | Ergebnis |
+|---|---|
+| 0.1 | `dev/engine` angelegt von `dev/voice-to-melody` (`ec07447`); Planungsdoku und beide Recherchen übernommen (Cherry-Pick, nur Doku). `main`, `dev/melody-engine`, `dev/voice-to-melody` unverändert. Release-Vorgehen für die Merge-Falle: Abschnitt 1 |
+| 0.2 | CI streng: Der Testjob darf nicht mehr scheitern, ohne den Lauf rot zu machen. Jede FAIL-Zeile oder eine fehlende Zeile „MIDI-Tests gesamt: alle bestanden“ = Fehler. REGDUMP-Abweichung = Fehler. Uploads/Screenshot-Ablage bleiben tolerant. Test-Downloads `test-*` erst nach bestandenen Tests. Neue Gesamt-Zusammenfassung am Ende der MIDI-Tests (die alte Zeile stand mitten im Lauf) |
+| 0.3 | Neuer Job „Windows-Pruefung“: REGDUMP unter Windows gegen die Mac-Referenz (Information), Plattform-Check (streng), Messbank |
+| 0.4 | `FractalKeysSnapshot --bench`: 9 Szenarien, je 2000 Blöcke à 512 Samples bei 48 kHz, Host 140 BPM; Zeit pro `processBlock` und Speicheranforderungen pro Block (eigener `operator new` nur im Test-Werkzeug) |
+| 0.5 | `src/core/Rng.h`: plattformfester, zustandsloser Zufall (Hash über Seed, Zweck, Position, Versuch; eigene Umrechnung, keine `std::*_distribution`). Test `tests/rng_test.cpp` mit festen Erwartungswerten; `--platform` prüft dieselben Werte im Plugin-Build |
+
+## Ergebnisse
+
+**Tests (CI, Lauf 48372422315):** Kern-Tests 55/55 lokal; MIDI-Tests gesamt alle bestanden (186 OK); REGDUMP Mac identisch mit der Referenz; Plattform-Check Windows **und** Mac identisch; Builds Windows/Mac grün.
+
+**Windows gegen Mac (REGDUMP, 129 Zeilen):**
+- **Identisch** (64 Zeilen): alle 274 Bassline-Presets (Pattern und MIDI), Akkord-Engine, Voicings, Rhythmen, Akkordlängen, Spannung, Evolve, Chaos, Geometrie-Formen, ARP-Richtungen, Melodie-Import, Reise.
+- **Verschieden** (65 Zeilen):
+  - KOSMOS (Klassisch, Stern, Torus, Coltrane, Messiaen, Kosmos-Reise): Tonfolge verschieden, Velocity gleich,
+  - Helix-Modus 0,
+  - Generator gewürfelt (`generator0/1`),
+  - ARP mit Zufall (`arp.steps1/2`),
+  - Generator-Zentrale (52 Zeilen).
+- **Bedeutung:** Alles, was mit gespeichertem Seed würfelt und dabei `std::*_distribution` nutzt, klingt unter Windows anders als auf dem Mac. Fest gespeicherte Inhalte (Presets, gezeichnete Pattern, Akkordfolgen) sind nicht betroffen.
+  - Praktisch relevant, wenn ein Projekt zwischen Cubase/Windows und Ableton/Mac wandert und dort neu gewürfelt oder ein seed-basiertes Modul abgespielt wird.
+  - Laut Freigabe wird an den 74 Stellen **nichts geändert**. Eine Umstellung wäre eine eigene Analyse mit Freigabe und würde die gespeicherten Seeds einer der beiden Plattformen ändern.
+
+**Messbank (Mittel / 99 % / Maximum in µs pro Block à 10,67 ms; Speicheranforderungen pro Block):**
+
+| Szenario | Windows | Mac (CI, Intel) | Alloc/Block (Mittel, max) |
+|---|---|---|---|
+| Leerlauf | 4,7 / 7,8 / 27,7 | 6,2 / 11,8 / 80,0 | 0 / 0 |
+| Bassline Hi-Tech 1 | 4,5 / 7,6 / 25,0 | 5,1 / 10,2 / 20,2 | 0 / 1 |
+| Lead gewürfelt | 4,3 / 6,3 / 18,3 | 4,6 / 7,2 / 13,1 | 0 / 0 |
+| KOSMOS | 11,4 / 22,7 / 37,5 | 16,0 / 62,6 / 414,5 | 20,5 / 45 |
+| AKKORDE + ARP | 37,2 / 54,3 / 168,9 | 46,3 / 84,1 / 263,6 | 148 / 215 |
+| DIALOG Gegenstimme | 4,6 / 6,5 / 21,0 | 5,3 / 10,1 / 75,3 | 1,5 / 15 |
+| STIMMEN (5) | 32,1 / 56,9 / 86,4 | 51,3 / 102,3 / 247,1 | 172 / 275 |
+| MELODIE Kombination | 7,8 / 15,7 / 38,4 | 8,1 / 18,0 / 44,0 | 0,17 / 1 |
+| Bassline + ZUSAMMENSPIEL + 2 LFOs | 6,7 / 16,6 / 36,9 | 7,4 / 20,8 / 514,5 | 0,4 / 5 |
+
+- **CPU:** Höchste mittlere Last 0,48 % eines Kerns pro Instanz (STIMMEN, Mac). Der schlechteste einzelne Block liegt bei 514 µs = 4,8 % der Blockdauer. Das ist unkritisch. Die Messung läuft ohne Host; Host-Werte (Cubase/Ableton, Fenster offen/zu) und RAM stehen noch aus.
+- **Speicheranforderungen im Audio-Thread:**
+  - Viele bei AKKORDE+ARP, STIMMEN, KOSMOS (bestehender Code, unverändert gelassen).
+  - Im Melodie-Szenario genau 1 pro Anschlag. Ursache ist die **bestehende** Akkord-Erkennung beim Anschlag (`updateDetectedChord` legt einen Vektor an), nicht der Melodie-Code.
+  - **Konsequenz für Phase A:** Die Abnahme „0 Speicheranforderungen im neuen Code“ wird mit eigenen Messpunkten nur um den neuen Code geprüft (Kern-Benchmark), nicht über den ganzen Block.
+
+## Übergang zu Phase A (geprüft)
+
+- **Ausgangszustand:**
+  - Zweig `dev/engine`, Commit `a2604c9`.
+  - CI-Lauf 48372422315 grün (Windows, Mac, Tests, Windows-Prüfung).
+  - Arbeitsverzeichnis sauber.
+- **Bezugsgrößen für die Abnahme in Phase A:**
+  - REGDUMP-Referenz (Mac) unverändert,
+  - Melody-Engine-Phase-1-Verhalten (MIDI-Tests),
+  - Messbank-Werte dieser Tabelle,
+  - Plattform-Check.
+- **Hinweis:** Der Job „Windows-Pruefung“ zeigt die 65 bekannten Abweichungen weiter als Information. Neue Abweichungen in neuen Engines würden über eigene Golden-Werte auf beiden Plattformen auffallen.

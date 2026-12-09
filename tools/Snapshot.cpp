@@ -756,6 +756,115 @@ static int runMidiTests()
         const auto vars = p.clipVariantsForUi();
         check (vars.size() == 3, "Variationen im Clip an: 3 Varianten fuer die Anzeige");
     }
+    {   // ===== Home/Base (9.12.): Bassline tonhöhenstabil – Ausgabe = Pianoroll = MIDI-Export =====
+        auto presetIndex = [] (const char* name) { const auto& v = psy::bassPresets(); for (size_t i = 0; i < v.size(); ++i) if (std::string (v[i].name) == name) return (int) i; return 0; };
+        auto setupBass = [&] (FractalKeysProcessor& p, int preset, int root)
+        {
+            fresh (p);
+            setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
+            p.loadBassPreset (preset);
+            p.setParamIndex ("root", root);
+            p.setParamIndex ("expLoops", 0);
+        };
+        auto exportPitches = [] (FractalKeysProcessor& p)
+        {
+            std::vector<std::pair<double, int>> ev;
+            const auto f = p.writeMidiFile();
+            juce::FileInputStream in (f);
+            juce::MidiFile mf; mf.readFrom (in);
+            for (int t = 0; t < mf.getNumTracks(); ++t)
+                for (auto* e : *mf.getTrack (t))
+                    if (e->message.isNoteOn()) ev.push_back ({ e->message.getTimeStamp(), e->message.getNoteNumber() });
+            std::sort (ev.begin(), ev.end());
+            std::vector<int> out; for (auto& x : ev) out.push_back (x.second);
+            return out;
+        };
+        const int flat = presetIndex ("Hi-Tech 1"), melodic = 3;
+        bool defaultOn = false;
+        { FractalKeysProcessor p; fresh (p); defaultOn = p.flag ("bassHome"); }
+        check (defaultOn, "Home: neue Instanz hat \"Taste startet nur\" an");
+        // Tasten C1, F#1 und eine Note ausserhalb der Skala; Grundton C und F#; flaches und melodisches Preset
+        struct Case { int preset; int root; int key; const char* name; };
+        const Case cases[] = { { flat, 0, 36, "Hi-Tech 1, Grundton C, Taste C1" },     { flat, 6, 42, "Hi-Tech 1, Grundton F#, Taste F#1" },
+                               { flat, 6, 36, "Hi-Tech 1, Grundton F#, Taste C1 (nicht in der Skala)" },
+                               { melodic, 0, 38, "melodisches Preset, Grundton C, Taste D1 (nicht in Phrygisch)" },
+                               { melodic, 6, 42, "melodisches Preset, Grundton F#, Taste F#1" } };
+        for (const auto& c : cases)
+        {
+            FractalKeysProcessor p; setupBass (p, c.preset, c.root);
+            const auto ex = exportPitches (p);
+            MidiRun r (p);
+            r.block ({ on (c.key) });
+            const int need = (int) ex.size() * 3;
+            for (int b = 0; b < 4000 && (int) r.onNotes.size() < need; ++b) r.block();
+            bool same = ! ex.empty() && (int) r.onNotes.size() >= need;
+            for (int i = 0; same && i < need; ++i) same = r.onNotes[(size_t) i] == ex[(size_t) i % ex.size()];
+            check (same, (std::string ("Home: ") + c.name + " -> Ausgabe = Pianoroll = Export, 3 Durchlaeufe identisch").c_str());
+            r.block ({ off (c.key) }); r.run (40);
+            check (r.sounding.empty(), (std::string ("Home: ") + c.name + " -> keine haengenden Noten").c_str());
+        }
+        // DAW-Loop: 5 Takte ab Takt 89, 150 BPM (Loop-Ende faellt auf eine Blockgrenze), Clip-Note C1, 10 Neustarts
+        // Neustart abwechselnd: Note-Off vor Note-On / Note-On vor Note-Off (ueberlappende Note) / beides im selben Block
+        {
+            FractalKeysProcessor p; setupBass (p, melodic, 6);
+            setFloat (p, "hostSync", 1.0f);
+            TestPlayHead ph; ph.bpm = 150.0; p.setPlayHead (&ph);
+            const int64_t spBeat = 19200, loopStart = 352 * spBeat, loopLen = 20 * spBeat;
+            const auto ex = exportPitches (p);
+            MidiRun r (p);
+            std::vector<std::vector<int>> loops;
+            for (int l = 0; l < 10; ++l)
+            {
+                ph.samples = loopStart;
+                r.reset();
+                const int kind = l % 3;
+                if (l == 0)           { r.block ({ on (36) }); ph.samples += 512; }
+                else if (kind == 0)   { r.block ({ off (36), on (36) }); ph.samples += 512; }
+                else if (kind == 1)   { r.block ({ on (36) }); ph.samples += 512; r.block ({ off (36) }); ph.samples += 512; }   // Off der alten Note kommt zu spaet
+                else                  { r.block ({ on (36), off (36) }); ph.samples += 512; }   // gleicher Zeitpunkt, falsche Reihenfolge
+                while (ph.samples < loopStart + loopLen) { r.block(); ph.samples += 512; }
+                loops.push_back (r.onNotes);
+            }
+            bool same = loops[0].size() >= ex.size() && loops[0].size() > 0;
+            for (size_t l = 1; l < loops.size(); ++l) same = same && loops[l] == loops[0];
+            bool matches = same;
+            for (size_t i = 0; matches && i < ex.size(); ++i) matches = loops[0][i] == ex[i];
+            check (same, "Home DAW-Loop: 10 Neustarts (Off/On, ueberlappend, gleicher Zeitpunkt) spielen jede Runde exakt dieselben Noten");
+            check (matches, "Home DAW-Loop: jede Runde beginnt exakt mit der Pianoroll (Clip-Note C1 transponiert nicht)");
+            r.block ({ off (36) }); ph.samples += 512; ph.playing = false; r.run (40);
+            check (r.sounding.empty(), "Home DAW-Loop: keine haengenden Noten");
+            p.setPlayHead (nullptr);
+        }
+        // Aus = bisheriges Verhalten: die Taste bestimmt den Grundton
+        {
+            auto firstNote = [&] (bool home, int key)
+            {
+                FractalKeysProcessor p; setupBass (p, flat, 0);
+                setFloat (p, "bassHome", home ? 1.0f : 0.0f);
+                MidiRun r (p); r.block ({ on (key) }); r.run (40);
+                return r.onNotes.empty() ? -1 : r.onNotes.front();
+            };
+            check (firstNote (false, 36) != firstNote (false, 43) && firstNote (true, 36) == firstNote (true, 43),
+                   "Home aus = Taste transponiert wie bisher; Home an = Taste transponiert nicht");
+        }
+        // Alte Projekte (ohne den neuen Parameter) behalten ihr Verhalten
+        {
+            FractalKeysProcessor a; fresh (a);
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+            bool removed = false;
+            if (xml != nullptr)
+                for (auto* c = xml->getFirstChildElement(); c != nullptr; c = c->getNextElement())
+                    if (c->getStringAttribute ("id") == "bassHome") { xml->removeChildElement (c, true); removed = true; break; }
+            juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            FractalKeysProcessor b; fresh (b); b.setStateInformation (old.getData(), (int) old.getSize());
+            check (removed && ! b.flag ("bassHome"), "Home: alte Projekte laden mit \"Taste startet nur\" aus (Verhalten unveraendert)");
+            juce::MemoryBlock cur; a.getStateInformation (cur);
+            FractalKeysProcessor c2; fresh (c2); c2.setStateInformation (cur.getData(), (int) cur.getSize());
+            check (c2.flag ("bassHome"), "Home: neue Projekte speichern und laden die Einstellung");
+        }
+    }
     return fails;
 }
 

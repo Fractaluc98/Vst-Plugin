@@ -89,6 +89,9 @@ public:
     psy::LeadSettings currentLeadSettings() const;
     bool isLead() const;
     bool isBass() const;
+    // Home/Base (9.12.): Bassline mit „Taste startet nur“ – die Taste steuert nur Start/Stop, die Tonhöhe kommt
+    // ausschließlich aus der Pianoroll (gleiche Grundstufe wie Anzeige und MIDI-Export), die Position aus der Song-Position.
+    bool homeBassActive (int mode) const;
     // Was wirklich gespielt/exportiert/angezeigt wird: Bassline mit 1/16 = einheitliche Standardlänge
     bool usesStandardBassLength() const;
     psy::Pattern outputPattern (const psy::Pattern& p) const;
@@ -318,7 +321,8 @@ public:
 
     // Anzeige
     std::atomic<int> playingStep { -1 };
-    std::atomic<int> liveCycleUi { -1 };   // Entwicklung live: welche Variante gerade klingt (-1 = Original), nur Anzeige
+    std::atomic<int> liveCycleUi { -1 };
+    std::array<uint8_t, 128> homeExtraOn {};   // Home: zusätzliche Note-Ons derselben Taste (überlappende Clip-Noten), Note-Offs werden damit verrechnet   // Entwicklung live: welche Variante gerade klingt (-1 = Original), nur Anzeige
     // Variationen sichtbar machen: Varianten, die beim Abspielen bzw. im MIDI-Clip anders klingen als die Pianoroll
     psy::Pattern liveCycleForUi (int c) const;
     std::vector<psy::Pattern> clipVariantsForUi() const;

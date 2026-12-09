@@ -88,6 +88,7 @@ static int runRegressionDump()
             p.prepareToPlay (48000.0, 512);
             rdSetF (p, "hostSync", 0.0f);
             rdSetF (p, "freeBpm", 140.0f);
+            rdSetF (p, "bassHome", 0.0f);   // Referenz = bisheriges Verhalten (siehe rdBase)
             p.setParamIndex ("module", mod);
             if (mod == 1) { rdSetF (p, "kosmosOn", 1.0f); p.setParamIndex ("arpMuster", variant == 0 ? 1 : variant == 1 ? 2 : 6); }
             else { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", variant); if (variant == 2) p.loadBassPreset (3); }
@@ -159,6 +160,7 @@ static void rdBase (FractalKeysProcessor& p)
     p.prepareToPlay (48000.0, 512);
     rdSetF (p, "hostSync", 0.0f);
     rdSetF (p, "freeBpm", 140.0f);
+    rdSetF (p, "bassHome", 0.0f);   // Referenz = bisheriges Verhalten „Taste transponiert“ (Home-Modus hat eigene MIDI-Tests)
 }
 
 static int runRegressionDumpPhase0()

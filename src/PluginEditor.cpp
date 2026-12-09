@@ -416,6 +416,11 @@ void StepView::paint (juce::Graphics& g)
                 g.setColour (amber.withAlpha (lc > 0 ? 1.0f : 0.7f));
                 g.drawRoundedRectangle (r, 3.0f, 1.3f);
             }
+        if (label.isEmpty() && proc.isBass() && proc.flag ("relChord"))   // versteckte Transposition sichtbar machen
+        {
+            label = juce::String::fromUTF8 ("ZUSAMMENSPIEL aktiv: Bass folgt der Akkordfolge – der Grundton wechselt mit den Akkorden");
+            any = true;
+        }
         if (label.isNotEmpty())
         {
             g.setColour (amber.withAlpha (any ? 0.9f : 0.5f));
@@ -1827,6 +1832,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     if (auto* tb = dynamic_cast<juce::Button*> (ctrls["expEvolve"].comp.get()))
         tb->onStateChange = [this] { stepView.repaint(); };
     addToggle ("liveEvolve", "Entwicklung live");
+    addToggle ("bassHome", "Taste startet nur");   // Home/Base: Bassline spielt immer die Pianoroll, die Taste startet/stoppt nur
 
     for (int i = 0; i < 3; ++i)
     {
@@ -5121,6 +5127,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
     for (auto* id : arpTopIds) showCtrl (id, false);
     for (auto* id : patIds)   showCtrl (id, genView);
+    showCtrl ("bassHome", genView && proc.isBass());
     stepsSwitch.setVisible (false);
     arpMoreButton.setVisible (false);
     for (auto* c : std::initializer_list<juce::Component*> { &arpBankBox, &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext, &arpPower })
@@ -5174,9 +5181,10 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         panelPattern = area.removeFromTop (112);
         auto r = panelPattern.reduced (12, 8).withTrimmedTop (20);
         auto toggles = r.removeFromLeft (560);
-        place ("patAuto", toggles.removeFromLeft (180).withTrimmedTop (22));
-        place ("patRetrig", toggles.removeFromLeft (180).withTrimmedTop (22));
-        place ("liveEvolve", toggles.removeFromLeft (180).withTrimmedTop (22));
+        place ("patAuto", toggles.removeFromLeft (140).withTrimmedTop (22));
+        place ("patRetrig", toggles.removeFromLeft (140).withTrimmedTop (22));
+        place ("liveEvolve", toggles.removeFromLeft (140).withTrimmedTop (22));
+        place ("bassHome", toggles.removeFromLeft (140).withTrimmedTop (22));   // nur bei Bassline sichtbar
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));
         place ("swing", r.removeFromLeft (80));
@@ -6042,6 +6050,7 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "expLoops",    "Wiederholungen: wie oft das Pattern im exportierten MIDI-Clip steht." },
         { "expEvolve",   "Variationen im Clip: an = jede Wiederholung des MIDI-Clips bekommt andere Töne (in der Pianoroll bernsteinfarben umrandet). Aus = der Clip spielt genau die Pianoroll." },
         { "liveEvolve",  "Entwicklung live: beim Spielen/Auto-Play laufen 8 Varianten nacheinander." },
+        { "bassHome",    "Taste startet nur: die Bassline spielt immer genau die Pianoroll – die Taste startet und stoppt nur, transponiert nichts. Aus = die Taste bestimmt den Grundton." },
     };
     if (id == "genJump")
         return U (cat == 1 ? "Melodie-Anteil: wie oft die Bassline nach oben in die Melodie springt."
@@ -6068,6 +6077,16 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
 
 void FractalKeysEditor::timerCallback()
 {
+    {   // ZUSAMMENSPIEL sichtbar: Taste leuchtet, sobald eine Funktion darin aktiv ist (z. B. Bass folgt der Akkordfolge)
+        const bool relOn = proc.param ("relKick") > 0 || proc.flag ("relChord") || proc.flag ("relDuo") || proc.param ("relEnergy") > 0;
+        if (relButton.getToggleState() != relOn)
+        {
+            relButton.setToggleState (relOn, juce::dontSendNotification);
+            relButton.setTooltip (relOn ? U ("ZUSAMMENSPIEL ist aktiv – mindestens eine Beziehung verändert die Ausgabe (z. B. Bass folgt der Akkordfolge). Klicken zum Ansehen/Ausschalten.")
+                                        : U ("Beziehungen: Bass und Kick, Bass folgt der Akkordfolge, Lead-Partner zur Bassline, Energieverlauf. Alles aus = wie bisher."));
+            stepView.repaint();
+        }
+    }
     {   // MIDI-LEDs: leuchten kurz nach, wenn Noten ein- oder ausgehen
         const auto in = proc.midiInCount.load (std::memory_order_relaxed), out = proc.midiOutCount.load (std::memory_order_relaxed);
         const int oldIn = ledInHold, oldOut = ledOutHold;

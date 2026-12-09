@@ -529,6 +529,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     for (int i = 0; i < psy::kMaxArpSteps; ++i)
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpS" + String (i) + "V", 1 }, "Step " + String (i + 1) + " Velocity",
                                                       NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
+    // ---- Home/Base (9.12.): Bassline – Taste startet nur, Tonhöhe = Pianoroll. Neue Instanzen an; alte Projekte laden „aus“ (siehe setStateInformation) ----
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "bassHome", 1 }, String::fromUTF8 ("Bassline: Taste startet nur (Home-Note fest)"), true));
 
     return l;
 }
@@ -946,6 +948,13 @@ int FractalKeysProcessor::exportBaseDegree() const
 // ============================================================================
 //  Pattern-Verwaltung (GUI-Thread)
 // ============================================================================
+bool FractalKeysProcessor::homeBassActive (int mode) const
+{
+    // nur der reine Pattern-Weg (Generator, Kategorie Bassline); andere Module behandeln die Taste selbst
+    return mode >= 2 && isBass() && flag ("bassHome") && ! generatorsActive() && ! dialogActive() && ! voicesActive()
+           && ! (kosmosActive() && ! arpEngaged() && ! progressionActive());
+}
+
 psy::Pattern FractalKeysProcessor::liveCycleForUi (int c) const
 {
     const juce::SpinLock::ScopedLockType sl (patternLock);
@@ -4746,6 +4755,12 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
 {
     lastInputNote = note;
 
+    // Home: dieselbe Taste noch einmal, bevor ihr Note-Off kam (DAW-Loop mit überlappender Note) -> Bassline läuft
+    // unverändert weiter; das spätere Note-Off der alten Note wird mit diesem Zähler verrechnet und stoppt nichts.
+    if (homeBassActive (mode) && note >= 0 && note < 128)
+        for (auto& h : held)
+            if (h.inNote == note) { if (homeExtraOn[(size_t) note] < 255) ++homeExtraOn[(size_t) note]; return; }
+
     // gleiche Taste nochmal ohne Note-Off -> erst loslassen
     for (auto& h : held)
         if (h.inNote == note) { handleNoteOff (note, sample, mode, channel); break; }
@@ -4867,6 +4882,7 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
 
 void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
 {
+    if (note >= 0 && note < 128 && homeExtraOn[(size_t) note] > 0) { --homeExtraOn[(size_t) note]; return; }   // Home: Note-Off einer überlappten Note
     held.erase (std::remove_if (held.begin(), held.end(), [note] (const HeldKey& h) { return h.inNote == note; }),
                 held.end());
     for (int n : directOut[(size_t) note]) directNoteOff (n, sample, channel);
@@ -4943,10 +4959,21 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             int idx;
             int base;
             int64_t cycle = 0;
-            if (autoPlay)
+            // Home/Base: Tonhöhe immer aus der Pianoroll (exportBaseDegree = Anzeige = MIDI-Export); bei laufender DAW
+            // folgt die Position der Song-Position -> jeder Loop-Durchlauf an derselben Stelle spielt exakt dieselben Noten.
+            const bool home = homeBassActive (mode);
+            if (autoPlay || (home && hostPlaying))
             {
                 idx = (int) (((k % len) + len) % len); // taktgenau zum Song
                 cycle = k >= 0 ? k / len : 0;
+                base = exportBaseDegree();
+            }
+            else if (home)
+            {
+                const int64_t pos = flag ("patRetrig") ? patIndex : k;   // ohne DAW-Wiedergabe: ab Tastendruck
+                idx = (int) (((pos % len) + len) % len);
+                cycle = pos >= 0 ? pos / len : 0;
+                ++patIndex;
                 base = exportBaseDegree();
             }
             else
@@ -5625,7 +5652,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
         else if (e.msg.isAllNotesOff() || e.msg.isAllSoundOff())
         {
-            held.clear(); latched.clear();
+            held.clear(); latched.clear(); homeExtraOn.fill (0);
             allNotesOff (t, channel);
             outEvents.push_back ({ t, 2, e.msg });
         }
@@ -5659,7 +5686,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
 void FractalKeysProcessor::resetLiveState()
 {
-    held.clear();
+    held.clear(); homeExtraOn.fill (0);
     latched.clear();
     arpRunning = progRunning = jRunning = hRunning = false;
     arpIndex = 0;
@@ -5783,6 +5810,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
             if (child.getProperty ("id").toString() == "module") hasModule = true;
             if (child.getProperty ("id").toString() == "progLenK") hasLenKnob = true;
         }
+        bool hasHome = false;
+        for (const auto& child : state) if (child.getProperty ("id").toString() == "bassHome") hasHome = true;
         apvts.replaceState (state);
         if (! hasModule)
         {
@@ -5791,6 +5820,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
             setParamIndex ("module", pg == 1 ? ModKosmos : pg == 3 ? ModDialog : pg == 4 ? ModVoices : ModGenerator);
         }
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
+        // Projekte von vor dem Home-Modus: Taste transponiert weiter wie bisher (kein unbemerkt anderes Verhalten)
+        if (! hasHome) setParamValue (apvts, "bassHome", 0.0f);
         // ältere Projekte: Chord-Length-Knob aus der alten Auswahl „Länge pro Akkord“ übernehmen (gleiche Länge wie vorher)
         if (! hasLenKnob) setParamValue (apvts, "progLenK", psy::chordplus::stepToKnob (psy::chordplus::stepOfOldChoice (param ("chordLen"))));
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");

@@ -58,6 +58,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "patRate",      "Notenwert pro Step; T = Triole." },
         { "expEvolve",    "An: Jede Wiederholung im MIDI-Clip bekommt andere Töne, in der Pianoroll bernsteinfarben umrandet. Aus: Der Clip spielt genau die Pianoroll." },
         { "liveEvolve",   "Beim Spielen laufen 8 Varianten nacheinander." },
+        { "bassHome",     "An: Die Bassline spielt immer genau die Pianoroll, die Taste startet und stoppt nur. Aus: Die Taste bestimmt den Grundton." },
         { "patAuto",      "Spielt das Pattern mit dem Song, ohne dass eine Taste gehalten wird." },
         { "lvStrength",   "Wie stark die Variation von deiner Melodie abweicht." },
         { "lvWhat",       "Was sich ändern darf: Töne, Rhythmus oder beides." },

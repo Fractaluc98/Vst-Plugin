@@ -441,3 +441,93 @@ Freigegeben vom Nutzer: Phase 0 und danach Phase A. Entscheidungen:
   - Messbank-Werte dieser Tabelle,
   - Plattform-Check.
 - **Hinweis:** Der Job „Windows-Pruefung“ zeigt die 65 bekannten Abweichungen weiter als Information. Neue Abweichungen in neuen Engines würden über eigene Golden-Werte auf beiden Plattformen auffallen.
+
+---
+
+# Phase A – Ergebnis (Dezember 2026, Zweig `dev/engine`)
+
+## Umgesetzt
+
+| Paket | Dateien | Inhalt |
+|---|---|---|
+| A1 | `src/core/Phrase.h` | Gemeinsames Notenformat (960 Ticks/Viertel, 24-Byte-Note mit Stimme, Herkunft, Chance, Stufe, Motiv, Gruppe), Stimmen/Rollen, Motive mit Transformationen, Herkunft (Engine, Seed, Variante A–D). Speicherformat v1 nur aus Ganzzahlen, tolerant für neuere Versionen. `PhraseBuffer` (feste Größe) und `PhraseExchange` (lock-freier Dreifachpuffer) für den Audio-Thread. |
+| A3 | `src/core/HarmonyContext.h`, `src/core/Exchange.h` | Harmonische Zeitachse fester Größe (bis 16 Akkorde): Beat- und Tick-Abfrage, Akkord-/Skalenton, Funktion, metrische Betonung, Kick-Raster. Neubau im Audio-Thread nur bei geänderter Signatur, ohne Speicheranforderung; lock-freie Kopie für die GUI. `melodyContextAt` nutzt ihn. |
+| A2 | `src/core/PhraseConvert.h` | Pattern ⇄ Phrase (mit `PatternExtras` verlustfrei), Einweg: NoteEvent, ArpEvent, Reise, Helix, Stimme (Sekunden über Tempo), Beat-Listen (Melodie-Aufnahme). |
+| A4 | `src/core/EngineApi.h` | `Request`/`Result`/`IEngine`, `Decision` mit Teilwerten und Begründungs-Codes, allgemeiner Bewerter mit Gewichten (Promille), `MelodyInterpretEngine` (Phase 1 offline über eine Phrase). |
+| A5 | `src/core/EngineSettings.h`, Processor | Host-Parameter `meProfile` (Bewahren/Interpretieren/Verwandeln), `meStrength`, `meCourage` (hinten angehängt; Seed = `meSeed`). Details (Gewichte) versioniert im Projektzustand `engSettings` – nur gespeichert, wenn geändert. Lock-freie Übergabe an den Audio-Thread. **Noch ohne Wirkung auf die Ausgabe.** |
+
+**Bewusste Abweichungen vom Plan (begründet):**
+- **A3:** Der HarmonyContext wird im Audio-Thread gebaut (ohne Speicheranforderung, nur bei Änderung), nicht im GUI-Thread. So ist er sofort konsistent, auch wenn die Akkordfolge aus dem Audio-Thread wechselt (Auto-Wechsel).
+- **A4:** `melody::rate()` bleibt unverändert und maßgeblich. Eine Zerlegung in einzelne Kriterien könnte auf ARM (Mac) durch FMA-Zusammenfassung der Gleitkomma-Ausdrücke minimal andere Werte liefern; Phase 1 wäre dann nicht mehr sicher bit-identisch. `explainMelody()` zerlegt den Wert nur zur Erklärung. Der allgemeine Bewerter ist für die neuen Engines ab Phase B gedacht.
+- **A5:** Modus = Profil, Eingriff skaliert innerhalb des Profils.
+
+## Zusatzpaket: Master Oktave und Master Volume
+
+**Ursachen:**
+- **Master Oktave:** `octShift` wurde nicht zentral angewendet, sondern von einzelnen Modulen selbst eingerechnet (Generator/Pattern, Generatoren, Helix, Reise, Stimmen-Spuren, Arp-Render). Dialog, Kosmos, Akkorde, Melodie und der Live-Arp aus gehaltenen Tasten rechneten ihn nicht ein.
+- **Master Volume:** Der Regler „Lautst.“ ist `previewVol` und steuert nur den eingebauten Vorhör-Klang (Audio). Ein externes Instrument wie Serum erreicht er nie.
+
+**Lösung (deine Entscheidung vom 9.12.):**
+- **Master Oktave (−12 bis +12):**
+  - Die Module rechnen `octShift` nicht mehr ein. Verschoben wird genau einmal: am Ausgang (`writeOutput`) und in allen MIDI-Exporten.
+  - Die Buchhaltung bleibt bei der Quell-Tonhöhe. Jede Quell-Note merkt sich die beim Note-On gesendete Tonhöhe, daher passt jedes Note-Off, auch wenn der Regler während gehaltener Noten bewegt wird.
+  - Halten zwei Quellen nach einem Oktav-Wechsel dieselbe gesendete Tonhöhe, wird sauber neu angeschlagen; das Note-Off kommt erst, wenn keine Quelle sie mehr hält.
+  - Töne außerhalb 0–127 werden nicht gesendet und haben auch kein Note-Off. Es gibt keine stille Oktavkorrektur.
+  - Die Pattern-Anzeige zeigt die Grundoktave; die Verschiebung steht am Oktav-Regler.
+- **Master MIDI-Vol (`masterVol`, neu):** CC7 auf allen Kanälen, auf denen FractalKeys spielt. Gesendet wird vor der ersten Note eines Kanals und danach nur bei Änderung; nach Neustart der Wiedergabe erneut. Standard „Aus“ sendet nichts.
+- **Master Velocity (`masterVel`, neu):** Skaliert die Anschlagstärke neuer Noten, live und im Export. Standard 100 % lässt die Nachrichten unverändert.
+- Vorhör-Lautstärke (`previewVol`) bleibt wie bisher.
+- **Serum:**
+  - Ob Serum auf CC7 ohne Zuweisung reagiert, ist im Host noch nicht geprüft. Falls nicht, im Serum-Master-Regler einmal MIDI-Learn auf CC7 setzen.
+  - Velocity wirkt nur, wenn sie im Patch auf die Lautstärke geht.
+- **Kompatibilität:**
+  - Projekte mit Oktave 0 klingen identisch.
+  - Projekte mit Oktave ≠ 0 verschieben jetzt **alle** Module. Das ist die gewünschte Korrektur, ändert aber den Klang von Dialog/Kosmos/Akkorden/Melodie in solchen Projekten.
+  - Host-Automationen des Oktav-Reglers beziehen sich auf den neuen Bereich (normierter Wert).
+
+## Ergebnisse
+
+**Tests:**
+- Kern-Tests lokal: 59/59 bestanden. Neu sind phrase, harmonycontext, phraseconvert und engineapi, dazu TSan/ASan für A1.
+- CI-Lauf 48391269620:
+  - MIDI-Tests gesamt bestanden (215 OK), inklusive aller bisherigen Phase-1-Melodie-Tests.
+  - REGDUMP auf dem Mac identisch mit der Referenz.
+  - Plattform-Check auf Windows und Mac identisch.
+  - Windows-Build grün.
+
+| Prüfung | Ergebnis |
+|---|---|
+| HarmonyContext = bisherige Akkordbestimmung | 120 000 Song-Positionen, 400 zufällige Folgen, alle Längen-Modi: 0 Abweichungen (exakt, ohne Toleranz) |
+| Pattern-Rundreise | alle 274 Bass-Presets × 3 Tonarten: exakt (822/822), musikalischer Inhalt auch ohne Extras |
+| Erklärung = Bewertung | 200 000 Kandidaten: Gesamtwert exakt `rate()`, Teilwerte passen |
+| Offline = Live (Melodie) | Kern: 180 Läufe identisch; Processor: 12 Noten live = offline |
+| Master Oktave | 9 Szenarien (Generator Noten/ARP/Bassline, Kosmos, Akkorde+ARP, Dialog, Stimmen, Melodie, 2 Kanäle) × alle 24 Werte −12…+12: exakt verschoben; Grenzen 0/127; Regler während der Wiedergabe bewegt: keine hängenden Noten; Export +24/nichts außerhalb |
+| Master MIDI-Vol | CC7 je benutztem Kanal vor der ersten Note, nur bei Änderung; Noten, Note-Offs, andere Controller unverändert |
+| Master Velocity | 50 %: alle Szenarien exakt halbe Anschlagstärke, gleiche Noten |
+| Projektzustand | unverändertes Projekt speichert kein `engSettings`; Speichern/Laden; alte Projekte ohne neue Parameter → Standardwerte |
+| Speicheranforderungen neuer Code | HarmonyContext Bau/Abfrage, PhraseBuffer, PhraseExchange: 0 (Zähler-Test); Bench pro Block unverändert gegenüber Phase 0 |
+
+**Windows gegen Mac:**
+- REGDUMP Windows zeigt dieselben 65 bekannten Abweichungen wie in Phase 0 (KOSMOS, Helix, Generator gewürfelt, arp.steps, Zentrale) und keine neuen.
+- Gefunden und behoben: Das Prüfwerkzeug brach unter Windows nach 25 Zeilen ab. Ursache war der Stack: Das Prozessor-Objekt ist um etwa 8 KB auf 126 KB gewachsen, und das Werkzeug legt mehrere davon lokal an. Der MSVC-Standard von 1 MB reichte nicht mehr. Das Werkzeug bekommt jetzt 16 MB. Das Plugin selbst ist nicht betroffen, weil der Host es auf dem Heap anlegt.
+
+**Messbank (Mittel / 99 % / Max µs, Mac-CI):**
+- Leerlauf 6,1/20,9/63,8
+- Bassline 6,7/26,0/123
+- KOSMOS 12,0/27,9/48,1
+- AKKORDE+ARP 43,4/87,3/167
+- DIALOG 6,6/26,3/98,4
+- STIMMEN 43,7/89,3/280
+- MELODIE 7,5/27,2/33,9
+- Bassline+ZUSAMMENSPIEL 6,2/17,2/36,8
+- Höchste Last 0,41 % CPU (Phase 0: 0,48 %), schlechtester Block 280 µs (Phase 0: 514 µs). Innerhalb der Phase-0-Grenzen.
+- Speicheranforderungen pro Block unverändert (Melodie 0,17 = bestehende Akkord-Erkennung).
+
+**CI-Änderung:**
+- Für `dev/engine` wird kein Test-Download (Release) mehr angelegt. Grund: Laut Vorgabe gibt es kein Release ohne Freigabe.
+
+## Offen
+- Hörtest und Host-Test (Cubase/Ableton): Master-Oktave in allen Modulen, CC7 mit Serum (MIDI-Learn nötig?), Kopfzeile.
+- Host-Messungen (CPU/RAM mit offenem Fenster) stehen weiter aus.
+- Phrase/HarmonyContext werden in Phase A nur von der Melodie genutzt; `PhraseExchange` im Audio-Pfad erst ab Phase B/D.
+- Merge-Falle `main` (Revert `458d191`) besteht weiter.

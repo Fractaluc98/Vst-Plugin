@@ -3515,10 +3515,10 @@ void FractalKeysEditor::resized()
         place ("noteLen", row1.removeFromLeft (60));
         place ("octShift", row1.removeFromLeft (54));
         place ("densAll", row1.removeFromLeft (54));   // Phase 11
-        place ("inRoot", row1.removeFromLeft (96).withTrimmedLeft (6));
+        place ("inRoot", row1.removeFromLeft (110).withTrimmedLeft (6));
 
         place ("previewVol", row1.removeFromRight (52));
-        auto pv = row1.removeFromRight (80);
+        auto pv = row1.removeFromRight (76);
         place ("preview", pv.withTrimmedTop (18));
         place ("masterVel", row1.removeFromRight (54));   // Master Velocity
         place ("masterVol", row1.removeFromRight (54));   // Master MIDI-Lautstärke (CC7)

@@ -1645,6 +1645,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->updateText();
     }
     addKnob ("previewVol", "Lautst.");
+    addKnob ("masterVol", "MIDI-Vol");   // Master: CC7 (−1 = aus)
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["masterVol"].comp.get()))
+    {
+        sl->textFromValueFunction = [] (double v) { return v < 0.0 ? juce::String ("Aus") : juce::String (juce::roundToInt (v)); };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.containsAnyOf ("0123456789") ? t.getDoubleValue() : -1.0; };
+        sl->updateText();
+    }
+    addKnob ("masterVel", "Velocity");   // Master: Velocity-Skalierung
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["masterVel"].comp.get()))
+    {
+        sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("0123456789").getDoubleValue() / 100.0; };
+        sl->updateText();
+    }
 
     const char* modeNames[] = { "NOTEN", "AKKORDE", "PATTERN" };
     for (int i = 0; i < 3; ++i)
@@ -3496,17 +3510,19 @@ void FractalKeysEditor::resized()
         auto row1 = h.removeFromTop (58);
         row1.removeFromLeft (190);
         place ("root", row1.removeFromLeft (100).withTrimmedRight (8));
-        place ("scale", row1.removeFromLeft (172).withTrimmedRight (8));
-        place ("keymap", row1.removeFromLeft (132).withTrimmedRight (14));
-        place ("noteLen", row1.removeFromLeft (70));
-        place ("octShift", row1.removeFromLeft (60));
-        place ("densAll", row1.removeFromLeft (60));   // Phase 11
-        place ("inRoot", row1.removeFromLeft (112).withTrimmedLeft (8));
+        place ("scale", row1.removeFromLeft (140).withTrimmedRight (8));   // Master-Regler: etwas schmaler
+        place ("keymap", row1.removeFromLeft (114).withTrimmedRight (10));
+        place ("noteLen", row1.removeFromLeft (60));
+        place ("octShift", row1.removeFromLeft (54));
+        place ("densAll", row1.removeFromLeft (54));   // Phase 11
+        place ("inRoot", row1.removeFromLeft (96).withTrimmedLeft (6));
 
-        place ("previewVol", row1.removeFromRight (56));
-        auto pv = row1.removeFromRight (90);
+        place ("previewVol", row1.removeFromRight (52));
+        auto pv = row1.removeFromRight (80);
         place ("preview", pv.withTrimmedTop (18));
-        place ("channel", row1.removeFromRight (56));
+        place ("masterVel", row1.removeFromRight (54));   // Master Velocity
+        place ("masterVol", row1.removeFromRight (54));   // Master MIDI-Lautstärke (CC7)
+        place ("channel", row1.removeFromRight (52));
 
         // ---- Reihe 2: Modus & Presets ----
         h.removeFromTop (4);
@@ -6207,7 +6223,9 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "helixDens",   "Dichte: Anteil der Schritte mit Note (Zählzeiten fast immer)." },
         { "helixVel",    "Velocity-Welle: die Lautstärke folgt der Drehung der Helix (eine Umdrehung pro Takt)." },
         { "helixRProb",  "Rhythmus-Chance: wie viele Schritte im Rhythmus angeschlagen werden." },
-        { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
+        { "octShift",    "Oktave: verschiebt die gesamte MIDI-Ausgabe aller Module um ganze Oktaven (−12 bis +12)." },
+        { "masterVol",   "MIDI-Vol: sendet CC7 (Lautstärke) an das externe Instrument. Aus = nichts senden." },
+        { "masterVel",   "Velocity: skaliert die Anschlagstärke aller neuen Noten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
         { "chordInv",    "Umkehrung: welcher Akkordton unten liegt – gleiche Töne, andere Klangfarbe." },

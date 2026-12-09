@@ -69,7 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { "noteLen", 1 }, String::fromUTF8 ("Notenlänge"),
                                                   NormalisableRange<float> (10.0f, 200.0f, 1.0f), 100.0f,
                                                   AudioParameterFloatAttributes().withLabel ("%")));
-    integer ("octShift", "Oktave verschieben", -2, 2, 0);
+    integer ("octShift", "Oktave verschieben", -12, 12, 0);   // Master Oktave: zentral am Ausgang (writeOutput + Exporte)
     real ("previewVol", "Vorhör-Lautstärke", 0.0f, 1.0f, 0.6f);
 
     // Akkorde
@@ -538,6 +538,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("meOrigVel", "Melodie: Anteil Original", 0.0f, 1.0f, 0.8f);
     real ("meGenVel", "Melodie: Anteil Melodie", 0.0f, 1.0f, 1.0f);
     integer ("meSeed", "Melodie: Seed", 1, 999, 1);
+    // ---- MASTER (hinten angehängt): MIDI-Lautstärke als CC7 (−1 = aus, Standard) und Velocity-Skalierung neuer Noten ----
+    integer ("masterVol", "Master: MIDI-Lautstärke (CC7)", -1, 127, -1);
+    real ("masterVel", "Master: Velocity", 0.0f, 1.0f, 1.0f);
 
     return l;
 }
@@ -549,6 +552,8 @@ FractalKeysProcessor::FractalKeysProcessor()
 {
     // MELODIE: feste Speicher jetzt anlegen (im Audio-Thread wird nichts mehr angefordert)
     melProgBuf.reserve ((size_t) maxProg);
+    for (auto& row : outPitch) row.fill (-1);
+    ccSent.fill (-1);
     (void) psy::melody::chordShapes();
     // Generator-Parameter für die schnelle Änderungs-Erkennung (kein String-Vergleich im Audio-Thread)
     for (auto* prm : getParameters())
@@ -624,6 +629,22 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
     preview.prepare (sampleRate);
     pendingOns.reserve (256);
     pendingOffs.reserve (256);
+    for (auto& c : ccSent) if (c >= 0) c = -2;   // Master MIDI-Lautstärke nach Neustart der Wiedergabe erneut senden
+}
+
+// Master Oktave für Exporte: wie am Live-Ausgang (writeOutput); −1 = außerhalb 0..127, wird nicht exportiert
+int FractalKeysProcessor::masterNote (int note) const
+{
+    const int o = note + 12 * param ("octShift");
+    return (o < 0 || o > 127) ? -1 : o;
+}
+
+// Master Velocity für Exporte: gleiche Rundung wie live (erst auf 7 Bit, dann skalieren)
+juce::uint8 FractalKeysProcessor::masterVelocity (float vel) const
+{
+    const auto v8 = juce::MidiMessage::floatValueToMidiByte (vel);
+    const float k = value ("masterVel");
+    return k >= 1.0f ? v8 : (juce::uint8) juce::jlimit (1, 127, (int) std::lround ((float) v8 * k));
 }
 
 // Werte lesen – mit LFO-Modulation, wenn ein LFO auf diesen Regler gezogen wurde
@@ -944,14 +965,14 @@ int FractalKeysProcessor::baseOctave() const
         case Category::FastMelody: base = 4; break;
         default:                   base = 3; break;
     }
-    return base + param ("octShift");
+    return base;   // Master Oktave wird zentral am Ausgang verschoben (masterNote), nicht mehr pro Modul
 }
 
 int FractalKeysProcessor::exportBaseDegree() const
 {
     // Cubase/Ableton-Zählung: C3 = MIDI 60 -> Oktave o beginnt bei MIDI 12 * (o + 2)
     // Pattern-Bassline: Anzeige, Vorhören und MIDI-Clip in Oktave 1 (C1), keine automatische Verschiebung
-    const int oct = isBass() ? 1 + param ("octShift") : baseOctave();
+    const int oct = isBass() ? 1 : baseOctave();   // ohne Master Oktave (zentral am Ausgang)
     return (oct + 2) * currentKey().size();
 }
 
@@ -4045,9 +4066,11 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     {
         const double on  = n.startSteps * unitBeats * ppq;
         const double off = (n.startSteps + n.lengthSteps) * unitBeats * ppq;   // Notenlänge ist schon eingerechnet (Glide-Noten überlappen)
-        auto mOn = juce::MidiMessage::noteOn (ch, n.note, n.velocity);
+        const int xn = masterNote (n.note);
+        if (xn < 0) continue;   // Master Oktave: außerhalb des MIDI-Bereichs nicht exportieren
+        auto mOn = juce::MidiMessage::noteOn (ch, xn, masterVelocity (n.velocity));
         mOn.setTimeStamp (on);
-        auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+        auto mOff = juce::MidiMessage::noteOff (ch, xn);
         mOff.setTimeStamp (std::max (on + 1.0, off));
         seq.addEvent (mOn);
         seq.addEvent (mOff);
@@ -4065,8 +4088,10 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         for (auto& n : psy::midiexport::cleanNotes (duoNotes))
         {
             const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
-            auto mOn = juce::MidiMessage::noteOn (dch, n.note, n.velocity); mOn.setTimeStamp (on);
-            auto mOff = juce::MidiMessage::noteOff (dch, n.note); mOff.setTimeStamp (std::max (on + 1.0, off));
+            const int xn = masterNote (n.note);
+            if (xn < 0) continue;
+            auto mOn = juce::MidiMessage::noteOn (dch, xn, masterVelocity (n.velocity)); mOn.setTimeStamp (on);
+            auto mOff = juce::MidiMessage::noteOff (dch, xn); mOff.setTimeStamp (std::max (on + 1.0, off));
             seq2.addEvent (mOn); seq2.addEvent (mOff);
         }
         seq2.sort(); seq2.updateMatchedPairs();
@@ -4123,9 +4148,11 @@ juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<ju
         for (auto& n : psy::midiexport::cleanNotes (kept))
         {
             const double on = n.startSteps * ppq, off = (n.startSteps + n.lengthSteps) * ppq;
-            auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.velocity));
+            const int xn = masterNote (n.note);
+            if (xn < 0) continue;
+            auto mOn = juce::MidiMessage::noteOn (ch, xn, masterVelocity (juce::jlimit (1.0f / 127.0f, 1.0f, n.velocity)));
             mOn.setTimeStamp (on);
-            auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+            auto mOff = juce::MidiMessage::noteOff (ch, xn);
             mOff.setTimeStamp (std::max (on + 1.0, off));
             seq.addEvent (mOn);
             seq.addEvent (mOff);
@@ -5029,7 +5056,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 // Andere Tasten transponieren es tonleitereigen, eine Oktave höher = +1 Oktave.
                 base = exportBaseDegree() + (keys.back().degree - 5 * n);
                 // Bassline: gespielte Taste = Ausgabe-Oktave (C1 in Cubase gespielt -> Bass auf C1), keine automatische Verschiebung
-                if (isBass()) base = keys.back().degree + param ("octShift") * n;
+                if (isBass()) base = keys.back().degree;   // Master Oktave zentral am Ausgang
             }
             const Pattern& playPat = (flag ("liveEvolve") && ! audioCycles.empty())
                                          ? audioCycles[(size_t) (cycle % (int64_t) audioCycles.size())]
@@ -5764,6 +5791,26 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
 {
     const int last = std::max (0, numSamples - 1);
     midi.clear();
+    // Master Oktave (zentral für alle Module): die Buchhaltung bleibt bei der Quell-Tonhöhe, outPitch merkt sich die beim
+    // Note-On wirklich gesendete Tonhöhe -> Note-Off immer passend, auch wenn der Regler dazwischen bewegt wird.
+    // Außerhalb 0..127 wird die Note nicht gesendet (keine stille Oktavkorrektur), ihr Note-Off entfällt ebenso.
+    const int shift = 12 * param ("octShift");
+    const float velScale = value ("masterVel");
+    const int ccVol = param ("masterVol");
+    const auto offFor = [&] (int c, int n, int s)
+    {
+        const int o = outPitch[(size_t) c][(size_t) n];
+        if (o >= 0) midi.addEvent (juce::MidiMessage::noteOff (c + 1, o), s);
+        outPitch[(size_t) c][(size_t) n] = -1;
+    };
+    // Master MIDI-Lautstärke: CC7 nur bei Änderung, nur auf Kanälen, auf denen FractalKeys spielt
+    if (ccVol >= 0)
+        for (int c = 0; c < 16; ++c)
+            if (ccSent[(size_t) c] != -1 && ccSent[(size_t) c] != ccVol)
+            {
+                midi.addEvent (juce::MidiMessage::controllerEvent (c + 1, 7, ccVol), 0);
+                ccSent[(size_t) c] = (int16_t) ccVol;
+            }
 
     if (killAll)
     {
@@ -5771,7 +5818,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             for (int n = 0; n < 128; ++n)
                 if (outActive[(size_t) c][(size_t) n] > 0)
                 {
-                    midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), 0);
+                    offFor (c, n, 0);
                     outActive[(size_t) c][(size_t) n] = 0;
                 }
         if (sendPanicCC)
@@ -5787,9 +5834,25 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             const int c = juce::jlimit (1, 16, m.getChannel()) - 1, n = m.getNoteNumber();
             auto& a = outActive[(size_t) c][(size_t) n];
             if (a > 0)   // klingt schon -> sauber neu anschlagen statt doppeltem Note-On
-                midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), s);
+                offFor (c, n, s);
             if (a < 255) ++a;
-            midi.addEvent (m, s);
+            const int o = n + shift;
+            if (o < 0 || o > 127) { outPitch[(size_t) c][(size_t) n] = -1; continue; }   // nicht darstellbar: nicht senden
+            outPitch[(size_t) c][(size_t) n] = (int16_t) o;
+            if (ccVol >= 0 && ccSent[(size_t) c] != ccVol)
+            {
+                midi.addEvent (juce::MidiMessage::controllerEvent (c + 1, 7, ccVol), s);
+                ccSent[(size_t) c] = (int16_t) ccVol;
+            }
+            else if (ccVol < 0 && ccSent[(size_t) c] == -1)
+                ccSent[(size_t) c] = -2;   // Kanal benutzt: wird MIDI-Vol später eingeschaltet, sofort CC7 senden
+            if (shift == 0 && velScale >= 1.0f)
+                midi.addEvent (m, s);   // Standardwerte: exakt die bisherige Nachricht
+            else
+            {
+                const int v = velScale >= 1.0f ? (int) m.getVelocity() : juce::jlimit (1, 127, (int) std::lround ((float) m.getVelocity() * velScale));
+                midi.addEvent (juce::MidiMessage::noteOn (c + 1, o, (juce::uint8) v), s);
+            }
         }
         else if (m.isNoteOff())
         {
@@ -5797,7 +5860,11 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             auto& a = outActive[(size_t) c][(size_t) n];
             if (a == 0) continue;           // Note-Off ohne Note-On: weglassen
             if (--a > 0) continue;          // eine andere Quelle hält die Note noch
-            midi.addEvent (m, s);
+            const int o = outPitch[(size_t) c][(size_t) n];
+            outPitch[(size_t) c][(size_t) n] = -1;
+            if (o < 0) continue;            // Note war nicht darstellbar und wurde nie gesendet
+            if (o == n) midi.addEvent (m, s);
+            else midi.addEvent (juce::MidiMessage::noteOff (c + 1, o, (juce::uint8) m.getVelocity()), s);
         }
         else
             midi.addEvent (m, s);
@@ -5814,7 +5881,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
                                + (genSounding[(size_t) c][(size_t) n] ? 1 : 0);
             if (owners == 0)
             {
-                midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), last);
+                offFor (c, n, last);
                 a = 0;
             }
             else if (a > owners)
@@ -6177,9 +6244,11 @@ juce::File FractalKeysProcessor::writeMelodyMidiFile() const
         {
             if (n.generated != (kind == 1)) continue;
             const double on = n.start * ppq, off = (n.start + n.length) * ppq;
-            auto mOn = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.vel));
+            const int xn = masterNote (n.note);
+            if (xn < 0) continue;
+            auto mOn = juce::MidiMessage::noteOn (ch, xn, masterVelocity (juce::jlimit (1.0f / 127.0f, 1.0f, n.vel)));
             mOn.setTimeStamp (on);
-            auto mOff = juce::MidiMessage::noteOff (ch, n.note);
+            auto mOff = juce::MidiMessage::noteOff (ch, xn);
             mOff.setTimeStamp (std::max (on + 1.0, off));
             seq.addEvent (mOn);
             seq.addEvent (mOff);
@@ -6465,9 +6534,11 @@ juce::File FractalKeysProcessor::writeVoiceMidiFile() const
     for (auto& n : notes)
     {
         const double on = n.start * beatsPerSec * ppq, off = (n.start + n.length) * beatsPerSec * ppq;
-        auto a = juce::MidiMessage::noteOn (ch, n.note, juce::jlimit (1.0f / 127.0f, 1.0f, n.vel));
+        const int xn = masterNote (n.note);
+        if (xn < 0) continue;
+        auto a = juce::MidiMessage::noteOn (ch, xn, masterVelocity (juce::jlimit (1.0f / 127.0f, 1.0f, n.vel)));
         a.setTimeStamp (on);
-        auto b = juce::MidiMessage::noteOff (ch, n.note);
+        auto b = juce::MidiMessage::noteOff (ch, xn);
         b.setTimeStamp (std::max (on + 1.0, off));
         seq.addEvent (a); seq.addEvent (b);
         endTick = std::max (endTick, off);

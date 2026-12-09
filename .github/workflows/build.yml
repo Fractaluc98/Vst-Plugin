@@ -234,7 +234,7 @@ jobs:
   test-release:
     name: Test-Download (Entwicklungszweig)
     needs: [windows, mac, snapshot]
-    if: startsWith(github.ref, 'refs/heads/dev/')
+    if: startsWith(github.ref, 'refs/heads/dev/') && github.ref != 'refs/heads/dev/engine'   # dev/engine: kein Test-Download ohne Freigabe
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

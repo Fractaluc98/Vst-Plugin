@@ -345,6 +345,8 @@ public:
     double stepLengthBeats (const juce::String& rateParamId) const;
     int exportBaseDegree() const;
     int baseOctave() const;
+    int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
+    juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
     float noteLengthFactor() const;
 
     // MIDI-Import, Variieren, Presets (GUI-Thread)
@@ -676,6 +678,8 @@ private:
     // Buchhaltung über alles, was wirklich an den Synth rausgeht (pro Kanal und Note).
     // Garantiert: zu jedem Note-On kommt genau ein Note-Off, nie ein doppeltes Note-On.
     std::array<std::array<uint8_t, 128>, 16> outActive {};
+    std::array<std::array<int16_t, 128>, 16> outPitch {};   // Master Oktave: gesendete Tonhöhe je Quell-Note (−1 = nicht gesendet), im Konstruktor auf −1
+    std::array<int16_t, 16> ccSent {};                      // Master MIDI-Lautstärke: zuletzt gesendeter CC7 je Kanal (−1 = Kanal noch nicht benutzt)
     std::atomic<bool> panicRequest { false }, flushRequest { false };
     bool wasBypassed = false;
     void resetLiveState();

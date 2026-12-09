@@ -7,6 +7,7 @@
 #include "../src/core/NoteEdit.h"
 #include "../src/core/Rng.h"
 #include <cstdio>
+#include <map>
 #include <set>
 #include <functional>
 #include <cstdlib>
@@ -1361,6 +1362,170 @@ static int runMidiTests()
             big.deleteFile();
         }
         wavFile.deleteFile();
+    }
+    // ---------------- MASTER OKTAVE und MASTER MIDI-LAUTSTÄRKE (zentral am Ausgang) ----------------
+    {
+        struct Ev { int ch, note, val; char kind; };   // 'n' Note-On, 'f' Note-Off, 'c' Controller (note = CC-Nummer)
+        using Setup = std::function<void (FractalKeysProcessor&)>;
+        using Input = std::function<std::vector<juce::MidiMessage> (int)>;
+        const int blocks = 500;
+        auto held = [&] (int note) -> Input { return [=] (int b) { std::vector<juce::MidiMessage> v; if (b == 2) v.push_back (on (note)); if (b == blocks - 60) v.push_back (off (note)); return v; }; };
+        auto chordIn = [&] (std::vector<int> ns) -> Input { return [=] (int b) { std::vector<juce::MidiMessage> v; for (int n : ns) { if (b == 2) v.push_back (on (n)); if (b == blocks - 60) v.push_back (off (n)); } return v; }; };
+        Input playing = [&] (int b)
+        {
+            std::vector<juce::MidiMessage> v;
+            static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54 };
+            if (b < blocks - 60) { if (b % 6 == 0) v.push_back (on (seq[(b / 6) % 8])); if (b % 6 == 5) v.push_back (off (seq[(b / 6) % 8])); }
+            return v;
+        };
+        // läuft eine Szenario-Instanz durch; extra wird vor jedem Block aufgerufen (Regler während der Wiedergabe bewegen)
+        auto runSc = [&] (const Setup& setup, const Input& in, const std::function<void (FractalKeysProcessor&, int)>& extra)
+        {
+            std::vector<Ev> out;
+            FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+            TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+            setup (p);
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int b = 0; b < blocks; ++b)
+            {
+                if (extra) extra (p, b);
+                juce::MidiBuffer midi;
+                for (auto& m : in (b)) midi.addEvent (m, 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOn()) out.push_back ({ m.getChannel(), m.getNoteNumber(), m.getVelocity(), 'n' });
+                    else if (m.isNoteOff()) out.push_back ({ m.getChannel(), m.getNoteNumber(), 0, 'f' });
+                    else if (m.isController()) out.push_back ({ m.getChannel(), m.getControllerNumber(), m.getControllerValue(), 'c' });
+                }
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            return out;
+        };
+        // kein Note-On ohne Note-Off, kein doppeltes Note-On, alles im MIDI-Bereich, am Ende nichts hängend
+        auto clean = [] (const std::vector<Ev>& ev)
+        {
+            std::set<std::pair<int, int>> snd;
+            for (auto& e : ev)
+            {
+                if (e.kind == 'n') { if (e.note < 0 || e.note > 127 || snd.count ({ e.ch, e.note })) return false; snd.insert ({ e.ch, e.note }); }
+                if (e.kind == 'f') { if (! snd.count ({ e.ch, e.note })) return false; snd.erase ({ e.ch, e.note }); }
+            }
+            return snd.empty();
+        };
+        auto onsOf = [] (const std::vector<Ev>& ev) { std::vector<Ev> r; for (auto& e : ev) if (e.kind == 'n') r.push_back (e); return r; };
+        const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+        struct Sc { const char* name; Setup setup; Input in; };
+        std::vector<Sc> sc {
+            { "Generator Noten (Taste)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); }, chordIn ({ 54, 58, 61 }) },
+            { "Generator ARP", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 1.0f); }, chordIn ({ 54, 58, 61 }) },
+            { "Generator Bassline Hi-Tech 1 (Pattern)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); }, held (54) },
+            { "KOSMOS", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); }, held (54) },
+            { "AKKORDE mit Folge + ARP", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression (prog); setFloat (p, "arpOn", 1.0f); }, held (54) },
+            { "DIALOG Gegenstimme", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModDialog); p.setParamIndex ("dlgMode", 2); }, held (54) },
+            { "STIMMEN", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModVoices); for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 1.0f); }, held (54) },
+            { "MELODIE Kombination", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog); }, playing },
+            { "Bassline + Lead-Partner (2 Kanaele)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); setFloat (p, "relDuo", 1.0f); }, held (54) },
+        };
+        int octBad = 0, octChecked = 0;
+        for (auto& c : sc)
+        {
+            const auto base = runSc (c.setup, c.in, {});
+            const auto b0 = onsOf (base);
+            bool cc7 = false; for (auto& e : base) if (e.kind == 'c' && e.note == 7) cc7 = true;
+            check (! b0.empty() && clean (base) && ! cc7, (std::string ("Master Standard: ") + c.name + " spielt, sauber, kein CC7").c_str());
+            // gesamter Bereich -12..+12: jede Note genau um k Oktaven verschoben, nicht darstellbare fehlen, sonst identisch
+            for (int k = -12; k <= 12; ++k)
+            {
+                if (k == 0) continue;
+                const auto ev = runSc ([&] (FractalKeysProcessor& p) { c.setup (p); setFloat (p, "octShift", (float) k); }, c.in, {});
+                std::vector<Ev> expect;
+                for (auto& e : b0) if (e.note + 12 * k >= 0 && e.note + 12 * k <= 127) expect.push_back ({ e.ch, e.note + 12 * k, e.val, 'n' });
+                const auto got = onsOf (ev);
+                bool same = got.size() == expect.size() && clean (ev);
+                for (size_t i = 0; same && i < got.size(); ++i)
+                    same = got[i].ch == expect[i].ch && got[i].note == expect[i].note && got[i].val == expect[i].val;
+                ++octChecked;
+                if (! same) { ++octBad; std::printf ("      Master Oktave %+d bei %s: %zu statt %zu Noten oder falsche Tonhoehe\n", k, c.name, got.size(), expect.size()); }
+            }
+        }
+        check (octBad == 0, ("Master Oktave -12..+12: alle Module exakt verschoben, Note-Offs sauber (" + std::to_string (octChecked) + " Laeufe)").c_str());
+        {   // Grenzen: 127 bzw. 0 + Verschiebung außerhalb -> weder Note-On noch Note-Off; 115 + 1 Oktave = 127
+            auto edge = [&] (int note, int k)
+            {
+                return runSc ([k] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); setFloat (p, "octShift", (float) k); }, held (note), {});
+            };
+            const auto hi = edge (127, 1), lo = edge (0, -1), top = edge (115, 1), bot = edge (12, -1);
+            check (hi.empty() && lo.empty(), "Master Oktave: Noten ausserhalb 0..127 werden nicht gesendet (kein Note-On, kein Note-Off)");
+            check (onsOf (top).size() == 1 && onsOf (top)[0].note == 127 && clean (top), "Master Oktave: 115 + 1 Oktave = 127, sauber beendet");
+            check (onsOf (bot).size() == 1 && onsOf (bot)[0].note == 0 && clean (bot), "Master Oktave: 12 - 1 Oktave = 0, sauber beendet");
+        }
+        {   // Regler waehrend gehaltener Noten bewegen: Note-Off immer auf der gesendeten Tonhoehe, nichts haengt
+            for (auto& c : sc)
+            {
+                const auto ev = runSc (c.setup, c.in, [] (FractalKeysProcessor& p, int b) { if (b % 37 == 0) setFloat (p, "octShift", (float) ((b / 37) % 7 - 3)); });
+                check (clean (ev), (std::string ("Master Oktave waehrend der Wiedergabe bewegt: ") + c.name + " ohne haengende Noten").c_str());
+            }
+        }
+        {   // Export: gleiche Verschiebung wie live (Bassline-Preset, ohne Zufall)
+            auto exportNotes = [&] (int k)
+            {
+                FractalKeysProcessor p; fresh (p);
+                p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); setFloat (p, "octShift", (float) k);
+                std::vector<int> ns;
+                juce::FileInputStream in (p.writeMidiFile());
+                juce::MidiFile mf; if (in.openedOk() && mf.readFrom (in))
+                    for (int t = 0; t < mf.getNumTracks(); ++t)
+                        for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ns.push_back (e->message.getNoteNumber());
+                return ns;
+            };
+            const auto e0 = exportNotes (0), e2 = exportNotes (2), e12 = exportNotes (12);
+            bool ok = ! e0.empty() && e0.size() == e2.size();
+            for (size_t i = 0; ok && i < e0.size(); ++i) ok = e2[i] == e0[i] + 24;
+            check (ok && e12.empty(), "Master Oktave im MIDI-Export: +2 Oktaven = +24, +12 Oktaven = nichts ausserhalb des Bereichs");
+        }
+        // ---- Master MIDI-Lautstaerke (CC7) ----
+        {
+            const auto& duo = sc.back();
+            const auto base = runSc (duo.setup, duo.in, {});
+            const auto ev = runSc ([&] (FractalKeysProcessor& p) { duo.setup (p); setFloat (p, "masterVol", 100.0f); }, duo.in,
+                                   [] (FractalKeysProcessor& p, int b) { if (b == 300) setFloat (p, "masterVol", 64.0f); });
+            std::map<int, std::vector<int>> cc7;   // Kanal -> gesendete Werte
+            std::set<int> noteCh; bool ccBeforeNote = true;
+            for (auto& e : ev)
+            {
+                if (e.kind == 'c' && e.note == 7) cc7[e.ch].push_back (e.val);
+                if (e.kind == 'n') { if (cc7[e.ch].empty()) ccBeforeNote = false; noteCh.insert (e.ch); }
+            }
+            bool perCh = noteCh.size() >= 2;
+            for (int ch : noteCh) perCh = perCh && cc7[ch] == std::vector<int> { 100, 64 };
+            for (auto& [ch, v] : cc7) if (! v.empty() && ! noteCh.count (ch)) perCh = false;
+            check (perCh && ccBeforeNote, "Master MIDI-Vol: CC7 auf jedem benutzten Kanal vor der ersten Note, nur bei Aenderung (100, dann 64)");
+            // Noten, Note-Offs und andere Controller unveraendert
+            std::vector<Ev> a, b2;
+            for (auto& e : base) if (! (e.kind == 'c' && e.note == 7)) a.push_back (e);
+            for (auto& e : ev) if (! (e.kind == 'c' && e.note == 7)) b2.push_back (e);
+            bool same = a.size() == b2.size() && clean (ev);
+            for (size_t i = 0; same && i < a.size(); ++i) same = a[i].ch == b2[i].ch && a[i].note == b2[i].note && a[i].val == b2[i].val && a[i].kind == b2[i].kind;
+            check (same, "Master MIDI-Vol: Noten, Note-Offs und andere Controller unveraendert");
+        }
+        // ---- Master Velocity ----
+        {
+            int bad = 0;
+            for (auto& c : sc)
+            {
+                const auto base = runSc (c.setup, c.in, {});
+                const auto ev = runSc ([&] (FractalKeysProcessor& p) { c.setup (p); setFloat (p, "masterVel", 0.5f); }, c.in, {});
+                const auto b0 = onsOf (base), b1 = onsOf (ev);
+                bool ok = b0.size() == b1.size() && clean (ev);
+                for (size_t i = 0; ok && i < b0.size(); ++i)
+                    ok = b1[i].note == b0[i].note && b1[i].ch == b0[i].ch && b1[i].val == juce::jlimit (1, 127, (int) std::lround (b0[i].val * 0.5f));
+                if (! ok) { ++bad; std::printf ("      Master Velocity bei %s abweichend\n", c.name); }
+            }
+            check (bad == 0, "Master Velocity 50 %: alle Module halbe Anschlagstaerke, gleiche Noten, Note-Offs sauber");
+        }
     }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;

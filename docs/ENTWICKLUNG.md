@@ -259,3 +259,14 @@ Nicht automatisch prüfbar (Test durch den Nutzer in Cubase/Ableton):
 - ARP-Leiste: Lesbarkeit der gestauchten Zeilen TEMPO und OKTAVE.
 - Hörtest Hitech-Glitch gegen die Vorlage.
 - Kleinigkeit ohne Fehler: Auswahlfeld „Übergänge“ (AKKORDE, Experte) kürzt längere Einträge („Melodische Verbin…“).
+
+## Home/Base – Bassline tonhöhenstabil (Schritt 2 der Analyse vom 9.12.2026)
+
+Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transposition oder Variation bewusst aktiviert ist.
+
+- Neuer Parameter `bassHome` („Taste startet nur“, Pattern Live, nur Bassline), hinten angehängt. Neue Instanzen: an. Projekte ohne diesen Parameter laden mit aus (bisheriges Verhalten bleibt).
+- Eine Stelle entscheidet: `homeBassActive(mode)`. Ist sie wahr, nimmt der Sequenzer als Grundstufe `exportBaseDegree()` – dieselbe Größe wie Pianoroll-Anzeige und MIDI-Export. Die Taste startet/stoppt nur. Bei laufender DAW folgt die Position der Song-Position (wie Auto-Play): jede Loop-Runde an derselben Stelle = dieselben Noten. Ohne DAW-Wiedergabe: ab Tastendruck.
+- Überlappende Clip-Noten (neues Note-On vor dem Note-Off der alten Note): Zähler `homeExtraOn` pro Taste, das späte Note-Off stoppt nichts.
+- Bewusste Transpositionen bleiben, sind aber sichtbar: Pattern-Live-Regler „Oktave“; ZUSAMMENSPIEL leuchtet, sobald eine Beziehung aktiv ist, und „Bass folgt der Akkordfolge“ steht als Hinweis in der Pianoroll.
+- Regression: Der Referenz-Dump fährt weiter das bisherige Verhalten (`bassHome` aus) und ist identisch.
+- MIDI-Tests (alle bestanden): C1/F#1/Note außerhalb der Skala, Grundton C und F#, flaches (Hi-Tech 1) und melodisches Preset → Ausgabe = Pianoroll = Export über 3 Durchläufe; Hi-Tech 1 auf C spielt MIDI 36 (C1), auf F# MIDI 42 (F#1) auch mit Taste C1; DAW-Loop 5 Takte, 10 Neustarts mit Off/On, überlappender Note und gleichem Zeitpunkt → jede Runde identisch und gleich der Pianoroll; keine hängenden Noten; Home aus = Taste transponiert wie bisher; alte Projekte laden mit aus.

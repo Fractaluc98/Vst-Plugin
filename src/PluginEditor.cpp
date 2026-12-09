@@ -3303,6 +3303,18 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     else
     {
         drawPanel (g, panelGen, genView ? U ("GENERATOR  ·  Kategorie:") : U ("KOSMOS  ·  Strukturen, die sich selbst spielen"), genView ? gold : cyan);
+        if (genView && ! genLowerTitle.isEmpty())   // D3: Unterbereich RHYTHMUS & TÖNE – gravierte Trennlinie mit Titel
+        {
+            const auto t = genLowerTitle.withX (panelGen.getX() + 1).withWidth (panelGen.getWidth() - 2);
+            const int y = t.getY() + 3;
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.drawHorizontalLine (y, (float) t.getX(), (float) t.getRight());
+            g.setColour (juce::Colours::white.withAlpha (0.05f));
+            g.drawHorizontalLine (y + 1, (float) t.getX(), (float) t.getRight());
+            g.setColour (Design::C::textDim);
+            g.setFont (Design::T::font (10.5f, true).withExtraKerningFactor (0.18f));
+            g.drawText (juce::String::fromUTF8 ("RHYTHMUS & TÖNE"), t.withTrimmedLeft (11).withTrimmedTop (5), juce::Justification::centredLeft);
+        }
         if (page == 1 && ! kzInfo.isEmpty())
         {
             const int mu = proc.param ("arpMuster");
@@ -3346,6 +3358,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
 
 void FractalKeysEditor::resized()
 {
+    genLowerTitle = {};
     if (libBrowser != nullptr) { libBrowser->setBounds (getLocalBounds()); libBrowser->toFront (false); }
     auto area = getLocalBounds();
     header = area.removeFromTop (106);
@@ -5695,7 +5708,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
 
-    g.removeFromTop (20);
+    genLowerTitle = g.removeFromTop (20);   // D3: Trennlinie mit Titel „RHYTHMUS & TÖNE“ (nur Zeichnung)
     auto combos = g.removeFromTop (46);
     const int cw = std::min (190, combos.getWidth() / 7);
     for (auto* id : comboIds)

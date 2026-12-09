@@ -610,7 +610,8 @@ private:
     juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     int page = 0;
     juce::Rectangle<int> tabBar;
-    juce::Rectangle<int> midiLeds;                     // D3: MIDI IN/OUT-Anzeige in der Seiten-Leiste
+    juce::Rectangle<int> midiLeds;
+    juce::Rectangle<int> genLowerTitle;                // D3: Unterbereich „RHYTHMUS & TÖNE“ im Generator                     // D3: MIDI IN/OUT-Anzeige in der Seiten-Leiste
     uint32_t seenIn = 0, seenOut = 0;
     int ledInHold = 0, ledOutHold = 0;                 // Nachleuchten in Timer-Takten
     void setPage (int p);

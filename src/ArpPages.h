@@ -2061,18 +2061,20 @@ public:
         cc.setVisible (isCC);
         if (isCC) cc.setBounds (r.removeFromLeft (84)); else r.removeFromLeft (84);
         r.removeFromLeft (4);
-        scl.setBounds (r.removeFromLeft (78));   // Phase 13
-        r.removeFromLeft (4);
+        // D3 (Entscheidung 8.12.): Spalten Quelle · Ziel · Stärke · Polarität · Kurve · Skalierung · An/Aus · Löschen
+        // (Sprung zum Ziel und LFO öffnen stehen als Hilfstasten vor dem Löschen)
         del.setBounds (r.removeFromRight (26));
         r.removeFromRight (2);
         lfoBtn.setBounds (r.removeFromRight (40));
         r.removeFromRight (2);
         jump.setBounds (r.removeFromRight (58));
-        r.removeFromRight (4);
+        r.removeFromRight (6);
         byp.setBounds (r.removeFromRight (26));
-        r.removeFromRight (2);
+        r.removeFromRight (6);
+        scl.setBounds (r.removeFromRight (78));   // Phase 13
+        r.removeFromRight (6);
         crv.setBounds (r.removeFromRight (26));
-        r.removeFromRight (4);
+        r.removeFromRight (6);
         pol.setBounds (r.removeFromRight (40).reduced (0, 2));
         r.removeFromRight (6);
         meter = r.removeFromRight (54);

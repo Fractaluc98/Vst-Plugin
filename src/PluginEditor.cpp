@@ -4096,7 +4096,9 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         const int right = std::max (300, matrixView.getWidth() - matrixView.getScrollBarThickness() - 2);
         auto colC = [&] (int x, int w, const char* t) { g.drawText (U (t), h.getX() + x, h.getY(), w, 14, juce::Justification::centred); };
         col (26, 92, "QUELLE"); col (122, 210, "ZIEL"); col (336, 84, "CC"); col (424, 120, "STÄRKE");
-        colC (right - 290, 54, "LIVE"); colC (right - 230, 40, "POL"); colC (right - 193, 40, "KURVE"); colC (right - 158, 26, "AN"); colC (right - 128, 128, "SPRINGEN / ENTFERNEN");
+        // D3: Spalten wie MatrixRow::resized (Stärke · Polarität · Kurve · Skalierung · An/Aus · Löschen)
+        colC (right - 382, 54, "LIVE"); colC (right - 322, 40, "POL"); colC (right - 283, 40, "KURVE"); colC (right - 244, 78, "SKALIERUNG");
+        colC (right - 164, 34, "AN"); colC (right - 128, 128, "SPRINGEN / ENTFERNEN");
     }
     else if (which == 5)
     {

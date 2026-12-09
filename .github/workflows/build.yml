@@ -176,3 +176,26 @@ jobs:
           sleep 20
           gh release view neueste-version >/dev/null 2>&1 || gh release create neueste-version --title "FractalKeys – neueste Version" --notes "Automatisch gebaut. Details in ANLEITUNG.md." || true
           gh release upload neueste-version dl/FractalKeys-Mac.zip --clobber
+
+  # Test-Downloads nur für den Entwicklungszweig der Melody Engine – eigenes Release, „neueste-version“ bleibt unberührt
+  test-release:
+    name: Test-Download (dev/melody-engine)
+    needs: [windows, mac]
+    if: github.ref == 'refs/heads/dev/melody-engine'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FractalKeys-Windows
+          path: dl
+      - uses: actions/download-artifact@v4
+        with:
+          name: FractalKeys-Mac
+          path: dl
+      - name: Test-Release erneuern
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view test-melody-engine >/dev/null 2>&1 || gh release create test-melody-engine --prerelease --target dev/melody-engine --title "FractalKeys – TEST Melody Engine (nicht main)" --notes "Testversion aus dev/melody-engine. Nicht der Hauptstand." || true
+          gh release upload test-melody-engine dl/FractalKeys-Windows.zip dl/FractalKeys-Mac.zip --clobber

@@ -141,6 +141,71 @@ Ohne Akkordfolge zählt nur die Skala. Ist kein erlaubter Ton frei, bleibt die T
 
 ---
 
+# Phase 1 – Ergebnis (09.12.2026, Zweig `dev/melody-engine`, noch nicht in `main`)
+
+## Umgesetzt
+
+- **Modul „Melodie“** (Index 5, hinten angehängt; Standard aus) mit eigener Seite **MELODIE** in der Kopfleiste. Modul-Exklusivität wie bisher: Das Aktivieren schaltet die anderen Module aus.
+- **Drei Eingabemodi**, exakt wie oben festgelegt (Original / Interpretation / Kombination).
+- **Kern `src/core/MelodyEngine.h`:**
+  - Note-Off-Tabelle je Taste,
+  - Zählung je Tonhöhe (keine doppelte erzeugte Note),
+  - Bewertung der Kandidaten: Skala, Akkordton, Nähe, Kontur, Intervall, Stimmenabstand,
+  - Seed nur bei Gleichstand.
+- **Akkord-Kontext:**
+  - aktueller und nächster Akkord direkt aus den Atomics der Akkordfolge,
+  - Akkordformen als Tabelle aus dem Konstruktor,
+  - Puffer vorab reserviert, also **keine Speicheranforderung und keine Sperre im Audio-Thread** und **unabhängig von der Oberfläche**.
+- **Alles beenden** bei: Eingabemodus-Wechsel, Modulwechsel, PANIC, Host-Reset, Preset/Projekt laden.
+- **Aufnahme der gesendeten Noten** (lock-frei) und **MIDI-Export** (Ziehen/Speichern) als Spuren „Original“ und „Melodie“.
+- **Neue Parameter** (hinten angehängt): `meInMode`, `meGenOct`, `meOrigVel`, `meGenVel`, `meSeed`. INIT-Bereich „Melodie“ und Tooltips gehören dazu.
+
+## Geänderte Dateien
+
+| Datei | Änderung |
+|---|---|
+| `src/core/MelodyEngine.h` | neu (Kern) |
+| `tests/melodyengine_test.cpp` | neu (Kern-Tests) |
+| `src/PluginProcessor.h/.cpp` | Modul-Eintrag, Parameter, Melodie-Funktionen. In bestehenden Funktionen nur **Weichen** ergänzt: Note-On (eigener Zweig nach Dialog), Note-Off, `runSequencer` (Melodie: kein Takt-Sequencer), `allNotesOff` (Engine zurücksetzen), Blockanfang (Moduswechsel/Preset), `setStateInformation` (Reset-Anfrage), `writeMidiFile` (Melodie-Export) |
+| `src/PluginEditor.h/.cpp` | Reiter MELODIE, Seite (Ansicht 10). Reiterbreiten der Kopfleiste etwas schmaler, damit MELODIE Platz hat |
+| `src/Tooltips.h` | 5 Texte |
+| `tools/Snapshot.cpp` | 36 MIDI-Tests im echten Processor, Screenshot `ui_29.png` |
+| `.github/workflows/build.yml` | Screenshots auch von Entwicklungszweigen (Zweig `screenshots-dev`) |
+
+**Nicht verändert:** Dialog, Akkordseite, Fill/Glide/Glitch, Generatoren, Presets.
+
+## Tests
+
+- **Kern:** alle 53 Kern-Tests lokal bestanden, davon neu `melodyengine_test`:
+  - Masken,
+  - alle drei Modi,
+  - Kontur auf/ab/chromatisch/Wiederholung,
+  - 5 gleichzeitige Tasten,
+  - Akkordwechsel,
+  - Reproduzierbarkeit,
+  - Dauertest mit 20 000 zufälligen Ereignissen je Modus,
+  - Randtöne.
+- **MIDI-Tests (CI, echter Processor):** alle bestanden, darunter:
+  - Original unverändert inkl. Velocity,
+  - Interpretation genau eine Note in der Skala,
+  - Kombination mit Velocity 80/100 und Anteil 0 = nicht gesendet,
+  - 5 Tasten, Loslassen in anderer Reihenfolge,
+  - gleiche Taste ohne Note-Off,
+  - Umschalten / Modulwechsel / PANIC / Preset laden bei gehaltenen Tasten: sofort still, danach kein ungewolltes Note-Off,
+  - Akkordwechsel mit gehaltener Note (bleibt) und neuem Anschlag (neuer Akkord),
+  - je Modus: gleiche Darbietung zweimal identisch und **Export = exakt die gesendeten Noten** (Tonhöhe, Start, Länge, Velocity).
+- **Regression:** REGDUMP identisch mit der Referenz.
+- **Build:** Windows (VST3) und Mac (VST3 + AU) erfolgreich.
+
+## Bekannte Grenzen von Phase 1
+
+- Die Interpretation ist bewusst eine **harmonische Korrektur mit Konturerhalt**. In der Skala gespielte Töne bleiben meist, wie sie sind. Die eigentliche „Intelligenz“ (8 Regler, PRESERVE/INTERPRET/TRANSFORM, Motive) ist Phase 2 und 3.
+- Die Akkord-Zeitachse ist die von „Bass folgt der Akkordfolge“, mit den Längen des ersten Durchlaufs.
+- Trifft ein Original auf eine Tonhöhe, die schon klingt, wird sie nicht neu angeschlagen (gemeinsame Zählung der Ausgabe).
+- Host-Automation des Parameters „Aktives Modul“: Durch den neuen Eintrag verschiebt sich der normierte Wert. Projekte selbst laden korrekt.
+
+---
+
 # Erweiterung: Voice-to-Melody (Summen → MIDI) – Analyse und Architektur
 
 Stand 09.12.2026. **Nur Planung, keine Implementierung.** Phase 1 der Melody Engine bleibt davon unberührt.
@@ -232,3 +297,21 @@ Spätere Erweiterungen (geplant, nicht terminiert): Akkordvorschläge aus der Me
 1. Reihenfolge: zuerst A0 (Datei, kein Risiko) und B, danach A (Sidechain)? **Empfehlung: ja.**
 2. Speichern der Original-Aufnahme: (a), (b) oder (c)?
 3. Darf der optionale Sidechain-Eingang später überhaupt angelegt werden (Bus-Änderung)? Entscheidung erst nach den Host-Tests.
+
+
+---
+
+# Gesamtübersicht Melody Engine (Stand 09.12.2026)
+
+| Bereich | Status |
+|---|---|
+| **Phase 1 – Fundament** (Modul, 3 Eingabemodi, Note-On/Off, Polyphonie, Akkordwechsel, Aktivieren/Deaktivieren, Export) | **freigegeben und umgesetzt** auf `dev/melody-engine`, wartet auf deine Prüfung; nicht in `main` |
+| Phase 2 – Musikalische Intelligenz (8 Regler, PRESERVE/INTERPRET/TRANSFORM, Probability mit Seed) | geplant, **nicht freigegeben** |
+| Phase 3 – Phrasen-Intelligenz (Gesten, Gedächtnis, Motive, nächster Akkord, Piano-Roll-Vorschau) | geplant, **nicht freigegeben** |
+| Phase 4 – Kreative Entwicklung (Fraktal/Chaos, Matrix/LFO, Optimierung) | geplant, **nicht freigegeben** |
+| Look-ahead (abschaltbare Verzögerung) | geplant für nach Phase 1–2, **nicht freigegeben**, Standard aus |
+| Voice-to-Melody A0 (Audiodatei hineinziehen) | geplant, **nicht freigegeben** |
+| Voice-to-Melody A (Sidechain-Mikrofon) | geplant, **nicht freigegeben**; Bus-Änderung braucht vorher Host-Tests |
+| Voice-to-Melody B (Tonhöhe → MIDI) | geplant, **nicht freigegeben** |
+| Voice-to-Melody C (Korrektur, Quantisierung, Vergleich, Export) | geplant, **nicht freigegeben** |
+| Voice-to-Melody D (PRESERVE/INTERPRET/TRANSFORM, Varianten, Lock) | geplant, **nicht freigegeben**; braucht Phase 2 und 3 |

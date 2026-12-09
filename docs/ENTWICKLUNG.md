@@ -243,3 +243,19 @@ Aus den Referenzen nur Prinzipien, kein Code (GPL bzw. Commons Clause). Schon vo
 - Umsetzung: neue Taste HITECH (nur Bassline) neben FILL. Ganze Bassline oder nur die Beats der Auswahl; Triller/Nachbarton bevorzugt am Takt- und Phrasenende. Shift + GLITCH entfernt alle Glitches und Triller; ein auf den Nachbarton gelegter Beat kommt über Rückgängig zurück.
 - Neues Notenfeld `trill` (Format v5 nur bei Nutzung, sonst exakt v3/v4 – alte Presets unverändert). Live und Export spielen den Triller.
 - Tests: `tests/hitechglitch_test.cpp` (Rampe, Kick frei, Triller-Reihenfolge, Format), MIDI-Test (Rolls mit Rampe, keine hängenden Noten). Hörtest durch den Nutzer offen.
+
+## Phase 9 – Schluss-Prüfung (9.12.2026)
+
+Geprüft:
+- **Kern-Tests:** alle 45 Test-Programme in `tests/` lokal kompiliert und bestanden.
+- **CI (letzter Stand):** Build Windows und Mac ✅, 103+ MIDI-Prüfungen bestanden, REGDUMP identisch mit der Referenz ✅. Alle bestehenden Generatoren, Bassline-Presets und Algorithmen liefern dieselben Noten wie vorher.
+- **Parameter:** Vergleich von `createLayout` mit dem Stand vor Phase 8: Es sind nur Parameter hinten angehängt, keiner entfernt, umbenannt oder umsortiert. Alle neuen Parameter haben den Standard „aus“ bzw. „wie bisher“. Alte Projekte und Automationen bleiben gültig.
+- **Speicherformat:** Pattern v5 wird nur geschrieben, wenn ein Triller genutzt wird; v4-Projekte laden unverändert (Test `hitechglitch_test`).
+- **Oberfläche:** alle 29 CI-Screenshots durchgesehen (GENERATOR Lead/Bass/Schnelle Melodie, KOSMOS alle Muster, DIALOG, STIMMEN, AKKORDE Easy/Experte, MATRIX, LFO, ARP, EINSTELLUNGEN, Library). Keine Überlappungen oder abgeschnittenen Bedienelemente gefunden.
+
+Nicht automatisch prüfbar (Test durch den Nutzer in Cubase/Ableton):
+- MIDI-Anzeige IN/OUT bei echter Wiedergabe; Fenstergrößen 75 % und 150 %.
+- Library-Fenster im Hardware-Stil (der CI-Screenshot zeigt es ohne Plugin-Optik).
+- ARP-Leiste: Lesbarkeit der gestauchten Zeilen TEMPO und OKTAVE.
+- Hörtest Hitech-Glitch gegen die Vorlage.
+- Kleinigkeit ohne Fehler: Auswahlfeld „Übergänge“ (AKKORDE, Experte) kürzt längere Einträge („Melodische Verbin…“).

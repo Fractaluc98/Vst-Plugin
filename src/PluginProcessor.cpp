@@ -5830,11 +5830,17 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
     const int shift = 12 * param ("octShift");
     const float velScale = value ("masterVel");
     const int ccVol = param ("masterVol");
-    const auto offFor = [&] (int c, int n, int s)
+    // Quell-Note n beenden: Note-Off erst, wenn keine andere Quelle dieselbe gesendete Tonhöhe mehr hält
+    const auto offFor = [&] (int c, int n, int s, const juce::MidiMessage* orig = nullptr)
     {
         const int o = outPitch[(size_t) c][(size_t) n];
-        if (o >= 0) midi.addEvent (juce::MidiMessage::noteOff (c + 1, o), s);
         outPitch[(size_t) c][(size_t) n] = -1;
+        if (o < 0) return;   // nie gesendet (außerhalb 0..127)
+        auto& oc = outCount[(size_t) c][(size_t) o];
+        if (oc > 0) --oc;
+        if (oc > 0) return;
+        if (orig != nullptr && o == n) midi.addEvent (*orig, s);   // Standard: exakt die bisherige Nachricht
+        else midi.addEvent (juce::MidiMessage::noteOff (c + 1, o, orig != nullptr ? (juce::uint8) orig->getVelocity() : (juce::uint8) 0), s);
     };
     // Master MIDI-Lautstärke: CC7 nur bei Änderung, nur auf Kanälen, auf denen FractalKeys spielt
     if (ccVol >= 0)
@@ -5872,6 +5878,10 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             const int o = n + shift;
             if (o < 0 || o > 127) { outPitch[(size_t) c][(size_t) n] = -1; continue; }   // nicht darstellbar: nicht senden
             outPitch[(size_t) c][(size_t) n] = (int16_t) o;
+            auto& oc = outCount[(size_t) c][(size_t) o];
+            if (oc > 0)   // andere Quelle hält diese Tonhöhe schon (nur nach Oktav-Wechsel möglich) -> sauber neu anschlagen
+                midi.addEvent (juce::MidiMessage::noteOff (c + 1, o), s);
+            if (oc < 255) ++oc;
             if (ccVol >= 0 && ccSent[(size_t) c] != ccVol)
             {
                 midi.addEvent (juce::MidiMessage::controllerEvent (c + 1, 7, ccVol), s);
@@ -5893,11 +5903,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             auto& a = outActive[(size_t) c][(size_t) n];
             if (a == 0) continue;           // Note-Off ohne Note-On: weglassen
             if (--a > 0) continue;          // eine andere Quelle hält die Note noch
-            const int o = outPitch[(size_t) c][(size_t) n];
-            outPitch[(size_t) c][(size_t) n] = -1;
-            if (o < 0) continue;            // Note war nicht darstellbar und wurde nie gesendet
-            if (o == n) midi.addEvent (m, s);
-            else midi.addEvent (juce::MidiMessage::noteOff (c + 1, o, (juce::uint8) m.getVelocity()), s);
+            offFor (c, n, s, &m);
         }
         else
             midi.addEvent (m, s);

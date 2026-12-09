@@ -68,4 +68,8 @@ if(FK_BUILD_SNAPSHOT)
     target_compile_definitions(FractalKeysSnapshot PRIVATE $<TARGET_PROPERTY:FractalKeys,COMPILE_DEFINITIONS>)
     target_compile_features(FractalKeysSnapshot PRIVATE cxx_std_17)
     target_link_libraries(FractalKeysSnapshot PRIVATE FractalKeys)
+    if (MSVC)
+        # Prüfwerkzeug legt mehrere Processor-Objekte (je ca. 125 KB) als lokale Variablen an; MSVC-Standard 1 MB Stack reicht nicht mehr
+        target_link_options(FractalKeysSnapshot PRIVATE "/STACK:16777216")
+    endif()
 endif()

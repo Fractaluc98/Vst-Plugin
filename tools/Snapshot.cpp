@@ -1365,7 +1365,7 @@ static int runMidiTests()
     }
     // ---------------- MASTER OKTAVE und MASTER MIDI-LAUTSTÄRKE (zentral am Ausgang) ----------------
     {
-        struct Ev { int ch, note, val; char kind; };   // 'n' Note-On, 'f' Note-Off, 'c' Controller (note = CC-Nummer)
+        struct Ev { int ch, note, val; char kind; int b = 0; };   // 'n' Note-On, 'f' Note-Off, 'c' Controller (note = CC-Nummer), b = Block
         using Setup = std::function<void (FractalKeysProcessor&)>;
         using Input = std::function<std::vector<juce::MidiMessage> (int)>;
         const int blocks = 500;
@@ -1375,13 +1375,15 @@ static int runMidiTests()
         {
             std::vector<juce::MidiMessage> v;
             static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54 };
-            if (b < blocks - 60) { if (b % 6 == 0) v.push_back (on (seq[(b / 6) % 8])); if (b % 6 == 5) v.push_back (off (seq[(b / 6) % 8])); }
+            if (b < blocks - 60 && b % 6 == 0) v.push_back (on (seq[(b / 6) % 8]));
+            if (b % 6 == 5 && b - 5 < blocks - 60) v.push_back (off (seq[(b / 6) % 8]));
             return v;
         };
         // läuft eine Szenario-Instanz durch; extra wird vor jedem Block aufgerufen (Regler während der Wiedergabe bewegen)
         auto runSc = [&] (const Setup& setup, const Input& in, const std::function<void (FractalKeysProcessor&, int)>& extra)
         {
             std::vector<Ev> out;
+            juce::Random::getSystemRandom().setSeed (20261209);   // Module mit Zufalls-Start (z. B. STIMMEN) reproduzierbar machen
             FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             setup (p);
@@ -1395,9 +1397,9 @@ static int runMidiTests()
                 for (const auto meta : midi)
                 {
                     const auto m = meta.getMessage();
-                    if (m.isNoteOn()) out.push_back ({ m.getChannel(), m.getNoteNumber(), m.getVelocity(), 'n' });
-                    else if (m.isNoteOff()) out.push_back ({ m.getChannel(), m.getNoteNumber(), 0, 'f' });
-                    else if (m.isController()) out.push_back ({ m.getChannel(), m.getControllerNumber(), m.getControllerValue(), 'c' });
+                    if (m.isNoteOn()) out.push_back ({ m.getChannel(), m.getNoteNumber(), m.getVelocity(), 'n', b });
+                    else if (m.isNoteOff()) out.push_back ({ m.getChannel(), m.getNoteNumber(), 0, 'f', b });
+                    else if (m.isController()) out.push_back ({ m.getChannel(), m.getControllerNumber(), m.getControllerValue(), 'c', b });
                 }
                 ph.samples += 512;
             }
@@ -1429,6 +1431,17 @@ static int runMidiTests()
             { "MELODIE Kombination", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog); }, playing },
             { "Bassline + Lead-Partner (2 Kanaele)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); setFloat (p, "relDuo", 1.0f); }, held (54) },
         };
+        // Verschiebung k gegen den Lauf mit 0 vergleichen: jede darstellbare Note genau +12k, nicht darstellbare fehlen
+        auto shiftedOk = [&] (const Setup& setup, const Input& in, const std::vector<Ev>& base, int k)
+        {
+            const auto ev = runSc ([&] (FractalKeysProcessor& p) { setup (p); setFloat (p, "octShift", (float) k); }, in, {});
+            std::vector<Ev> expect;
+            for (auto& e : onsOf (base)) if (e.note + 12 * k >= 0 && e.note + 12 * k <= 127) expect.push_back ({ e.ch, e.note + 12 * k, e.val, 'n' });
+            const auto got = onsOf (ev);
+            bool same = got.size() == expect.size() && clean (ev);
+            for (size_t i = 0; same && i < got.size(); ++i) same = got[i].ch == expect[i].ch && got[i].note == expect[i].note && got[i].val == expect[i].val;
+            return std::make_pair (same, std::make_pair (got.size(), expect.size()));
+        };
         int octBad = 0, octChecked = 0;
         for (auto& c : sc)
         {
@@ -1440,27 +1453,27 @@ static int runMidiTests()
             for (int k = -12; k <= 12; ++k)
             {
                 if (k == 0) continue;
-                const auto ev = runSc ([&] (FractalKeysProcessor& p) { c.setup (p); setFloat (p, "octShift", (float) k); }, c.in, {});
-                std::vector<Ev> expect;
-                for (auto& e : b0) if (e.note + 12 * k >= 0 && e.note + 12 * k <= 127) expect.push_back ({ e.ch, e.note + 12 * k, e.val, 'n' });
-                const auto got = onsOf (ev);
-                bool same = got.size() == expect.size() && clean (ev);
-                for (size_t i = 0; same && i < got.size(); ++i)
-                    same = got[i].ch == expect[i].ch && got[i].note == expect[i].note && got[i].val == expect[i].val;
+                const auto r = shiftedOk (c.setup, c.in, base, k);
                 ++octChecked;
-                if (! same) { ++octBad; std::printf ("      Master Oktave %+d bei %s: %zu statt %zu Noten oder falsche Tonhoehe\n", k, c.name, got.size(), expect.size()); }
+                if (! r.first) { ++octBad; std::printf ("      Master Oktave %+d bei %s: %zu statt %zu Noten oder falsche Tonhoehe\n", k, c.name, r.second.first, r.second.second); }
             }
         }
         check (octBad == 0, ("Master Oktave -12..+12: alle Module exakt verschoben, Note-Offs sauber (" + std::to_string (octChecked) + " Laeufe)").c_str());
-        {   // Grenzen: 127 bzw. 0 + Verschiebung außerhalb -> weder Note-On noch Note-Off; 115 + 1 Oktave = 127
-            auto edge = [&] (int note, int k)
+        {   // Grenzen: höchste/tiefste Tasten (Tonart-Einrasten wie gewohnt), Verschiebung um 1 und 10 Oktaven;
+            // was über 127 / unter 0 läge, fehlt (kein Note-On, kein Note-Off), der Rest exakt verschoben
+            const Setup noteMode = [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); };
+            int edgeBad = 0, missing = 0;
+            for (auto in : { chordIn ({ 118, 122, 127 }), chordIn ({ 0, 4, 9 }) })
             {
-                return runSc ([k] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); setFloat (p, "octShift", (float) k); }, held (note), {});
-            };
-            const auto hi = edge (127, 1), lo = edge (0, -1), top = edge (115, 1), bot = edge (12, -1);
-            check (hi.empty() && lo.empty(), "Master Oktave: Noten ausserhalb 0..127 werden nicht gesendet (kein Note-On, kein Note-Off)");
-            check (onsOf (top).size() == 1 && onsOf (top)[0].note == 127 && clean (top), "Master Oktave: 115 + 1 Oktave = 127, sauber beendet");
-            check (onsOf (bot).size() == 1 && onsOf (bot)[0].note == 0 && clean (bot), "Master Oktave: 12 - 1 Oktave = 0, sauber beendet");
+                const auto base = runSc (noteMode, in, {});
+                for (int k : { -10, -1, 1, 10 })
+                {
+                    const auto r = shiftedOk (noteMode, in, base, k);
+                    if (! r.first) ++edgeBad;
+                    missing += (int) (onsOf (base).size() - r.second.second);
+                }
+            }
+            check (edgeBad == 0 && missing > 0, "Master Oktave an den Grenzen 0/127: darstellbare Noten exakt, nicht darstellbare ohne Note-On/Off");
         }
         {   // Regler waehrend gehaltener Noten bewegen: Note-Off immer auf der gesendeten Tonhoehe, nichts haengt
             for (auto& c : sc)
@@ -1492,17 +1505,25 @@ static int runMidiTests()
             const auto base = runSc (duo.setup, duo.in, {});
             const auto ev = runSc ([&] (FractalKeysProcessor& p) { duo.setup (p); setFloat (p, "masterVol", 100.0f); }, duo.in,
                                    [] (FractalKeysProcessor& p, int b) { if (b == 300) setFloat (p, "masterVol", 64.0f); });
-            std::map<int, std::vector<int>> cc7;   // Kanal -> gesendete Werte
+            std::map<int, std::vector<Ev>> cc7;   // Kanal -> gesendete CC7
             std::set<int> noteCh; bool ccBeforeNote = true;
             for (auto& e : ev)
             {
-                if (e.kind == 'c' && e.note == 7) cc7[e.ch].push_back (e.val);
+                if (e.kind == 'c' && e.note == 7) cc7[e.ch].push_back (e);
                 if (e.kind == 'n') { if (cc7[e.ch].empty()) ccBeforeNote = false; noteCh.insert (e.ch); }
             }
+            // je Kanal: vor Block 300 nur 100, ab 300 nur 64, nie zweimal derselbe Wert hintereinander, zuletzt 64
             bool perCh = noteCh.size() >= 2;
-            for (int ch : noteCh) perCh = perCh && cc7[ch] == std::vector<int> { 100, 64 };
+            for (int ch : noteCh)
+            {
+                const auto& v = cc7[ch];
+                perCh = perCh && ! v.empty() && v.back().val == 64;
+                for (size_t i = 0; perCh && i < v.size(); ++i)
+                    perCh = v[i].val == (v[i].b < 300 ? 100 : 64) && (i == 0 || v[i].val != v[i - 1].val);
+            }
             for (auto& [ch, v] : cc7) if (! v.empty() && ! noteCh.count (ch)) perCh = false;
-            check (perCh && ccBeforeNote, "Master MIDI-Vol: CC7 auf jedem benutzten Kanal vor der ersten Note, nur bei Aenderung (100, dann 64)");
+            if (! perCh) for (auto& [ch, v] : cc7) { std::printf ("      CC7 Kanal %d:", ch); for (auto& e : v) std::printf (" %d@%d", e.val, e.b); std::printf ("\n"); }
+            check (perCh && ccBeforeNote, "Master MIDI-Vol: CC7 auf jedem benutzten Kanal vor der ersten Note, nur bei Aenderung (100, ab Block 300 64)");
             // Noten, Note-Offs und andere Controller unveraendert
             std::vector<Ev> a, b2;
             for (auto& e : base) if (! (e.kind == 'c' && e.note == 7)) a.push_back (e);

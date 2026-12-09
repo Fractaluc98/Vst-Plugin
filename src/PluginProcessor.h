@@ -684,6 +684,7 @@ private:
     // Buchhaltung über alles, was wirklich an den Synth rausgeht (pro Kanal und Note).
     // Garantiert: zu jedem Note-On kommt genau ein Note-Off, nie ein doppeltes Note-On.
     std::array<std::array<uint8_t, 128>, 16> outActive {};
+    std::array<std::array<uint8_t, 128>, 16> outCount {};   // Master Oktave: wie viele Quell-Noten halten eine gesendete Tonhöhe (Verschiebung geändert -> zwei Quellen, eine Tonhöhe)
     std::array<std::array<int16_t, 128>, 16> outPitch {};   // Master Oktave: gesendete Tonhöhe je Quell-Note (−1 = nicht gesendet), im Konstruktor auf −1
     std::array<int16_t, 16> ccSent {};                      // Master MIDI-Lautstärke: zuletzt gesendeter CC7 je Kanal (−1 = Kanal noch nicht benutzt)
     std::atomic<bool> panicRequest { false }, flushRequest { false };

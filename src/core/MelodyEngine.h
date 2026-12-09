@@ -144,6 +144,8 @@ public:
 
     bool active (int key) const { return key >= 0 && key < 128 && (origOf[(size_t) key] >= 0 || genOf[(size_t) key] >= 0 || used[(size_t) key]); }
     int soundingCount (int pitch) const { return pitch >= 0 && pitch < 128 ? sounding[(size_t) pitch] : 0; }
+    int lastPlayed() const { return prevPlayed; }      // nur lesend (Erklärung der Entscheidung, Phase A4)
+    int lastGenerated() const { return prevGen; }
 
     // Anschlag: key = Eingangstaste (Index der Note-Off-Tabelle), pitch = Original-Tonhöhe (nach Tasten-Modus).
     // Voraussetzung: dieselbe Taste wurde vorher losgelassen (der Processor beendet sie vorher). Sonst: keine Ausgabe.

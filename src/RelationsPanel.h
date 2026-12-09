@@ -108,7 +108,7 @@ private:
     juce::Rectangle<int> sections[3], hintBass, hintEnergy;
     const char* titles[3] = { "Bass", "Lead-Partner", "Energieverlauf" };
     std::map<juce::String, std::unique_ptr<juce::Label>> labels;
-    std::map<juce::String, std::unique_ptr<juce::ComboBox>> combos;
+    std::map<juce::String, std::unique_ptr<fk::StepComboBox>> combos;
     std::map<juce::String, std::unique_ptr<juce::Slider>> sliders;
     std::map<juce::String, juce::ToggleButton*> toggles;
     juce::OwnedArray<juce::ToggleButton> toggleOwn;
@@ -128,7 +128,7 @@ private:
     void addCombo (const char* id, const juce::String& name)
     {
         addLabel (id, name);
-        auto c = std::make_unique<juce::ComboBox>();
+        auto c = std::make_unique<fk::StepComboBox>();
         if (auto* prm = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id))) c->addItemList (prm->choices, 1);
         addAndMakeVisible (*c);
         comboAtts.add (new juce::AudioProcessorValueTreeState::ComboBoxAttachment (proc.apvts, id, *c));

@@ -74,5 +74,20 @@ int main()
         float mx = 0; for (auto& s : p.steps) if (s.on && ! s.manual) mx = std::max (mx, s.velocity);
         assert (std::abs (mx * 127.0f - 100.0f) < 0.6f);   // lauteste freie Note = Max
     }
+    // 4) Glide-Überlappung: aus/0,25 = bisheriger Wert, sonst feiner und monoton; Glide-Note endet nie nach der nächsten Note
+    {
+        assert (glideOverlapFor (0.0f) == 0.3 && std::abs (glideOverlapFor (0.25f) - 0.3) < 1e-9);
+        assert (glideOverlapFor (0.1f) < glideOverlapFor (0.5f) && glideOverlapFor (0.5f) < glideOverlapFor (1.0f));
+        Pattern p; p.steps.assign (8, Step {});
+        for (int i : { 0, 2 }) { auto& s = p.steps[(size_t) i]; s.on = true; s.gate = 0.5f; s.degree = i; }
+        p.steps[0].legato = true;
+        p.glideOverlap = 0.3;  const double base = p.playedLength (0);
+        assert (std::abs (base - 2.3) < 1e-9);
+        p.glideOverlap = glideOverlapFor (1.0f);
+        const double len = p.playedLength (0);
+        assert (len > base && len <= 2.0 + 0.9 * 0.5 + 1e-9);   // begrenzt durch die Länge der nächsten Note
+        p.glideOverlap = glideOverlapFor (0.1f);
+        assert (p.playedLength (0) < base && p.playedLength (0) > 2.0);   // bleibt eine echte Überlappung
+    }
     std::printf ("glide_velocity: ok\n");
 }

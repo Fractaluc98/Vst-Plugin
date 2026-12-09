@@ -288,6 +288,12 @@ inline std::vector<int> pitchesFor (const Blocks& b, const LeadSettings& s, int 
             break;
         }
     }
+    // Umfang Okt. >= 2 (9.12.): gelegentliche höhere Spitzen (nie auf der ersten/letzten Note), überwiegend bleibt die Phrase unten.
+    // „Sprünge“ bestimmt, wie oft; der Umfang, wie weit nach oben. Umfang 1 = exakt wie bisher (kein Zufall verbraucht).
+    if (s.rangeOctaves >= 2)
+        for (int i = 1; i < last; ++i)
+            if (uni (r) < 0.03f + 0.25f * s.jumpiness)
+                d[(size_t) i] = std::min (top, d[(size_t) i] + n * (1 + std::min (s.rangeOctaves - 2, (int) (uni (r) * (float) (s.rangeOctaves - 1)))));
     for (auto& v : d) v += s.lowestOctave * n;
     return d;
 }

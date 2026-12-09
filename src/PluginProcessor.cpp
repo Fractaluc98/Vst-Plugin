@@ -1075,6 +1075,7 @@ bool FractalKeysProcessor::usesStandardBassLength() const { return isBass() && p
 psy::Pattern FractalKeysProcessor::outputPattern (const psy::Pattern& p) const
 {
     auto out = usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
+    out.glideOverlap = psy::glideOverlapFor (value ("genGlide"));   // Glide-Stärke bestimmt, wie weit die Noten überlappen
     return isBass() ? psy::withFullBassVelocity (out) : out;
 }
 

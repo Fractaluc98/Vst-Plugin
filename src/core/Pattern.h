@@ -37,9 +37,19 @@ struct Step
     bool hasChance() const { return prob < 0.999f || velVar > 0.001f; }
 };
 
+// Glide-Überlappung in Steps aus der Glide-Stärke (0..1). Aus (<= 0,001) = bisheriger Wert 0,3. Feiner steuerbar:
+// 0,1 Steps (kaum Überlappung) bis 0,9 Steps (fast Bindebogen) – bei Stärke 0,25 genau der alte Wert.
+constexpr double kGlideOverlapDefault = 0.3;
+inline double glideOverlapFor (float strength)
+{
+    if (strength <= 0.001f) return kGlideOverlapDefault;
+    return 0.1 + 0.8 * (double) std::clamp (strength, 0.0f, 1.0f);
+}
+
 struct Pattern
 {
     std::vector<Step> steps = std::vector<Step> (16);
+    double glideOverlap = kGlideOverlapDefault;   // Ausgabe-Einstellung (wird nicht gespeichert, siehe outputPattern)
 
     int length() const { return (int) steps.size(); }
 
@@ -66,7 +76,13 @@ struct Pattern
     {
         const auto& s = steps[(size_t) i];
         const double dist = distanceToNextNote (i);
-        if (s.legato) return std::max ((double) s.gate, dist + 0.3);
+        if (s.legato)
+        {
+            double ov = glideOverlap;
+            if (ov > kGlideOverlapDefault)   // lange Überlappung nie über das Ende der nächsten Note hinaus
+                ov = std::min (ov, std::max (kGlideOverlapDefault, 0.9 * (double) steps[(size_t) ((i + (int) dist) % length())].gate));
+            return std::max ((double) s.gate, dist + ov);
+        }
         if ((double) s.gate >= dist - 0.02) return (double) s.gate;
         return std::max (0.05, (double) s.gate);
     }
@@ -448,6 +464,9 @@ private:
             const int rep = i / mlen;
             int d = lo + contourShift (g.contour, rep, randomShifts) + motif[(size_t) (i % mlen)];
             if (i > 0 && chance (j * 0.15f)) d += n;                   // Oktav-Spitzen
+            // Umfang Okt. >= 2 (9.12.): gelegentliche höhere Spitzen, die Melodie bleibt überwiegend unten.
+            // „Sprünge“ bestimmt, wie oft; der Umfang, wie weit nach oben. Umfang 1 = exakt wie bisher (kein Zufall verbraucht).
+            if (g.rangeOctaves >= 2 && i > 0 && chance (0.03f + 0.25f * j)) d += n * randInt (1, std::clamp (g.rangeOctaves, 1, 4) - 1);
             while (d > hi) d -= n;
             while (d < lo) d += n;
 

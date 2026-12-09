@@ -3,6 +3,7 @@
 // Regeln und Begründungen: docs/DESIGN.md. Zuerst nur auf der Musterseite EINSTELLUNGEN aktiv.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "WheelStep.h"
 
 namespace Design
 {

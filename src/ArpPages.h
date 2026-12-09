@@ -2149,8 +2149,8 @@ public:
 private:
     FractalKeysProcessor& proc;
     int idx;
-    juce::ComboBox src;
-    juce::ComboBox scl;   // Phase 13: Skalierungsquelle
+    fk::StepComboBox src;
+    fk::StepComboBox scl;   // Phase 13: Skalierungsquelle
     juce::TextButton tgt, jump { "Regler" }, lfoBtn { "LFO" }, del { "X" }, pol { "BI" };
     juce::Slider cc, amt, crv;
     PowerToggle byp;

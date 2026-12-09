@@ -14,7 +14,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         // ---- Kopfzeile ----
         { "keymap",       "Einrasten korrigiert Töne außerhalb der Skala. „Nur weiße Tasten“ legt die Skala auf die weißen Tasten, C ist der Grundton." },
         { "inRoot",       "Woher der Grundton beim Spielen kommt: erste, tiefste oder letzte Taste oder der erkannte Akkord." },
-        { "noteLen",      "Macht alle erzeugten Noten kürzer oder länger." },
+        { "noteLen",      "Macht alle Noten kürzer (knackig) oder länger (gebunden). Glide-Noten werden nicht gekürzt." },
         { "octShift",     "Verschiebt die gesamte Ausgabe um ganze Oktaven." },
         { "preview",      "Spielt die Ausgabe mit dem eingebauten Vorhör-Klang, ohne externen Synth." },
         { "hostSync",     "An: Tempo kommt von Cubase/Ableton. Aus: eigenes Tempo." },
@@ -34,17 +34,21 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "genStructure", "Wie Phrasen sich wiederholen: gleich, als Frage und Antwort oder leicht verändert." },
         { "genAnswer",    "Gleich: jede Phrase identisch. Antwort: jede zweite Phrase beginnt gleich und endet anders." },
         { "genRoll",      "Grundmuster der Bassline: Rolling, Offbeat, Broken oder Triolen." },
-        { "genFill",      "Übergang am Ende von Takt oder Phrase. Bei „Zufall“ ist jeder Fill anders." },
-        { "genFillLen",   "Wie viele Beats der Fill dauert." },
+        { "genFill",      "Charakter des Fills am Ende: Melodisch, Rhythmisch, Steigend, Fallend, Oktavsprünge, Rolls oder Stop-and-Go. Zufall nur, wenn du ihn wählst." },
+        { "genFillLen",   "Wie viele Beats (1–4) der Fill am Ende einnimmt. Nur dieser Bereich ändert sich, die Bassline davor bleibt unangetastet." },
         { "genFillWhere", "Ob der Fill nur am Ende, alle 2 Takte oder in jedem Takt kommt." },
         { "genContour",   "Richtung, in die das Motiv durch die Skala wandert." },
         { "genNoteAmt",   "Wie viele Sechzehntel belegt sind: 100 % = jeder Sechzehntel, weniger = gezielt ausgedünnt. Auto = so wie gewürfelt." },
         { "genMotif",     "Wie viele Töne das wandernde Motiv hat." },
         { "genAccent",    "Wie stark die Noten auf den Beats betont werden." },
-        { "genJump",      "Wie oft größere Sprünge und Oktav-Spitzen vorkommen. Bei Bassline: wie oft sie nach oben in die Melodie springt." },
+        { "genRange", "Wie weit die Melodie nach oben springen darf. 1 = wie bisher; höhere Werte geben gelegentliche Spitzen, die Melodie bleibt meist unten." },
+        { "genVelRand", "Wie unterschiedlich die Velocity der Noten ausfällt. 0 = alle gleich laut, höhere Werte klingen lebendiger." },
+        { "velMin", "Leiseste Velocity, die erzeugt wird. Zusammen mit Max bestimmt sie, wie dynamisch das Pattern klingt." },
+        { "velMax", "Lauteste Velocity, auf der die Betonungen liegen. Der Abstand zu Min entscheidet über die Dynamik." },
+        { "genJump",      "Wie oft die Melodie in höhere Lagen springt (bis zu Umfang Okt.). Bei der Bassline: wie oft sie nach oben in die Melodie springt." },
         { "genAnchor",    "Wie oft die Note auf der Kick auf dem Grundton bleibt; hoch hält den Bass stabil." },
-        { "genGlide",     "Lässt Töne ineinander gleiten und sendet dazu MIDI-CC 5. In Serum Portamento per MIDI Learn auf CC 5 legen." },
-        { "genLegato",    "Bei wie vielen Noten der Glide angewendet wird." },
+        { "genGlide",     "Lässt Töne ineinander gleiten: Die Stärke bestimmt, wie weit sich die Noten überlappen, und sendet MIDI-CC 5. Für Slides bei Mono-Synths." },
+        { "genLegato",    "Bei wie vielen Noten mit Tonwechsel der Glide angewendet wird. Wenig = einzelne Slides, viel = durchgehend gebunden." },
         { "genGateRand",  "Wie unterschiedlich lang die Noten sind." },
         { "genEnding",    "Die Phrase endet mit einer längeren Note und kommt so zur Ruhe." },
         { "genEvolve",    "Am Anfang statisch, gegen Ende mehr Bewegung." },
@@ -231,7 +235,7 @@ inline const char* tooltipFor (const std::string& id)
 // Regler, die bewusst keinen Tooltip zeigen (selbsterklärend), auch wenn im Code früher einer gesetzt war
 inline bool tooltipSuppressed (const std::string& id)
 {
-    static const char* c[] = { "root", "scale", "channel", "previewVol", "velMin", "velMax", "progOn" };
+    static const char* c[] = { "root", "scale", "channel", "previewVol", "progOn" };
     for (auto* s : c) if (id == s) return true;
     return false;
 }

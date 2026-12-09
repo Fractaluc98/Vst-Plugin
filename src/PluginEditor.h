@@ -404,7 +404,7 @@ private:
     GlowSwitch onSw { "ON", "OFF", juce::Colour (0xff4ade80), true };
     juce::TextButton startB, stopB, resetB, detailB;
     juce::Slider sliders[5];
-    juce::ComboBox rate;
+    fk::StepComboBox rate;
     juce::Rectangle<int> view, nameArea;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> atts[5];
@@ -619,7 +619,7 @@ private:
     bool modDragging = false;
 };
 
-class ModCombo : public juce::ComboBox
+class ModCombo : public fk::StepComboBox
 {
 public:
     std::function<bool (const juce::MouseEvent&)> onModMouseDown;
@@ -799,8 +799,8 @@ private:
     juce::TextButton varyButton { "Variieren" };
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };
-    juce::ComboBox presetBox;
-    juce::ComboBox libraryBox;                       // Bassline-Bibliothek (eigener Ordner)
+    fk::StepComboBox presetBox;
+    fk::StepComboBox libraryBox;                       // Bassline-Bibliothek (eigener Ordner)
     juce::TextButton libFolderButton { juce::String::fromUTF8 ("Ordner…") };
     juce::Array<juce::File> libraryList;
     void refreshLibrary();
@@ -860,7 +860,7 @@ private:
 
     juce::Rectangle<int> panelChords, panelArp, panelPattern, panelGen, header;
     juce::Rectangle<int> arpPanels[5];
-    juce::ComboBox arpBankBox;
+    fk::StepComboBox arpBankBox;
     juce::TextButton arpBankPrev { "<" }, arpBankNext { ">" };
     juce::TextButton arpShapePrev { "<" }, arpShapeNext { ">" };
     juce::TextButton arpPower { "ARP" };
@@ -957,7 +957,7 @@ private:
     juce::Rectangle<int> lfoGlobalRect, matrixGlobalRect;   // Phase 3
     juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
                      setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
-    juce::ComboBox uiScaleBox;
+    fk::StepComboBox uiScaleBox;
     // Phase 8: zentrales Tooltip-System (Hover-Verzögerung, ein/aus in EINSTELLUNGEN)
     juce::ToggleButton tipsToggle { juce::String::fromUTF8 ("Tooltips anzeigen") };
     std::unique_ptr<juce::TooltipWindow> tipWindow;

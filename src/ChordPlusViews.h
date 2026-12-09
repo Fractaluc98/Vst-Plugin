@@ -559,7 +559,7 @@ private:
     bool lastPlaying = false;
     juce::Rectangle<int> panel;
     juce::TextButton tabMel, tabChd, closeBtn, playBtn, favBtn, loadBtn, prevBtn, nextBtn, importBtn, saveBtn, folderBtn;
-    juce::ComboBox genreBox, keyBox, bpmBox, moodBox, whatBox, keyModeBox, octBox, tempoBox;
+    fk::StepComboBox genreBox, keyBox, bpmBox, moodBox, whatBox, keyModeBox, octBox, tempoBox;
     juce::Label lWhat, lKey, lOct, lTempo, status, detail;
     juce::ToggleButton favOnly;
     juce::TextEditor nameEdit;

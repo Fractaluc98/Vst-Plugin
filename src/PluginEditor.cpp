@@ -1989,6 +1989,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->setColour (juce::Slider::textBoxTextColourId, text);
         addAndMakeVisible (*sl);
     }
+    if (const char* t = fk::tooltipFor ("velMin")) velMinSlider.setTooltip (juce::String::fromUTF8 (t));
+    if (const char* t = fk::tooltipFor ("velMax")) velMaxSlider.setTooltip (juce::String::fromUTF8 (t));
     velMinAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMin", velMinSlider);
     velMaxAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMax", velMaxSlider);
     velMinSlider.textFromValueFunction = [] (double v) { return "Min " + juce::String ((int) v); };
@@ -4813,7 +4815,7 @@ void FractalKeysEditor::showLeadVaryPanel()
                 l->setFont (juce::FontOptions (11.5f));
                 l->setColour (juce::Label::textColourId, Design::C::textDim);
                 addAndMakeVisible (l);
-                auto* c = combos.add (new juce::ComboBox());
+                auto* c = combos.add (new fk::StepComboBox());
                 if (auto* prm = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (ids[i])))
                     c->addItemList (prm->choices, 1);
                 addAndMakeVisible (c);
@@ -4856,7 +4858,7 @@ void FractalKeysEditor::showLeadVaryPanel()
         std::function<void (const juce::String&)> onInfo;
         std::function<void()> onDone;
         juce::OwnedArray<juce::Label> labels;
-        juce::OwnedArray<juce::ComboBox> combos;
+        juce::OwnedArray<fk::StepComboBox> combos;
         juce::OwnedArray<juce::AudioProcessorValueTreeState::ComboBoxAttachment> atts;
         juce::TextButton make, orig;
         juce::Label hint;

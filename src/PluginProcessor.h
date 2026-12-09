@@ -9,6 +9,7 @@
 #include "core/RhythmGuards.h"
 #include "core/LeadBlocks.h"
 #include "core/BassStyles.h"
+#include "core/BassFill.h"
 #include "core/FractalucBassPresets.h"
 #include "core/Muster.h"
 #include "core/MusterPlay.h"

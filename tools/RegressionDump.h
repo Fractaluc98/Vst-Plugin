@@ -89,6 +89,7 @@ static int runRegressionDump()
             rdSetF (p, "hostSync", 0.0f);
             rdSetF (p, "freeBpm", 140.0f);
             rdSetF (p, "bassHome", 0.0f);   // Referenz = bisheriges Verhalten (siehe rdBase)
+            rdSetF (p, "genFill", 1.0f); rdSetF (p, "genFillLen", 3.0f);   // alte Fill-Standardwerte (Referenz)
             p.setParamIndex ("module", mod);
             if (mod == 1) { rdSetF (p, "kosmosOn", 1.0f); p.setParamIndex ("arpMuster", variant == 0 ? 1 : variant == 1 ? 2 : 6); }
             else { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", variant); if (variant == 2) p.loadBassPreset (3); }
@@ -161,6 +162,8 @@ static void rdBase (FractalKeysProcessor& p)
     rdSetF (p, "hostSync", 0.0f);
     rdSetF (p, "freeBpm", 140.0f);
     rdSetF (p, "bassHome", 0.0f);   // Referenz = bisheriges Verhalten „Taste transponiert“ (Home-Modus hat eigene MIDI-Tests)
+    rdSetF (p, "genFill", 1.0f);    // 9.12.: neue Standardwerte (Fill „Melodisch“, 2 Beats) – Referenz fährt weiter die alten (Zufall, 3 Beats)
+    rdSetF (p, "genFillLen", 3.0f);
 }
 
 static int runRegressionDumpPhase0()

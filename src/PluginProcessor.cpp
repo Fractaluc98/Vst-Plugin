@@ -448,8 +448,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("genRatchet", "Roll", 0.0f, 1.0f, 0.15f);
     real ("genTension", "Spannung", 0.0f, 1.0f, 0.5f);
     boolean ("genEvolve", "Entwicklung", true);
-    choice ("genFill", "Bass-Fill", toSA (fillTypeNames()), 1);
-    integer ("genFillLen", "Fill-Länge (Beats)", 1, 3, 3);
+    choice ("genFill", "Bass-Fill", toSA (fillTypeNames()), 9);   // neue Instanzen: Melodisch (eindeutig, reproduzierbar); Zufall nur auf Wunsch
+    integer ("genFillLen", "Fill-Länge (Beats)", 1, 4, 2);
     choice ("genFillWhere", "Fill wo", toSA (fillWhereNames()), 0);
 
     // Export
@@ -1085,7 +1085,18 @@ Pattern FractalKeysProcessor::makeBassPattern()
     const int rate = param ("patRate");
     if (s.style == 3 && rate != 2) setParamIndex ("patRate", 2);
     if (s.style != 3 && rate == 2) setParamIndex ("patRate", 3);
-    return bass::build (s, bassSeed);
+    auto p = bass::build (s, bassSeed);
+    // neue Fill-Logik (Auswahl ab „Melodisch“): genau der eingestellte Bereich, Kick frei, reproduzierbar über den Seed
+    if (s.fillType >= 9)
+    {
+        const int spb = std::max (1, (int) std::lround (1.0 / std::max (1e-6, stepLengthBeats ("patRate"))));
+        bassfill::Params bp;
+        bp.character = bassfill::characterFromFillType (s.fillType, bassSeed);
+        bp.stepsPerBeat = spb; bp.scaleSize = std::max (1, currentKey().size());
+        bp.homeDegree = s.lowestOctave * bp.scaleSize; bp.seed = bassSeed;
+        bassfill::applyAtBarEnds (p, bp, s.fillBeats, spb * 4, s.fillWhere);
+    }
+    return p;
 }
 
 juce::File FractalKeysProcessor::libraryFolder()
@@ -3789,35 +3800,34 @@ juce::String FractalKeysProcessor::transformPattern (int type, const std::vector
            + (selection.empty() ? U8 ("  (ganzes Pattern)") : U8 ("  (nur Auswahl)")) + U8 ("  – Cmd+Z = zurück");
 }
 
-// Bass-Fill genau in den markierten Bereich setzen
+// Bass-Fill auf Knopfdruck (neue Fill-Logik, core/BassFill.h): mit Auswahl genau die markierten Beats, ohne Auswahl
+// die eingestellten letzten Beats (Fill-Länge, Fill wo). Nur dieser Bereich ändert sich; Kick-Plätze, Handwerte und
+// gesperrte Noten bleiben. Kein Glide-Durchlauf danach – alles außerhalb des Bereichs bleibt bitgleich.
 juce::String FractalKeysProcessor::fillSelection (const std::vector<int>& selection)
 {
     auto p = getPattern();
-    if (selection.empty() || p.length() == 0) return U8 ("Erst Noten markieren (Rahmen ziehen), dann FILL drücken.");
-    const int lo = juce::jlimit (0, p.length() - 1, *std::min_element (selection.begin(), selection.end()));
-    const int hi = juce::jlimit (0, p.length() - 1, *std::max_element (selection.begin(), selection.end()));
+    if (p.length() == 0) return U8 ("Kein Pattern vorhanden.");
     const int n = std::max (1, currentKey().size());
-    const int home = currentGeneratorSettings().lowestOctave * n;
     const int spb = std::max (1, juce::roundToInt (1.0 / stepLengthBeats ("patRate")));
-    auto& rnd = juce::Random::getSystemRandom();
-    int type = param ("genFill");
-    if (type < 2) type = 2 + rnd.nextInt (7);
-    const int beats = std::max (1, (hi - lo) / spb + 1);
-    // ein Drittel der Fills wird ein durchgehender Lauf (jeder Step eine Note)
-    const bool run = rnd.nextInt (3) == 0;
-    int k = 0;
-    for (int i = lo; i <= hi; ++i)
+    const int fillType = param ("genFill");
+    if (fillType <= 0) return U8 ("Bass-Fill steht auf „Aus“ – bitte einen Fill-Charakter wählen.");
+    bassfill::Params bp;
+    bp.character = bassfill::characterFromFillType (fillType, bassSeed);
+    bp.stepsPerBeat = spb; bp.scaleSize = n; bp.homeDegree = currentGeneratorSettings().lowestOctave * n; bp.seed = bassSeed;
+    bassfill::Result r;
+    if (! selection.empty())
     {
-        auto& st = p.steps[(size_t) i];
-        if (st.locked) continue;
-        if (run && ! st.on) { st.on = true; st.gate = 0.8f; st.velocity = 0.8f; st.ratchet = 1; st.subSet = false; }
-        if (! st.on) continue;
-        st.degree = home + psy::bass::fillDeg (type, (i - lo) / spb, k++, beats, n);
-        st.legato = false;
+        const int lo = juce::jlimit (0, p.length() - 1, *std::min_element (selection.begin(), selection.end()));
+        const int hi = juce::jlimit (0, p.length() - 1, *std::max_element (selection.begin(), selection.end()));
+        const int begin = (lo / spb) * spb, end = std::min (p.length(), (hi / spb + 1) * spb);   // ganze Beats
+        r = bassfill::apply (p, begin, end, bp);
     }
+    else
+        r = bassfill::applyAtBarEnds (p, bp, param ("genFillLen"), spb * 4, param ("genFillWhere"));
+    if (r.notes == 0) return U8 (r.text.empty() ? "Fill: nichts zu tun." : r.text.c_str());
     patternFromImport = true;
-    setPattern (withGlide (p, false), true);
-    return U8 ("FILL im markierten Bereich: ") + U8 (psy::fillTypeNames()[(size_t) type]) + (run ? U8 (" (als Lauf)") : juce::String());
+    setPattern (p, true);
+    return U8 (r.text.c_str());
 }
 
 bool FractalKeysProcessor::regeneratePreview()

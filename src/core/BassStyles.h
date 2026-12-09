@@ -275,7 +275,7 @@ inline Pattern build (const BassSettings& s, uint32_t seed)
     }
 
     // Bass-Fills am Phrasenende
-    if (s.fillType > 0 && bars >= 1)
+    if (s.fillType > 0 && s.fillType < 9 && bars >= 1)   // >= 9: neue Fill-Logik (BassFill.h, im Processor)
     {
         const int every = s.fillWhere == 2 ? 1 : s.fillWhere == 1 ? 2 : bars;
         for (int bar = every - 1; bar < bars; bar += every)

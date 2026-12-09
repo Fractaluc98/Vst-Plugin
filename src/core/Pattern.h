@@ -187,7 +187,8 @@ inline const std::vector<const char*>& fillTypeNames()
 {
     static const std::vector<const char*> n = { "Aus", "Zufall (jedes Würfeln anders)", "Absteigend (5-4-3)", "Aufsteigend (3-4-5)",
                                                 "Oktav-Wechsel", "Pendel (Spannung)", "Leitton (7 → 1)", "Quint-Fall",
-                                                "Dreiklang abwärts" };
+                                                "Dreiklang abwärts",
+                                                "Melodisch", "Rhythmisch", "Steigend", "Fallend", "Oktavsprünge", "Rolls", "Stop-and-Go" };   // ab 9: neue Fill-Logik (core/BassFill.h)
     return n;
 }
 inline const std::vector<const char*>& fillWhereNames()
@@ -715,7 +716,7 @@ private:
 
     void applyBassFills (const GeneratorSettings& g, int n, int lo, Pattern& p)
     {
-        if (g.fillType <= 0 || p.length() < 8) return;
+        if (g.fillType <= 0 || g.fillType >= 9 || p.length() < 8) return;   // >= 9: neue Fill-Logik (BassFill.h, im Processor)
         const int bars = std::max (1, p.length() / 16);
         const int every = g.fillWhere == 2 ? 1 : g.fillWhere == 1 ? 2 : bars;
 

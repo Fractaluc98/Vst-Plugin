@@ -397,7 +397,7 @@ void StepView::paint (juce::Graphics& g)
             const int key = proc.patternVersion.load() * 64 + proc.param ("expLoops") * 2 + (proc.flag ("expEvolve") ? 1 : 0);
             if (key != clipVarsKey) { clipVars = proc.clipVariantsForUi(); clipVarsKey = key; }
             shown = clipVars;
-            if (! shown.empty()) label = juce::String::fromUTF8 ("Entwicklung im Clip an · umrandet = Töne, die in späteren Wiederholungen anders klingen");
+            if (! shown.empty()) label = juce::String::fromUTF8 ("Variationen im Clip an · umrandet = Töne, die in späteren Wiederholungen anders klingen");
         }
         bool any = false;
         const auto amber = juce::Colour (0xffffb45a);

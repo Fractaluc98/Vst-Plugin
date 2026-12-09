@@ -1501,10 +1501,12 @@ static int runMidiTests()
         }
         // ---- Master MIDI-Lautstaerke (CC7) ----
         {
-            const auto& duo = sc.back();
-            const auto base = runSc (duo.setup, duo.in, {});
-            const auto ev = runSc ([&] (FractalKeysProcessor& p) { duo.setup (p); setFloat (p, "masterVol", 100.0f); }, duo.in,
-                                   [] (FractalKeysProcessor& p, int b) { if (b == 300) setFloat (p, "masterVol", 64.0f); });
+            // zwei Kanäle: Noten-Modus, ab Block 150 sendet FractalKeys auf Kanal 3 (Kanal 1 bleibt benutzt)
+            const Setup noteMode = [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 0.0f); };
+            const auto chSwitch = [] (FractalKeysProcessor& p, int b) { if (b == 150) setFloat (p, "channel", 3.0f); };
+            const auto base = runSc (noteMode, playing, chSwitch);
+            const auto ev = runSc ([&] (FractalKeysProcessor& p) { noteMode (p); setFloat (p, "masterVol", 100.0f); }, playing,
+                                   [&] (FractalKeysProcessor& p, int b) { chSwitch (p, b); if (b == 300) setFloat (p, "masterVol", 64.0f); });
             std::map<int, std::vector<Ev>> cc7;   // Kanal -> gesendete CC7
             std::set<int> noteCh; bool ccBeforeNote = true;
             for (auto& e : ev)

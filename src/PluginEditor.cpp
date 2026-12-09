@@ -3306,14 +3306,14 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         if (genView && ! genLowerTitle.isEmpty())   // D3: Unterbereich RHYTHMUS & TÖNE – gravierte Trennlinie mit Titel
         {
             const auto t = genLowerTitle.withX (panelGen.getX() + 1).withWidth (panelGen.getWidth() - 2);
-            const int y = t.getY() + 3;
+            const int y = t.getY() + 1;
             g.setColour (juce::Colours::black.withAlpha (0.5f));
             g.drawHorizontalLine (y, (float) t.getX(), (float) t.getRight());
             g.setColour (juce::Colours::white.withAlpha (0.05f));
             g.drawHorizontalLine (y + 1, (float) t.getX(), (float) t.getRight());
             g.setColour (Design::C::textDim);
             g.setFont (Design::T::font (10.5f, true).withExtraKerningFactor (0.18f));
-            g.drawText (juce::String::fromUTF8 ("RHYTHMUS & TÖNE"), t.withTrimmedLeft (11).withTrimmedTop (5), juce::Justification::centredLeft);
+            g.drawText (juce::String::fromUTF8 ("RHYTHMUS & TÖNE"), t.withTrimmedLeft (11).withTrimmedTop (3), juce::Justification::centredLeft);
         }
         if (page == 1 && ! kzInfo.isEmpty())
         {
@@ -5708,7 +5708,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
 
-    genLowerTitle = g.removeFromTop (20);   // D3: Trennlinie mit Titel „RHYTHMUS & TÖNE“ (nur Zeichnung)
+    g.removeFromTop (20);                    // Hinweiszeile unter dem Pattern
+    genLowerTitle = g.removeFromTop (16);   // D3: Trennlinie mit Titel „RHYTHMUS & TÖNE“ (nur Zeichnung)
     auto combos = g.removeFromTop (46);
     const int cw = std::min (190, combos.getWidth() / 7);
     for (auto* id : comboIds)

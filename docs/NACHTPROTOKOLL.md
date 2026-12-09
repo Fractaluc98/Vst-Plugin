@@ -42,4 +42,6 @@ MIDI-Anzeige IN/OUT ja · kein Animationen-Schalter · ZUSAMMENSPIEL in die Kopf
 - **Schritt 10**: LFO-Regler-Raster mit Abstand zwischen Wert und nächster Beschriftung. Screenshot geprüft.
 - **Schritt 11**: ARP-Steps in der unteren Leiste: Zeilen werden gestaucht, wenn die Höhe nicht reicht, damit LÄNGE und VELOCITY sichtbar sind (Vollbild-ARP unverändert). Screenshot geprüft.
   - CI ✅, MIDI-Tests ✅, REGDUMP identisch ✅.
+- **Schritt 12**: AKKORDE – eigener Bereich VOICING links unten: Voicing-Kosmos mit Voicing-Menü und Spread in einem Bereich (beides aus KREATIV verschoben). Umkehrung, Offene Lage und Bass dazu bleiben im AKKORD-MODUS, weil sie den Tasten-Akkord betreffen, nicht den Kosmos. Easy-Modus unverändert. CI ✅, REGDUMP identisch ✅, Screenshot geprüft.
+- **Akkord-Ausbau-Idee** festgehalten in `docs/AKKORDE-AUSBAU.md` (nur Planung).
 - **Offen in D3** (nächste Schritte): Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.

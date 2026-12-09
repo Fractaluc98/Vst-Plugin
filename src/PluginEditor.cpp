@@ -3833,20 +3833,22 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         // AKKORDE: links Tasten-Akkord + Wiedergabe, Mitte die Akkordfolge (RANDOM, Pads, Folge, Regler), rechts der Quintenkreis
         // unten: KREATIV (Spannung, Evolution, Chaos, Voicing, Melodie, Fraktal, Transformieren, Varianten A–D)
         chordPanels[3] = {};
+        voicingPanel = {};
+        juce::Rectangle<int> leftFull;
         if (chordExpert)
         {
+        // D3: linke Spalte über die ganze Höhe – unten der Bereich VOICING (Kosmos mit seinen Reglern in einem Bereich)
+        leftFull = area.removeFromLeft (230);
+        area.removeFromLeft (8);
         chordPanels[3] = area.removeFromBottom (104);
         area.removeFromBottom (8);
         {
             auto r = chordPanels[3].reduced (12, 6).withTrimmedTop (16);
-            for (auto* id : { "progTension", "progEvolve", "progChaos", "progSpread" }) { place (id, r.removeFromLeft (76)); showCtrl (id, true); frontId (id); }
+            for (auto* id : { "progTension", "progEvolve", "progChaos" }) { place (id, r.removeFromLeft (76)); showCtrl (id, true); frontId (id); }
             r.removeFromLeft (8);
-            auto col = r.removeFromLeft (196);
-            place ("progVoicing", col.withHeight (46).withY (col.getY() + 16));
-            r.removeFromLeft (8);
-            auto col2 = r.removeFromLeft (150);
+            auto col2 = r.removeFromLeft (170);
             place ("progJourney", col2.withHeight (46).withY (col2.getY() + 16));
-            for (auto* id : { "progVoicing", "progJourney" }) { showCtrl (id, true); frontId (id); }
+            for (auto* id : { "progJourney" }) { showCtrl (id, true); frontId (id); }
             r.removeFromLeft (12);
             auto bcol = r.removeFromLeft (150);
             chordFractal.setBounds (bcol.removeFromTop (bcol.getHeight() / 2).reduced (0, 4));
@@ -3865,12 +3867,27 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             { c->setVisible (true); front (c); }
         }
         }   // Ende Experte: KREATIV
-        auto left = area.removeFromLeft (230);
-        area.removeFromLeft (8);
+        auto left = chordExpert ? leftFull : area.removeFromLeft (230);
+        if (! chordExpert) area.removeFromLeft (8);
         auto right = area.removeFromRight (std::min (270, area.getHeight()));
         area.removeFromRight (8);
         panelChords = {};
         if (chordExpert) { panelChords = left.removeFromTop (196); left.removeFromTop (8); }   // Easy: Tasten-Akkord ausgeblendet
+        if (chordExpert)
+        {
+            voicingPanel = left.removeFromBottom (std::max (200, left.getHeight() - 190));
+            left.removeFromBottom (8);
+            auto r = voicingPanel.reduced (12, 8).withTrimmedTop (18);
+            auto top = r.removeFromTop (72);
+            place ("progSpread", top.removeFromRight (70));
+            top.removeFromRight (6);
+            place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));
+            for (auto* id : { "progVoicing", "progSpread" }) { showCtrl (id, true); frontId (id); }
+            r.removeFromTop (4);
+            voicingView.setBounds (r);
+            voicingView.setVisible (true);
+            front (&voicingView);
+        }
         chordPanels[0] = left;                                 // Wiedergabe
         chordPanels[1] = area;                                 // Akkordfolge
         chordPanels[2] = right;                                // Kreis
@@ -3908,9 +3925,12 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             }
             for (auto* id : { "progRhythm", "progThru" }) { showCtrl (id, true); frontId (id); }
             r.removeFromTop (6);
-            voicingView.setBounds (r);
-            voicingView.setVisible (r.getHeight() > 60);
-            front (&voicingView);
+            if (! chordExpert)   // Easy: Kosmos wie bisher unter der Wiedergabe (Experte: eigener Bereich VOICING)
+            {
+                voicingView.setBounds (r);
+                voicingView.setVisible (r.getHeight() > 60);
+                front (&voicingView);
+            }
         }
         {
             auto r = chordPanels[1].reduced (12, 8).withTrimmedTop (18);
@@ -4140,6 +4160,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
                         chordLowRect.getX() + 540, chordLowRect.getY() + 4, std::max (0, chordLowRect.getWidth() - 540), 16, juce::Justification::centredRight);
         }
         drawPanel (g, chordPanels[2], U ("QUINTENKREIS"), green);
+        if (! voicingPanel.isEmpty()) drawPanel (g, voicingPanel, U ("VOICING"), green);
         if (! chordPanels[3].isEmpty())
         {
             drawPanel (g, chordPanels[3], U ("KREATIV  ·  wirkt nur beim Abspielen – die Folge selbst bleibt"), green);

@@ -807,6 +807,7 @@ private:
     int chordHistPos = -1, lastProgVersion = -1, lastPlayingChordUi = -2;
     bool chordNav = false;
     juce::Rectangle<int> chordPanels[4];
+    juce::Rectangle<int> voicingPanel;                 // D3: Bereich VOICING (Kosmos + Voicing + Spread, nur Experte)
     // Akkorde: Power am Reiter + KREATIV-Leiste (Fraktal, Transformieren, Varianten A–D)
     GlowSwitch chordTabPower { "AKK", "AKK", juce::Colour (0xff6bea6b), true };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> chordTabPowerAtt;

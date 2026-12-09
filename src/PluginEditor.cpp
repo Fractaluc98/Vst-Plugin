@@ -381,6 +381,49 @@ void StepView::paint (juce::Graphics& g)
         }
     }
 
+    // Variationen sichtbar machen (9.12.): Was anders klingt als die Pianoroll, wird bernsteinfarben umrandet.
+    // Entwicklung live: die gerade klingende Variante. Entwicklung im Clip: alle Töne, die in späteren Wiederholungen anders sind.
+    {
+        const int lc = proc.liveCycleUi.load();
+        std::vector<psy::Pattern> shown;
+        juce::String label;
+        if (lc > 0 && playing >= 0)
+        {
+            shown.push_back (proc.liveCycleForUi (lc));
+            label = juce::String::fromUTF8 ("Entwicklung live · Variante ") + juce::String (lc + 1);
+        }
+        else
+        {
+            const int key = proc.patternVersion.load() * 64 + proc.param ("expLoops") * 2 + (proc.flag ("expEvolve") ? 1 : 0);
+            if (key != clipVarsKey) { clipVars = proc.clipVariantsForUi(); clipVarsKey = key; }
+            shown = clipVars;
+            if (! shown.empty()) label = juce::String::fromUTF8 ("Entwicklung im Clip an · umrandet = Töne, die in späteren Wiederholungen anders klingen");
+        }
+        bool any = false;
+        const auto amber = juce::Colour (0xffffb45a);
+        for (auto& v : shown)
+            for (int i = 0; i < std::min (v.length(), p.length()); ++i)
+            {
+                const auto& a = v.steps[(size_t) i];
+                const auto& o = p.steps[(size_t) i];
+                if (! a.on || (o.on && o.degree == a.degree)) continue;
+                any = true;
+                const float x = geo.gutter + (float) i * geo.colW;
+                const float y = h - (float) (a.degree - geo.lo + 1) * geo.rowH;
+                auto r = juce::Rectangle<float> (x + 1, y + 1.5f, std::max (3.0f, geo.colW - 2), geo.rowH - 3);
+                g.setColour (amber.withAlpha (lc > 0 ? 0.35f : 0.12f));
+                g.fillRoundedRectangle (r, 3.0f);
+                g.setColour (amber.withAlpha (lc > 0 ? 1.0f : 0.7f));
+                g.drawRoundedRectangle (r, 3.0f, 1.3f);
+            }
+        if (label.isNotEmpty())
+        {
+            g.setColour (amber.withAlpha (any ? 0.9f : 0.5f));
+            g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+            g.drawText (label, juce::Rectangle<float> (geo.gutter + 6.0f, 3.0f, (float) getWidth() - geo.gutter - 12.0f, 14.0f), juce::Justification::centredRight);
+        }
+    }
+
     // Glide / Slide: geschwungene Pitch-Linie von der Note in die nächste – wie eine Pitch-Modulation
     for (int i = 0; i < p.length(); ++i)
     {
@@ -1780,7 +1823,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->updateText();
     }
     addCombo ("genContour", "Motiv-Richtung");
-    addToggle ("expEvolve", "Entwicklung");
+    addToggle ("expEvolve", "Variationen im Clip");   // 9.12.: Standard aus = Clip spielt genau die Pianoroll
+    if (auto* tb = dynamic_cast<juce::Button*> (ctrls["expEvolve"].comp.get()))
+        tb->onStateChange = [this] { stepView.repaint(); };
     addToggle ("liveEvolve", "Entwicklung live");
 
     for (int i = 0; i < 3; ++i)
@@ -5995,7 +6040,7 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "genMotif",    "Motiv-Länge: wie viele Töne das kleine Motiv hat, das durch die Skala wandert." },
         { "genContour",  "Motiv-Richtung: wohin das Motiv wandert – aufwärts, abwärts, Welle, Pendel oder Zufall." },
         { "expLoops",    "Wiederholungen: wie oft das Pattern im exportierten MIDI-Clip steht." },
-        { "expEvolve",   "Entwicklung im Clip: jede Wiederholung bekommt eine eigene Variante." },
+        { "expEvolve",   "Variationen im Clip: an = jede Wiederholung des MIDI-Clips bekommt andere Töne (in der Pianoroll bernsteinfarben umrandet). Aus = der Clip spielt genau die Pianoroll." },
         { "liveEvolve",  "Entwicklung live: beim Spielen/Auto-Play laufen 8 Varianten nacheinander." },
     };
     if (id == "genJump")

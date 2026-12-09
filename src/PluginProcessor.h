@@ -318,6 +318,10 @@ public:
 
     // Anzeige
     std::atomic<int> playingStep { -1 };
+    std::atomic<int> liveCycleUi { -1 };   // Entwicklung live: welche Variante gerade klingt (-1 = Original), nur Anzeige
+    // Variationen sichtbar machen: Varianten, die beim Abspielen bzw. im MIDI-Clip anders klingen als die Pianoroll
+    psy::Pattern liveCycleForUi (int c) const;
+    std::vector<psy::Pattern> clipVariantsForUi() const;
     std::atomic<int> lastInputNote { -1 };
     std::atomic<int> chordRoot { -1 }, chordQuality { 0 }, chordBass { -1 }, chordInv { 0 };   // erkannter Akkord (für die Anzeige)
     std::atomic<int> lastOutputNote { -1 };
@@ -392,6 +396,7 @@ private:
     psy::Pattern audioPattern;
     psy::Pattern duoPattern, audioDuo;          // Beziehungs-Engine: Lead-Partner zur Bassline (GUI schreibt unter Lock)
     std::vector<psy::Pattern> patternCycles;   // Varianten für "Entwicklung live" (GUI schreibt, unter Lock)
+    uint32_t cyclesSeed = 1;                   // Seed der Varianten – MIDI-Clip mit Entwicklung nutzt denselben, damit Anzeige und Clip übereinstimmen
     std::vector<psy::Pattern> audioCycles;     // Kopie für den Audio-Thread
     static constexpr int numLiveCycles = 8;
     int audioPatternVersion = -1;

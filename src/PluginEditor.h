@@ -77,6 +77,9 @@ private:
     juce::Rectangle<float> marquee;
     int pendingStep = 0, pendingDegree = 0;
     psy::Pattern origPattern;
+    // Variationen sichtbar (9.12.): Varianten des MIDI-Clips (Entwicklung im Clip) – zwischengespeichert
+    std::vector<psy::Pattern> clipVars;
+    int clipVarsKey = -1;
 
     void moveSelection (const psy::Pattern& from, const std::set<int>& which, int dStep, int dDeg, bool copy, psy::Pattern& out, std::set<int>& newSel) const;
     void selectRow (int degree, bool add);

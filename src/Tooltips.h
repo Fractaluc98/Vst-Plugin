@@ -56,7 +56,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "genStaccato",  "Links lange, rechts kurze, knackige Noten." },
         { "genDensity",   "Links mehr Pausen, rechts mehr Noten." },
         { "patRate",      "Notenwert pro Step; T = Triole." },
-        { "expEvolve",    "Jede Wiederholung im exportierten Clip bekommt eine eigene Variante." },
+        { "expEvolve",    "An: Jede Wiederholung im MIDI-Clip bekommt andere Töne, in der Pianoroll bernsteinfarben umrandet. Aus: Der Clip spielt genau die Pianoroll." },
         { "liveEvolve",   "Beim Spielen laufen 8 Varianten nacheinander." },
         { "patAuto",      "Spielt das Pattern mit dem Song, ohne dass eine Taste gehalten wird." },
         { "lvStrength",   "Wie stark die Variation von deiner Melodie abweicht." },

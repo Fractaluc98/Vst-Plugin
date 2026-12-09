@@ -454,7 +454,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
 
     // Export
     choice ("expLoops", "Wiederholungen", { "1x", "2x", "4x", "8x", "16x" }, 2);
-    boolean ("expEvolve", "Entwicklung im Clip", true);
+    boolean ("expEvolve", "Entwicklung im Clip", false);   // 9.12.: Standard aus – der Clip spielt genau die Pianoroll (an = Varianten, sichtbar markiert)
     boolean ("liveEvolve", "Entwicklung live", false);
 
     // ---- Akkord-Section: Erweiterungen (Dezember 2026) – alles hinten angehängt, Standard = Klang wie bisher ----
@@ -946,6 +946,26 @@ int FractalKeysProcessor::exportBaseDegree() const
 // ============================================================================
 //  Pattern-Verwaltung (GUI-Thread)
 // ============================================================================
+psy::Pattern FractalKeysProcessor::liveCycleForUi (int c) const
+{
+    const juce::SpinLock::ScopedLockType sl (patternLock);
+    if (c < 0 || c >= (int) patternCycles.size()) return pattern;
+    return patternCycles[(size_t) c];
+}
+
+std::vector<psy::Pattern> FractalKeysProcessor::clipVariantsForUi() const
+{
+    static const int loopCounts[] = { 1, 2, 4, 8, 16 };
+    const int loops = loopCounts[juce::jlimit (0, 4, param ("expLoops"))];
+    if (! flag ("expEvolve") || loops <= 1 || isLead()) return {};
+    Pattern p; uint32_t s = 1;
+    { const juce::SpinLock::ScopedLockType sl (patternLock); p = pattern; s = cyclesSeed; }
+    const bool bass = (Category) param ("cat") == Category::Bassline;
+    std::vector<Pattern> out;
+    for (int l = 1; l < loops; ++l) out.push_back (evolveCycle (p, l, loops, currentKey().size(), bass, s));
+    return out;
+}
+
 Pattern FractalKeysProcessor::getPattern() const
 {
     const juce::SpinLock::ScopedLockType sl (patternLock);
@@ -968,6 +988,7 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
         pattern = p;
         duoPattern = duo;
         patternCycles = std::move (cycles);
+        cyclesSeed = seed;
         bool hasGlide = false;
         for (auto& st : p.steps) if (st.on && st.legato) hasGlide = true;
         patternHasGlide = hasGlide;
@@ -3862,6 +3883,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     const bool evolve = flag ("expEvolve") && loops > 1 && ! isLead();   // Lead: Wiederholung/Antwort steckt im Pattern
     const bool bass = (Category) param ("cat") == Category::Bassline;
     const uint32_t seed = (uint32_t) juce::Time::currentTimeMillis();
+    uint32_t varSeed = 1;
+    { const juce::SpinLock::ScopedLockType sl (patternLock); varSeed = cyclesSeed; }   // Varianten wie in der Pianoroll angezeigt
     const double stepBeats = stepLengthBeats ("patRate");
     const int ppq = 960;
 
@@ -3920,7 +3943,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         patternNotes = true;
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
-            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, seed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
+            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
@@ -4944,6 +4967,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                                          : audioPattern;
             base += param ("patOct") * n;
             playingStep = idx;
+            liveCycleUi = (flag ("liveEvolve") && ! audioCycles.empty()) ? (int) (cycle % (int64_t) audioCycles.size()) : -1;
 
             if (idx >= playPat.length()) continue;
             const auto& st = playPat.steps[(size_t) idx];

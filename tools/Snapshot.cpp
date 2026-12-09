@@ -727,6 +727,35 @@ static int runMidiTests()
         r.block ({ off (47) }); r.run (60);
         check (r.sounding.empty(), "Hitech-Glitch: keine haengenden Noten");
     }
+    {   // 9.12.: Flache Bassline – der MIDI-Clip spielt genau die Pianoroll (Variationen im Clip Standard aus)
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("expLoops", 2);   // 4x
+        p.regeneratePreview(); p.commitPreview();
+        auto pitchesPerLoop = [&p]
+        {
+            std::vector<std::vector<int>> loops (4);
+            const auto f = p.writeMidiFile();
+            juce::FileInputStream in (f);
+            juce::MidiFile mf; mf.readFrom (in);
+            std::vector<std::pair<double, int>> ev;
+            for (int t = 0; t < mf.getNumTracks(); ++t)
+                for (auto* e : *mf.getTrack (t))
+                    if (e->message.isNoteOn()) ev.push_back ({ e->message.getTimeStamp(), e->message.getNoteNumber() });
+            std::sort (ev.begin(), ev.end());
+            if (ev.size() % 4 != 0) return loops;   // ungleich verteilt -> Prüfung schlägt fehl
+            const size_t per = ev.size() / 4;
+            for (size_t i = 0; i < ev.size(); ++i) loops[i / per].push_back (ev[i].second);
+            return loops;
+        };
+        const auto a = pitchesPerLoop();
+        bool same = ! a[0].empty();
+        for (int l = 1; l < 4; ++l) same = same && a[(size_t) l] == a[0];
+        check (same && p.clipVariantsForUi().empty(), "Flache Bassline: alle 4 Wiederholungen im Clip = Pianoroll (Variationen aus)");
+        setFloat (p, "expEvolve", 1.0f);
+        const auto vars = p.clipVariantsForUi();
+        check (vars.size() == 3, "Variationen im Clip an: 3 Varianten fuer die Anzeige");
+    }
     return fails;
 }
 

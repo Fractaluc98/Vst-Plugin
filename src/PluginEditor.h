@@ -610,6 +610,9 @@ private:
     juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     int page = 0;
     juce::Rectangle<int> tabBar;
+    juce::Rectangle<int> midiLeds;                     // D3: MIDI IN/OUT-Anzeige in der Seiten-Leiste
+    uint32_t seenIn = 0, seenOut = 0;
+    int ledInHold = 0, ledOutHold = 0;                 // Nachleuchten in Timer-Takten
     void setPage (int p);
     juce::TextButton arpButton { "ARP" };
     juce::TextButton panicButton { "PANIC" };

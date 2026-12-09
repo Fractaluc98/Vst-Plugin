@@ -135,6 +135,7 @@ public:
     std::vector<double> chordLensForUi (const std::vector<psy::Chord>& prog) const;   // so lang klingen die Akkorde gerade
     std::atomic<int> progCycleUi { 0 }, progJourneyPhaseUi { -1 };
     std::atomic<uint32_t> progLenSeed { 1 };
+    std::atomic<uint32_t> midiInCount { 0 }, midiOutCount { 0 };   // nur Anzeige (MIDI-LEDs in der Kopfzeile)
     juce::String newLenSeed();
     // RANDOM/MUTATE gezielt: 0 Akkorde, 1 Längen, 2 Voicing, 3 Rhythmus, 4 Melodie, 5 Alles
     static juce::StringArray diceTargetNames();

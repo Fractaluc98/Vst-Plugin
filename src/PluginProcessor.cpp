@@ -5444,6 +5444,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
     outEvents.clear();
+    for (const auto m : midi) if (m.getMessage().isNoteOn()) { midiInCount.fetch_add (1, std::memory_order_relaxed); break; }   // nur Anzeige
 
     // --- Pattern vom GUI übernehmen ---
     const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0);   // Bit 1 = Standardlänge, Bit 2 = volle Velocity
@@ -5705,6 +5706,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             else if (a > owners)
                 a = (uint8_t) owners;
         }
+    for (const auto m : midi) if (m.getMessage().isNoteOn()) { midiOutCount.fetch_add (1, std::memory_order_relaxed); break; }   // nur Anzeige
 }
 
 void FractalKeysProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

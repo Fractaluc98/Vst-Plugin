@@ -1830,7 +1830,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     leadVaryButton.setTooltip (U ("Variationen aus deiner Melodie: Stärke, was sich ändert, Form, Komplexität, Grenzen. Mit Auswahl nur diese Noten."));
     leadVaryButton.onClick = [this] { showLeadVaryPanel(); };
     addChildComponent (leadVaryButton);
-    relButton.setButtonText (U ("ZUSAMMENSPIEL …"));
+    relButton.setButtonText (U ("ZUSAMMENSPIEL"));
     relButton.setTooltip (U ("Beziehungen: Bass und Kick, Bass folgt der Akkordfolge, Lead-Partner zur Bassline, Energieverlauf. Alles aus = wie bisher."));
     relButton.onClick = [this] { showRelationsPanel(); };
     addChildComponent (relButton);
@@ -2244,17 +2244,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                                 showInfo (U ("Werkseinstellungen geladen.")); resized(); repaint();
                                             }));
     };
-    uiScaleBox.addItemList ({ "90 %", "100 %", "115 %", "130 %" }, 1);
+    uiScaleBox.addItemList ({ "75 %", "90 %", "100 %", "115 %", "130 %", "150 %" }, 1);
     {
-        static const float sc[] = { 0.9f, 1.0f, 1.15f, 1.3f };
+        static const float sc[] = { 0.75f, 0.9f, 1.0f, 1.15f, 1.3f, 1.5f };
         const float cur = (float) (double) proc.apvts.state.getProperty ("uiScale", 1.0);
-        int sel = 1;
-        for (int k = 0; k < 4; ++k) if (std::abs (sc[k] - cur) < 0.01f) sel = k;
+        int sel = 2;
+        for (int k = 0; k < 6; ++k) if (std::abs (sc[k] - cur) < 0.01f) sel = k;
         uiScaleBox.setSelectedItemIndex (sel, juce::dontSendNotification);
         uiScaleBox.onChange = [this]
         {
-            static const float s2[] = { 0.9f, 1.0f, 1.15f, 1.3f };
-            const float f = s2[juce::jlimit (0, 3, uiScaleBox.getSelectedItemIndex())];
+            static const float s2[] = { 0.75f, 0.9f, 1.0f, 1.15f, 1.3f, 1.5f };
+            const float f = s2[juce::jlimit (0, 5, uiScaleBox.getSelectedItemIndex())];
             proc.apvts.state.setProperty ("uiScale", f, nullptr);
             setScaleFactor (f);
         };
@@ -3227,6 +3227,21 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         g.setColour (line.brighter (0.15f));
         g.drawHorizontalLine (tabBar.getBottom(), (float) tabBar.getX(), (float) tabBar.getRight());
     }
+    if (! midiLeds.isEmpty())   // D3: MIDI-Anzeige – leuchtet, wenn Noten ankommen (IN) bzw. das Plugin Noten sendet (OUT)
+    {
+        auto lr = midiLeds.reduced (0, 5);
+        g.setFont (Design::T::font (9.5f, true));
+        for (int k = 0; k < 2; ++k)
+        {
+            auto row = k == 0 ? lr.removeFromTop (lr.getHeight() / 2) : lr;
+            const bool on = (k == 0 ? ledInHold : ledOutHold) > 0;
+            const auto c = row.removeFromLeft (12).toFloat().getCentre();
+            if (Design::hw()) Design::HW::led (g, c, 3.2f, on);
+            else { g.setColour (on ? Design::C::accent : Design::C::track); g.fillEllipse (c.x - 3, c.y - 3, 6, 6); }
+            g.setColour (on ? Design::C::text : Design::C::textMute);
+            g.drawText (k == 0 ? "IN" : "OUT", row, juce::Justification::centredLeft);
+        }
+    }
     if (! panelChords.isEmpty()) drawPanel (g, panelChords, "AKKORDE", green);
     if (! panelArp.isEmpty())    drawPanel (g, panelArp, U ("ARP  ·  Richtung, Tempo, Länge"), cyan);
     if (! panelPattern.isEmpty()) drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
@@ -3381,17 +3396,22 @@ void FractalKeysEditor::resized()
         auto t = tabBar.reduced (0, 3);
         // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
         const int order[] = { 0, 1, 3, 4 };
-        const int pw[] = { 150, 150, 112, 112 };
+        const int pw[] = { 116, 100, 96, 100 };   // D3: schmaler, damit ZUSAMMENSPIEL und MIDI-Anzeige Platz haben
         for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
-        panicButton.setBounds (t.removeFromRight (80));
+        panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
-        initButton.setBounds (t.removeFromRight (56));
+        initButton.setBounds (t.removeFromRight (52));
+        t.removeFromRight (6);
+        relButton.setBounds (t.removeFromRight (116));   // D3: ZUSAMMENSPIEL in der Kopfzeile (auf allen Seiten)
+        relButton.setVisible (true);
+        t.removeFromRight (4);
+        midiLeds = t.removeFromRight (40);
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
         // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
         t.removeFromLeft (18);
         const int topOrder[] = { 2, 3, 4 };
-        const int topW[] = { 116, 112, 140 };
+        const int topW[] = { 104, 90, 128 };
         const char* topNames[] = { "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
@@ -4963,7 +4983,7 @@ void FractalKeysEditor::diceVoiceParams()
 
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
-    if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); relButton.setVisible (false); }   // nur im Generator
+    if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); }   // nur im Generator
     // KOSMOS-Spieler gehört nur auf die KOSMOS-Seite: beim Seitenwechsel immer zuerst ausblenden (die KOSMOS-Seite blendet ihn wieder ein)
     if (page != 1)
     {
@@ -5638,8 +5658,6 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     place ("expEvolve", side.removeFromTop (24));
     showCtrl ("expEvolve", ! leadView);   // Lead: Wiederholung/Antwort ist im Pattern
     side.removeFromTop (8);
-    relButton.setBounds (side.removeFromTop (28));   // Beziehungs-Engine
-    relButton.setVisible (true);
 
     // ---- Regler je nach Kategorie ----
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
@@ -5939,6 +5957,13 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
 
 void FractalKeysEditor::timerCallback()
 {
+    {   // MIDI-LEDs: leuchten kurz nach, wenn Noten ein- oder ausgehen
+        const auto in = proc.midiInCount.load (std::memory_order_relaxed), out = proc.midiOutCount.load (std::memory_order_relaxed);
+        const int oldIn = ledInHold, oldOut = ledOutHold;
+        if (in != seenIn)   { seenIn = in;   ledInHold = 4; }  else if (ledInHold > 0)  --ledInHold;
+        if (out != seenOut) { seenOut = out; ledOutHold = 4; } else if (ledOutHold > 0) --ledOutHold;
+        if ((oldIn > 0) != (ledInHold > 0) || (oldOut > 0) != (ledOutHold > 0)) repaint (midiLeds);
+    }
     syncChordLenBox();
     updateNoteInfo();
     if (regenPending)

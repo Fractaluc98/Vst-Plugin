@@ -202,6 +202,8 @@ public:
         tb (favBtn, "★ FAVORIT", juce::Colour (0xff3a3320));
         favBtn.onClick = [this] { toggleFav(); };
         tb (loadBtn, "LADEN", juce::Colour (0xff2b6e3a));
+        closeBtn.getProperties().set ("role", "danger");   // D3: Rollen statt Einzelfarben (Hardware-Skin)
+        loadBtn.getProperties().set ("role", "primary");
         loadBtn.onClick = [this] { loadSelected(); };
         tb (prevBtn, "<", Design::C::raised);
         tb (nextBtn, ">", Design::C::raised);
@@ -281,10 +283,18 @@ public:
         g.setColour (juce::Colours::black.withAlpha (0.55f));
         g.fillRect (r);
         auto box = panel.toFloat();
-        g.setGradientFill (juce::ColourGradient (space1, box.getCentreX(), box.getY(), space0, box.getCentreX(), box.getBottom(), false));
-        g.fillRoundedRectangle (box, 12.0f);
-        g.setColour (juce::Colour (0xff6bea6b).withAlpha (0.6f));
-        g.drawRoundedRectangle (box, 12.0f, 1.5f);
+        if (Design::hw())   // D3: Hardware-Skin – Metall-Gehäuse mit graviertem Rand
+        {
+            Design::HW::metal (g, box);
+            Design::HW::section (g, panel, {}, 0);
+        }
+        else
+        {
+            g.setGradientFill (juce::ColourGradient (space1, box.getCentreX(), box.getY(), space0, box.getCentreX(), box.getBottom(), false));
+            g.fillRoundedRectangle (box, 12.0f);
+            g.setColour (juce::Colour (0xff6bea6b).withAlpha (0.6f));
+            g.drawRoundedRectangle (box, 12.0f, 1.5f);
+        }
         g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
         g.setColour (textC);
         g.drawText (juce::String::fromUTF8 ("MELODY & CHORD LIBRARY"), box.reduced (16.0f, 10.0f).removeFromTop (22.0f), juce::Justification::centredLeft);
@@ -355,7 +365,7 @@ private:
         using namespace ArpLook;
         if (row < 0 || row >= (int) shown.size()) return;
         const auto& p = all[(size_t) shown[(size_t) row]];
-        if (selected) { g.setColour (juce::Colour (0xff6bea6b).withAlpha (0.22f)); g.fillRect (0, 0, w, h); }
+        if (selected) { g.setColour ((Design::hw() ? Design::C::accent : juce::Colour (0xff6bea6b)).withAlpha (0.22f)); g.fillRect (0, 0, w, h); }
         const bool fav = favs.contains (juce::String::fromUTF8 (p.name.c_str()));
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.setColour (fav ? juce::Colour (0xffffc857) : dimC.withAlpha (0.4f));

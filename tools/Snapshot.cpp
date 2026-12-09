@@ -801,6 +801,10 @@ static int runMidiTests()
             bool same = ! ex.empty() && (int) r.onNotes.size() >= need;
             for (int i = 0; same && i < need; ++i) same = r.onNotes[(size_t) i] == ex[(size_t) i % ex.size()];
             check (same, (std::string ("Home: ") + c.name + " -> Ausgabe = Pianoroll = Export, 3 Durchlaeufe identisch").c_str());
+            if (c.preset == flat && c.root == 0)
+                check (! ex.empty() && ex.front() == 36 && r.onNotes.front() == 36, "Home: Hi-Tech 1 mit Grundton C spielt C1 (MIDI 36, DAW-Zaehlung C3 = 60)");
+            if (c.preset == flat && c.root == 6)
+                check (! ex.empty() && ex.front() == 42 && r.onNotes.front() == 42, "Home: Hi-Tech 1 mit Grundton F# spielt F#1 (MIDI 42), auch bei Taste C1");
             r.block ({ off (c.key) }); r.run (40);
             check (r.sounding.empty(), (std::string ("Home: ") + c.name + " -> keine haengenden Noten").c_str());
         }

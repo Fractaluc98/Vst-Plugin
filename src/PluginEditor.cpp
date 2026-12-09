@@ -3732,7 +3732,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
                 auto rr = r.removeFromTop (rh);
                 for (auto& id : row)
                 {
-                    auto cell = rr.removeFromLeft (kw).reduced (3, 0);
+                    auto cell = rr.removeFromLeft (kw).reduced (3, 0).withTrimmedBottom (8);   // D3: Luft zwischen Wert und nächster Beschriftung
                     if (id.isEmpty()) continue;
                     place (id, cell);
                     showCtrl (id, true);

@@ -1583,6 +1583,75 @@ static int runMidiTests()
         check (d.param ("masterVol") == -1 && std::abs (d.value ("masterVel") - 1.0f) < 1e-6f && d.param ("meProfile") == 1 && d.param ("octShift") == 1,
                "Altes Projekt ohne neue Parameter: Master-Vol aus, Velocity 100 %, Engine-Modus Standard, Oktave erhalten");
     }
+    // ---------------- PHASE B: intelligente Melodie-Engine – live = offline, keine hängenden Noten ----------------
+    {
+        const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+        auto liveVsOffline = [&] (int inMode, int profile, float strength, float courage, int seed, int& liveCount, bool& clean)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+            p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", inMode); p.setProgression (prog);
+            p.setParamIndex ("keymap", 0);   // Tasten frei: die Engine bekommt die gespielte Tonhöhe (offline genauso)
+            setFloat (p, "meIntel", 1.0f); p.setParamIndex ("meProfile", profile);
+            setFloat (p, "meStrength", strength); setFloat (p, "meCourage", courage); setFloat (p, "meSeed", (float) seed);
+            static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54, 66, 64, 61, 59, 55, 60, 63, 58 };
+            psy::phrase::Phrase src;
+            std::vector<int> liveGen;
+            std::set<int> snd;
+            clean = true;
+            juce::AudioBuffer<float> buf (2, 512);
+            const double beatsPerBlock = 512.0 / 48000.0 * 140.0 / 60.0;
+            int k = 0;
+            for (int b = 0; b < 900; ++b)
+            {
+                juce::MidiBuffer midi;
+                const bool start = b % 30 == 4 && k < 16, stop = b % 30 == 22 && k > 0 && (int) src.notes.size() == k;
+                if (start) midi.addEvent (on (seq[k]), 0);
+                if (stop) midi.addEvent (off (seq[k - 1]), 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOn()) { if (snd.count (m.getNoteNumber())) clean = false; snd.insert (m.getNoteNumber()); }
+                    if (m.isNoteOff()) { if (! snd.count (m.getNoteNumber())) clean = false; snd.erase (m.getNoteNumber()); }
+                }
+                if (start)
+                {
+                    psy::phrase::Note n; n.start = (int64_t) std::llround (b * beatsPerBlock * 960.0); n.length = (int32_t) std::llround (18 * beatsPerBlock * 960.0);
+                    n.pitch = (uint8_t) seq[k]; n.velocity = 100; src.notes.push_back (n); ++k;
+                }
+                ph.samples += 512;
+            }
+            if (! snd.empty()) clean = false;
+            p.setPlayHead (nullptr);
+            src.length = 64 * 960;
+            const auto r = p.melodyInterpretOffline (src);
+            std::vector<int> offGen; for (auto& n : r.phrase.notes) if (n.voice == 1) offGen.push_back (n.pitch);
+            // live: erzeugte Noten aus der Aufnahme (Kombination: Original + Melodie) – Vergleich über die Melodie-Spur
+            for (auto& c : p.melodyCaptureNotes()) if (c.generated) liveGen.push_back (c.note);
+            liveCount = (int) liveGen.size();
+            if (offGen != liveGen && std::getenv ("FK_DEBUG") != nullptr)
+            {
+                std::printf ("      live:"); for (int x : liveGen) std::printf (" %d", x);
+                std::printf ("\n      offl:"); for (int x : offGen) std::printf (" %d", x); std::printf ("\n");
+            }
+            return r.ok && offGen == liveGen;
+        };
+        int runs = 0, same = 0, cleanRuns = 0, total = 0;
+        for (int mode : { 1, 2 })
+            for (int prof : { 0, 1, 2 })
+                for (float st : { 0.25f, 0.75f })
+                    for (float cr : { 0.0f, 0.6f })
+                    {
+                        int cnt = 0; bool cl = false;
+                        ++runs; if (liveVsOffline (mode, prof, st, cr, 7, cnt, cl)) ++same;
+                        if (cl) ++cleanRuns;
+                        total += cnt;
+                    }
+        std::printf ("      Intelligente Engine: %d Laeufe, %d live = offline, %d ohne haengende Noten, %d erzeugte Noten\n", runs, same, cleanRuns, total);
+        check (runs == same && total > runs * 10, "Melodie INTELLIGENT: live = offline fuer alle Modi, Profile, Staerken, Mut (16 Anschlaege je Lauf)");
+        check (runs == cleanRuns, "Melodie INTELLIGENT: keine doppelten Note-Ons, keine haengenden Noten");
+    }
     // ---------------- PHASE A4: Melodie offline = live ----------------
     {
         const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
@@ -1733,6 +1802,8 @@ static int runBench()
         { "DIALOG Gegenstimme", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModDialog); p.setParamIndex ("dlgMode", 2); }, held (54) },
         { "STIMMEN (5 Stimmen)", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModVoices); for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 1.0f); }, held (54) },
         { "MELODIE Kombination (gespielt)", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog); }, playing },
+        { "MELODIE intelligent, Verwandeln + Mut (gespielt)", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog);
+              setFloat (p, "meIntel", 1.0f); p.setParamIndex ("meProfile", 2); setFloat (p, "meCourage", 0.6f); }, playing },
         { "Bassline + ZUSAMMENSPIEL (Akkordfolge, Energie) + 2 LFOs", [prog] (FractalKeysProcessor& p) {
               p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); p.setProgression (prog);
               setFloat (p, "relChord", 1.0f); p.setParamIndex ("relEnergy", 1);
@@ -1897,6 +1968,7 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
     if (argc > 1 && juce::String (argv[1]) == "--bench") return runBench();
     if (argc > 1 && juce::String (argv[1]) == "--platform") return runPlatformCheck();
+    if (argc > 1 && juce::String (argv[1]) == "--midi") return runMidiTests() == 0 ? 0 : 1;   // nur die MIDI-Tests (ohne Screenshots)
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 

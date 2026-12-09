@@ -786,6 +786,7 @@ private:
     static const std::vector<juce::String>& genCtrlIds();
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;
+    int lastIntelShown = -1;   // Phase B: Regler der intelligenten Melodie-Engine ein/aus
     juce::TextButton flatButton { "FLAT" };
     juce::Slider velMinSlider, velMaxSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velMinAtt, velMaxAtt;

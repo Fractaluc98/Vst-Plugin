@@ -216,3 +216,41 @@ Aus dem HarmonyContext (A3) liegen bereits vor: aktueller und nächster Akkord, 
 3. **E3:** Vorhören im Plugin schon in Phase B (über `PhraseExchange`) oder erst in Phase D.
 4. **E4:** Ganzzahlige Bewertung für den neuen Pfad (empfohlen, für Plattformgleichheit).
 5. **E5:** Hörtest-Ablauf: Blindvergleich mit kodierten MIDI-Dateien, Bewertung 1–5.
+
+---
+
+## Stand der Umsetzung (9.12.2026, nach Freigabe „weiter nach Plan“)
+
+**Getroffene Entscheidungen** (jeweils die Empfehlung, weil keine andere Vorgabe kam):
+- E1: Schalter „Intelligent“, Standard aus.
+- E2: keine Vorausschau.
+- E3: Vorhören später.
+- E4: Ganzzahl-Bewertung.
+
+| Paket | Stand |
+|---|---|
+| B0 | `meIntel` (hinten angehängt, Standard aus); Phase 1 unverändert, alle bisherigen MIDI-Tests grün |
+| B1 | `src/core/MelodyIntel.h`: 11 Kriterien in Ganzzahlen. Akkordtöne außerhalb der Skala (z. B. Leitton G# über E in a-Moll) gelten als passend. |
+| B2 | Profile, Stärke (interpoliert), Schwelle θ (3000/700/200), Mut (nie schlechter als Original + θ), Seed über `Rng.h`; live im Processor über `melody::Engine::noteOnWith` (MIDI-Sicherheit wie Phase 1), offline in `MelodyInterpretEngine` |
+| B3 | Auflösung zum nächsten Akkord, Leitton bei Dominante, phrygisch b2→1 |
+| B5 | Begründung der letzten Entscheidung im LIVE-Bereich der Melodie-Seite |
+| B4 | offen (Quellen-Auswahl, MIDI-Leser, Hintergrund-Lauf, Export in der Oberfläche) |
+| BQ | Korpus-Test `tests/melodyintel_test.cpp`; Hörtest-Paket offen |
+
+**Kennzahlen** (Kern-Test):
+
+| Kennzahl | Ergebnis |
+|---|---|
+| Gute Melodien behalten | 100 % |
+| Eingebaute Fehler korrigiert | 93,8 % |
+| Richtige Noten geändert | 1,4 % |
+| Änderungsrate über Bewahren → Verwandeln | 0,01 / 0,04 / 0,10 / 0,26 / 0,47 / 0,49 / 0,55 / 0,64 / 0,76 (monoton) |
+| Auflösung vor E → Am | 4/4 |
+| Zeit pro Entscheidung | 1,1 µs |
+| Speicheranforderungen | 0 |
+
+**Processor-Tests** (lokal, 218 OK):
+- live = offline in 24 Kombinationen (Modus × Profil × Stärke × Mut)
+- keine hängenden Noten
+
+**Bench:** MELODIE intelligent 4–6 µs/Block, Speicheranforderungen pro Block wie Phase 1.

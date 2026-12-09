@@ -546,6 +546,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("meProfile", "Melodie-Engine: Modus", { "Bewahren", "Interpretieren", "Verwandeln" }, (int) psy::engine::Interpret);
     real ("meStrength", "Melodie-Engine: Eingriff", 0.0f, 1.0f, 0.5f);
     real ("meCourage", "Melodie-Engine: Mut", 0.0f, 1.0f, 0.0f);
+    // ---- PHASE B: Intelligente Melodie-Engine an/aus (Standard aus = Phase 1 unverändert), hinten angehängt ----
+    boolean ("meIntel", "Melodie-Engine: Intelligent", false);
 
     return l;
 }
@@ -655,11 +657,23 @@ psy::engine::EngineSettings FractalKeysProcessor::effectiveEngineSettings() cons
     return psy::engine::clamped (s);
 }
 
+psy::engine::EngineSettings FractalKeysProcessor::effectiveEngineSettingsRt() const
+{
+    auto s = engRt;
+    s.profile = param ("meProfile");
+    s.strength = (int) std::lround (value ("meStrength") * 1000.0f);
+    s.courage = (int) std::lround (value ("meCourage") * 1000.0f);
+    s.seed = (uint32_t) std::max (1, param ("meSeed"));
+    return psy::engine::clamped (s);
+}
+
 psy::engine::Result FractalKeysProcessor::melodyInterpretOffline (const psy::phrase::Phrase& src)
 {
     const auto hc = harmonyForGui.read();   // GUI-Thread ist der einzige Leser
     psy::engine::MelodyInterpretEngine eng;
     eng.melSettings = melodySettings();
+    eng.intel = flag ("meIntel");
+    eng.keyRoot = currentKey().root;
     psy::engine::Request rq;
     rq.source = &src; rq.harmony = &hc; rq.settings = effectiveEngineSettings(); rq.seed = rq.settings.seed;
     return eng.process (rq);
@@ -4806,6 +4820,7 @@ void FractalKeysProcessor::allNotesOff (int sample, int channel)
     genAllOff (sample);
     // MELODIE: Engine vergisst alles (die Note-Offs sind oben schon gesendet); Aufnahme: alles aus
     melEngine.reset();
+    melIntelState.reset();
     melNewTake = true;
     if (melCapCount.load (std::memory_order_relaxed) > 0)
     {
@@ -6160,7 +6175,25 @@ void FractalKeysProcessor::melodyNoteOn (int key, int pitch, float vel, int samp
     }
     int cp = -1, np = -1;
     const auto ctx = melodyContextAt (beat, &cp, &np);
-    const auto r = melEngine.noteOn (key, pitch, vel, ctx, melodySettings());
+    psy::melody::NoteOnResult r;
+    if (flag ("meIntel"))
+    {
+        // PHASE B: intelligente Engine (gleiche Entscheidung wie offline: Song-Position in Ticks, Ganzzahl-Bewertung)
+        const auto ms = melodySettings();
+        const auto es = effectiveEngineSettingsRt();
+        const int64_t tick = (int64_t) std::llround (beat * 960.0);
+        const auto frame = psy::mintel::frameFor (ctx, tick, currentKey().root, ctx.scaleMask, ctx.chordRoot);
+        psy::mintel::Choice last;
+        r = melEngine.noteOnWith (key, pitch, vel, ms, [&] (int p, int forbid, auto busy)
+        {
+            last = psy::mintel::decide (p, 12 * std::clamp (ms.genOct, -2, 2), forbid, frame, melIntelState, es, busy);
+            return last.pitch;
+        });
+        if (r.gen >= 0 || r.orig >= 0) psy::mintel::advance (melIntelState, pitch, r.gen);
+        if (last.pitch >= 0) melUiWhy.store (last.why1 | (last.why2 << 8) | ((last.kept ? 1 : 0) << 16) | (1 << 17), std::memory_order_relaxed);
+    }
+    else
+        r = melEngine.noteOn (key, pitch, vel, ctx, melodySettings());
     if (r.orig >= 0) melodyOut (r.orig, r.origVel, true, false, sample, channel, beat);
     if (r.gen >= 0)  melodyOut (r.gen, r.genVel, true, true, sample, channel, beat);
     melLastEventBeat = beat;
@@ -6187,6 +6220,7 @@ void FractalKeysProcessor::melodyAllOff (int sample, int channel)
         if (o >= 0) directNoteOff (o, sample, channel);
         if (g >= 0) directNoteOff (g, sample, channel);
     });
+    melIntelState.reset();
     melNewTake = true;
     if (melCapCount.load (std::memory_order_relaxed) > 0)
     {

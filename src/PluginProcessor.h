@@ -24,6 +24,7 @@
 #include "core/MelodyEngine.h"
 #include "core/HarmonyContext.h"
 #include "core/EngineApi.h"
+#include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
 #include "core/Voices.h"
@@ -271,7 +272,8 @@ public:
     std::array<std::atomic<int>, melUiPairsN> melUiPairs {};   // gepackt: Taste | Original << 8 | Melodie << 16 (je +1, 0 = keine)
     std::atomic<int> melUiPairCount { 0 };
     std::atomic<int> melUiChord { -1 }, melUiNext { -1 };      // Chord::pack(), -1 = keine Akkordfolge
-    std::atomic<float> melUiToNext { 0.0f };                    // Viertel bis zum nächsten Akkord
+    std::atomic<float> melUiToNext { 0.0f };
+    std::atomic<int> melUiWhy { 0 };   // Phase B: letzte Entscheidung: Grund1 | Grund2 << 8 | behalten << 16 | gültig << 17                    // Viertel bis zum nächsten Akkord
     // Aufnahme der letzten Darbietung = genau die gesendeten Noten (für den Export, Live = Export)
     struct MelodyCapNote { double start = 0.0, length = 0.0; int note = 60; float vel = 0.8f; bool generated = false; };
     std::vector<MelodyCapNote> melodyCaptureNotes() const;         // GUI-Thread: geschlossene Noten der letzten Aufnahme (ab Taktanfang)
@@ -349,7 +351,8 @@ public:
     // ---- Engine-Einstellungen und Offline-Engine (Phase A4/A5) – nur Nachrichten-/GUI-Thread ----
     void setEngineSettings (const psy::engine::EngineSettings& s);
     psy::engine::EngineSettings engineSettings() const { return engDetail; }
-    psy::engine::EngineSettings effectiveEngineSettings() const;   // Details + Host-Parameter (Modus, Eingriff, Mut, Seed)
+    psy::engine::EngineSettings effectiveEngineSettings() const;
+    psy::engine::EngineSettings effectiveEngineSettingsRt() const;   // dasselbe im Audio-Thread (aus der lock-freien Kopie)   // Details + Host-Parameter (Modus, Eingriff, Mut, Seed)
     psy::engine::Result melodyInterpretOffline (const psy::phrase::Phrase& src);   // Melodie Phase 1 offline über eine Phrase (GUI-Thread)
     int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
     juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
@@ -715,6 +718,7 @@ private:
     psy::engine::EngineSettings engDetail;
     psy::Exchange<psy::engine::EngineSettings> engToAudio;
     psy::engine::EngineSettings engRt;
+    psy::mintel::State melIntelState;                   // Phase B: Zustand der intelligenten Melodie (Audio-Thread)
     psy::hctx::Context harmonyCtx;                      // Phase A3: harmonische Zeitachse (Audio-Thread)
     psy::Exchange<psy::hctx::Context> harmonyForGui;    // lock-freie Kopie für die GUI
     std::vector<psy::Chord> melProgBuf;          // im Konstruktor auf maxProg reserviert (danach keine Allokation)

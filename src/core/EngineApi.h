@@ -11,6 +11,7 @@
 #include "EngineSettings.h"
 #include "HarmonyContext.h"
 #include "MelodyEngine.h"
+#include "MelodyIntel.h"
 #include "Phrase.h"
 #include <array>
 #include <cstdint>
@@ -142,6 +143,8 @@ class MelodyInterpretEngine : public IEngine
 {
 public:
     melody::Settings melSettings;   // Modus, Oktave, Anteile, Seed (aus den bisherigen Melodie-Parametern)
+    bool intel = false;             // Phase B: intelligente Engine (sonst Phase 1)
+    int keyRoot = 0;                // Grundton der Tonart (für die phrygische Auflösung)
 
     const char* name() const override { return "MelodyInterpret"; }
     int version() const override { return 1; }
@@ -154,6 +157,7 @@ public:
         hctx::Context empty;
         const auto& hc = r.harmony != nullptr ? *r.harmony : empty;
         melody::Engine eng;
+        mintel::State istate;
         res.phrase.length = src.length;
         res.phrase.voices.assign (2, { phrase::Role::Melody, 0 });
         res.phrase.voices[1].role = phrase::Role::Counter;
@@ -184,7 +188,20 @@ public:
             }
             const auto ctx = hc.melodyContextAtBeat ((double) e.tick / phrase::kPPQ);
             const int prevPlayed = eng.lastPlayed(), prevGen = eng.lastGenerated();
-            const auto out = eng.noteOn (n.pitch, n.pitch, (float) n.velocity / 127.0f, ctx, melSettings);
+            melody::NoteOnResult out;
+            mintel::Choice last;
+            if (intel)
+            {
+                const auto frame = mintel::frameFor (ctx, e.tick, keyRoot, ctx.scaleMask, ctx.chordRoot);
+                out = eng.noteOnWith (n.pitch, n.pitch, (float) n.velocity / 127.0f, melSettings, [&] (int p, int forbid, auto busy)
+                {
+                    last = mintel::decide (p, 12 * std::clamp (melSettings.genOct, -2, 2), forbid, frame, istate, r.settings, busy);
+                    return last.pitch;
+                });
+                if (out.gen >= 0 || out.orig >= 0) mintel::advance (istate, n.pitch, out.gen);
+            }
+            else
+                out = eng.noteOn (n.pitch, n.pitch, (float) n.velocity / 127.0f, ctx, melSettings);
             if (out.orig >= 0)
             {
                 auto o = n; o.velocity = (uint8_t) std::clamp ((int) std::lround (out.origVel * 127.0f), 1, 127); o.voice = 0;
@@ -200,7 +217,8 @@ public:
                 // Begründung der gewählten Note (gleicher Kandidat wie in melody::Engine::choose)
                 const int forbid = std::clamp (melSettings.mode, 0, (int) melody::NumInputModes - 1) == melody::Combination ? (int) n.pitch : -1;
                 const int anchor = (int) n.pitch + 12 * std::clamp (melSettings.genOct, -2, 2) + (forbid >= 0 ? 4 : 0);
-                auto d = explainMelody ({ out.gen, anchor, prevPlayed < 0 ? -1 : prevPlayed + (anchor - (int) n.pitch), prevGen, forbid }, ctx);
+                auto d = intel ? Decision {} : explainMelody ({ out.gen, anchor, prevPlayed < 0 ? -1 : prevPlayed + (anchor - (int) n.pitch), prevGen, forbid }, ctx);
+                if (intel) { d.chosen = out.gen; d.score = (float) last.score; d.mainReason = last.why1; }
                 d.tick = e.tick; d.input = n.pitch; d.candidates = 19;
                 res.decisions.push_back (d);
             }

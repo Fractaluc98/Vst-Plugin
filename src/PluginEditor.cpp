@@ -1702,17 +1702,24 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         pageButtons[i].onClick = [this, i] { setPage (i); };
         addAndMakeVisible (pageButtons[i]);
     }
+    melodyPageBtn.setClickingTogglesState (false);
+    melodyPageBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb48cff));
+    melodyPageBtn.setColour (juce::TextButton::textColourOnId, bg);
+    melodyPageBtn.setTooltip (U ("MELODIE: du spielst frei, die Engine macht daraus eine Melodie (Original, Interpretation oder Kombination)."));
+    melodyPageBtn.onClick = [this] { setPage (10); };
+    addAndMakeVisible (melodyPageBtn);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
     dock = juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("dock", 0));
     if (dock >= 3) dock = 0;   // AKKORDE / MATRIX / EINSTELLUNGEN sind jetzt eigene Seiten
     view = (int) proc.apvts.state.getProperty ("view", page);
-    if (view != 7 && view != 8 && view != 9) view = page;
+    if (view != 7 && view != 8 && view != 9 && view != 10) view = page;
     {
         // Seite passend zum aktiven Modul (das Modul im Processor ist maßgeblich)
         const int m = proc.activeModule();
         if (m == FractalKeysProcessor::ModChords) { if (view != 8 && view != 9) view = 7; }
+        else if (m == FractalKeysProcessor::ModMelody) { if (view != 8 && view != 9) view = 10; }
         else
         {
             const int mp = m == FractalKeysProcessor::ModKosmos ? 1 : m == FractalKeysProcessor::ModDialog ? 3 : m == FractalKeysProcessor::ModVoices ? 4 : 0;
@@ -2468,6 +2475,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("dlgExport", U ("MIDI-Export / Ziehen"));
     addToggle ("dlgTwoTracks", U ("2 Spuren (User / Response)"));
     addToggle ("dlgThru", U ("Eigene Noten hören"));
+    // MELODIE (Phase 1)
+    addCombo ("meInMode", U ("Eingabe"));
+    addKnob ("meOrigVel", U ("Anteil Original"));
+    addKnob ("meGenVel", U ("Anteil Melodie"));
+    addKnob ("meGenOct", U ("Oktave Melodie"));
+    addKnob ("meSeed", U ("Seed"));
     addToggle ("dlgThruCv", U ("Eigene Noten hören"));
     dlgPower.setClickingTogglesState (true);
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
@@ -3133,7 +3146,7 @@ void FractalKeysEditor::showInitMenu()
     using P = FractalKeysProcessor;
     const int here = dock == 1 ? P::InitArp : dock == 2 ? P::InitLfo
                    : view == 1 ? P::InitKosmos : view == 3 ? P::InitDialog : view == 4 ? P::InitStimmen
-                   : view == 7 ? P::InitAkkorde : view == 8 ? P::InitMatrix : P::InitGenerator;
+                   : view == 7 ? P::InitAkkorde : view == 8 ? P::InitMatrix : view == 10 ? P::InitMelodie : P::InitGenerator;
     juce::PopupMenu m;
     m.addSectionHeader (U ("Auf Startwerte setzen (Inhalte bleiben)"));
     m.addItem (100 + here, U ("INIT ") + U (P::initAreaName (here)) + U ("  (diese Seite)"));
@@ -3181,6 +3194,19 @@ void FractalKeysEditor::setPage (int p)
         setP ("dlgOn", 0.0f); setP ("voicesOn", 0.0f); setP ("kosmosOn", 0.0f);
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
         showInfo (U ("AKKORDE: Taste halten – die Akkordfolge spielt. Rhythmus links (auch „ARP“), Folge in der Mitte, Quintenkreis rechts."));
+        resized();
+        repaint();
+        return;
+    }
+    if (p == 10)
+    {
+        // MELODIE: eigenes Musik-Modul – alle anderen Module aus
+        view = 10;
+        proc.apvts.state.setProperty ("view", view, nullptr);
+        setP ("module", (float) FractalKeysProcessor::ModMelody);
+        setP ("dlgOn", 0.0f); setP ("voicesOn", 0.0f); setP ("kosmosOn", 0.0f);
+        if (mode == 2) { modeBeforeArp = 2; setMode (0); }
+        showInfo (U ("MELODIE: spiel frei – Original, Interpretation (nur die neue Melodie) oder Kombination (beides). Alles passiert ohne Verzögerung beim Anschlag."));
         resized();
         repaint();
         return;
@@ -3301,7 +3327,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     // Seiten-Leiste
     {
         // D2: aktiver Reiter = Akzentlinie darunter (eine Farbe für alle Seiten)
-        auto active = (view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
+        auto active = (view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
         if (Design::hw())
         {
             g.setColour (juce::Colour (0xff141518));
@@ -3508,8 +3534,10 @@ void FractalKeysEditor::resized()
         auto t = tabBar.reduced (0, 3);
         // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
         const int order[] = { 0, 1, 3, 4 };
-        const int pw[] = { 116, 100, 96, 100 };   // D3: schmaler, damit ZUSAMMENSPIEL und MIDI-Anzeige Platz haben
+        const int pw[] = { 100, 86, 82, 88 };   // D3: schmaler, damit ZUSAMMENSPIEL und MIDI-Anzeige Platz haben (Melodie: noch etwas schmaler)
         for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
+        melodyPageBtn.setBounds (t.removeFromLeft (88)); t.removeFromLeft (6);
+        melodyPageBtn.setToggleState (view == 10, juce::dontSendNotification);
         for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
@@ -3521,9 +3549,9 @@ void FractalKeysEditor::resized()
         midiLeds = t.removeFromRight (40);
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
         // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
-        t.removeFromLeft (18);
+        t.removeFromLeft (12);
         const int topOrder[] = { 2, 3, 4 };
-        const int topW[] = { 104, 90, 128 };
+        const int topW[] = { 90, 76, 124 };
         const char* topNames[] = { "AKKORDE", "MATRIX", "EINSTELLUNGEN" };
         for (int k = 0; k < 3; ++k)
         {
@@ -3615,6 +3643,8 @@ void FractalKeysEditor::layoutDock()
         c->setVisible (false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
     showCtrl ("progMelody", false);
+    for (auto* id : { "meInMode", "meOrigVel", "meGenVel", "meGenOct", "meSeed" }) showCtrl (id, false);
+    for (auto& r : melPanels) r = {};
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -3915,6 +3945,42 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         for (auto* id : { "hostSync", "freeBpm", "arpStable" }) { showCtrl (id, true); frontId (id); }
         for (auto* c : std::initializer_list<juce::Component*> { &setSaveStd, &setLoadStd, &setFactory, &uiScaleBox, &tipsToggle }) { c->setVisible (true); front (c); }
     }
+    else if (which == 6)
+    {
+        // MELODIE: Eingabe · Kombination/Ausgabe · Export · Live
+        auto top = area.removeFromTop (196);
+        melPanels[0] = top.removeFromLeft (360); top.removeFromLeft (6);
+        melPanels[1] = top.removeFromLeft (440); top.removeFromLeft (6);
+        melPanels[2] = top;
+        area.removeFromTop (6);
+        melPanels[3] = area;
+        {
+            auto r = melPanels[0].reduced (12).withTrimmedTop (22);
+            place ("meInMode", r.removeFromTop (46).withWidth (230));
+            showCtrl ("meInMode", true);
+            frontId ("meInMode");
+        }
+        {
+            auto r = melPanels[1].reduced (12).withTrimmedTop (22);
+            auto row = r.removeFromTop (84);
+            for (auto* id : { "meOrigVel", "meGenVel", "meGenOct", "meSeed" })
+            {
+                place (id, row.removeFromLeft (100));
+                showCtrl (id, true);
+                frontId (id);
+            }
+        }
+        {
+            auto r = melPanels[2].reduced (12).withTrimmedTop (22);
+            dragBox.setBounds (r.removeFromTop (76));
+            r.removeFromTop (6);
+            saveButton.setBounds (r.removeFromTop (28));
+            dragBox.setVisible (true);
+            saveButton.setVisible (true);
+            front (&dragBox);
+            front (&saveButton);
+        }
+    }
     else
     {
         // AKKORDE: links Tasten-Akkord + Wiedergabe, Mitte die Akkordfolge (RANDOM, Pads, Folge, Regler), rechts der Quintenkreis
@@ -4163,7 +4229,8 @@ void FractalKeysEditor::paintDock (juce::Graphics& g) { paintDockContent (g, doc
 void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Rectangle<int> rect)
 {
     g.addTransform (juce::AffineTransform::translation ((float) -rect.getX(), (float) -rect.getY()));
-    const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? Design::C::text : green;
+    const auto accent = which == 1 ? magenta : which == 2 ? lfoColour (lfoSel) : which == 4 ? juce::Colour (0xff4fe3c1) : which == 5 ? Design::C::text
+                      : which == 6 ? juce::Colour (0xffb48cff) : green;
     g.setColour (which == 5 ? Design::C::bg : bg);
     g.fillRect (rect);
     if (which != 5)
@@ -4228,6 +4295,105 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         g.drawText (U ("Größe des Fensters"), setHints[3], juce::Justification::centredLeft);
         Design::hint (g, U ("Aus = eigenes Tempo statt Host-BPM. Der Transport kommt weiter vom Host."), setHints[0]);
         Design::hint (g, U ("Standard = dein gespeicherter Zustand. Werkseinstellungen setzen alles zurück."), setHints[4]);
+    }
+    else if (which == 6)
+    {
+        const juce::Colour mc (0xffb48cff);
+        drawPanel (g, melPanels[0], U ("EINGABE"), mc);
+        drawPanel (g, melPanels[1], U ("KOMBINATION  ·  AUSGABE"), mc);
+        drawPanel (g, melPanels[2], U ("EXPORT  ·  LETZTE DARBIETUNG"), mc);
+        drawPanel (g, melPanels[3], U ("LIVE  ·  WAS DIE ENGINE GERADE SPIELT"), mc);
+        static const char* desc[] = {
+            "Deine Noten gehen unverändert raus. Es wird nichts erzeugt – zum Vergleichen.",
+            "Deine Noten werden nicht gesendet. Jede Taste erzeugt genau eine neue Note: passend zu Skala und Akkord, mit deiner Richtung (aufwärts bleibt aufwärts, Wiederholung bleibt Wiederholung).",
+            "Deine Noten plus die neue Melodie als zweite Stimme (Terz, Quarte, Quinte – nie dieselbe Note, keine Sekunde). Die Lautstärke jedes Stroms stellst du rechts ein." };
+        const int mm = juce::jlimit (0, 2, proc.param ("meInMode"));
+        {
+            auto r = melPanels[0].reduced (12).withTrimmedTop (22 + 46 + 10);
+            g.setColour (Design::C::text);
+            g.setFont (juce::FontOptions (12.5f));
+            g.drawFittedText (U (desc[mm]), r.removeFromTop (70), juce::Justification::topLeft, 5);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.0f));
+            g.drawText (U ("Entscheidung beim Anschlag · keine Verzögerung"), r.removeFromTop (16), juce::Justification::centredLeft);
+        }
+        {
+            auto r = melPanels[1].reduced (12).withTrimmedTop (22 + 84 + 8);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.5f));
+            g.drawFittedText (U ("Die beiden Anteile wirken nur in KOMBINATION (0 = dieser Strom wird nicht gesendet). Oktave und Seed gelten für die erzeugte Melodie."),
+                              r.removeFromTop (44), juce::Justification::topLeft, 3);
+        }
+        {
+            auto r = melPanels[2].reduced (12).withTrimmedTop (22 + 76 + 6 + 28 + 6);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.0f));
+            g.drawFittedText (U ("Ziehen = die letzte Darbietung, genau wie gesendet (Spuren „Original“ und „Melodie“). Nach 2 Takten Pause beginnt eine neue Aufnahme."),
+                              r, juce::Justification::topLeft, 4);
+        }
+        {
+            auto r = melPanels[3].reduced (14).withTrimmedTop (24);
+            auto left = r.removeFromLeft (300);
+            r.removeFromLeft (16);
+            auto chordName = [] (int packed) { return juce::String::fromUTF8 (psy::chordName (psy::Chord::unpack (packed)).c_str()); };
+            const int cp = proc.melUiChord.load(), np = proc.melUiNext.load();
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.5f));
+            g.drawText (U ("AKKORD JETZT"), left.removeFromTop (16), juce::Justification::centredLeft);
+            g.setColour (cp >= 0 ? mc : Design::C::text);
+            g.setFont (juce::FontOptions (cp >= 0 ? 30.0f : 15.0f, juce::Font::bold));
+            g.drawText (cp >= 0 ? chordName (cp) : U ("keine Akkordfolge – nur Skala"), left.removeFromTop (38), juce::Justification::centredLeft);
+            left.removeFromTop (6);
+            if (cp >= 0 && np >= 0)
+            {
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.5f));
+                g.drawText (U ("NÄCHSTER AKKORD"), left.removeFromTop (16), juce::Justification::centredLeft);
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+                const int tn = juce::jmax (0, (int) std::ceil (proc.melUiToNext.load() - 1e-3));
+                g.drawText (chordName (np) + U ("   in ") + juce::String (tn) + (tn == 1 ? U (" Viertel") : U (" Vierteln")), left.removeFromTop (24), juce::Justification::centredLeft);
+            }
+            left.removeFromTop (10);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.0f));
+            g.drawFittedText (U ("Die Akkorde kommen aus der Akkordfolge (Seite AKKORDE), auch wenn dort nichts spielt. Klingende Noten ändern sich beim Akkordwechsel nicht."),
+                              left.removeFromTop (48), juce::Justification::topLeft, 3);
+
+            // letzte Anschläge (neueste oben)
+            auto nn = [] (int n) { return n < 0 ? juce::String (U ("–")) : juce::MidiMessage::getMidiNoteName (n, true, true, 3); };
+            auto head = r.removeFromTop (18);
+            g.setColour (dim);
+            g.setFont (juce::FontOptions (11.5f));
+            const int cw = 120;
+            g.drawText (U ("TASTE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
+            g.drawText (U ("ORIGINAL"), head.removeFromLeft (cw), juce::Justification::centredLeft);
+            g.drawText (U ("MELODIE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
+            g.setColour (dim.withAlpha (0.4f));
+            g.drawHorizontalLine (head.getBottom() + 1, (float) r.getX(), (float) (r.getX() + 3 * cw));
+            r.removeFromTop (4);
+            const int count = proc.melUiPairCount.load (std::memory_order_acquire);
+            if (count == 0)
+            {
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (12.5f));
+                g.drawText (U ("Spiel ein paar Töne – hier siehst du, was aus jeder Taste wird."), r.removeFromTop (24), juce::Justification::centredLeft);
+            }
+            for (int k = 0; k < juce::jmin (count, FractalKeysProcessor::melUiPairsN); ++k)
+            {
+                const int v = proc.melUiPairs[(size_t) ((count - 1 - k) % FractalKeysProcessor::melUiPairsN)].load (std::memory_order_relaxed);
+                const int key = (v & 255) - 1, orig = ((v >> 8) & 255) - 1, gen = ((v >> 16) & 255) - 1;
+                auto row = r.removeFromTop (22);
+                const float a = k == 0 ? 1.0f : 0.75f;
+                g.setFont (juce::FontOptions (14.0f, k == 0 ? juce::Font::bold : juce::Font::plain));
+                g.setColour (dim.withAlpha (a));
+                g.drawText (nn (key), row.removeFromLeft (cw), juce::Justification::centredLeft);
+                g.setColour (Design::C::text.withAlpha (a));
+                g.drawText (nn (orig), row.removeFromLeft (cw), juce::Justification::centredLeft);
+                g.setColour (mc.withAlpha (a));
+                g.drawText (nn (gen), row.removeFromLeft (cw), juce::Justification::centredLeft);
+            }
+        }
     }
     else
     {
@@ -6116,6 +6282,17 @@ void FractalKeysEditor::timerCallback()
         if (in != seenIn)   { seenIn = in;   ledInHold = 4; }  else if (ledInHold > 0)  --ledInHold;
         if (out != seenOut) { seenOut = out; ledOutHold = 4; } else if (ledOutHold > 0) --ledOutHold;
         if ((oldIn > 0) != (ledInHold > 0) || (oldOut > 0) != (ledOutHold > 0)) repaint (midiLeds);
+    }
+    if (view == 10 && ! melPanels[3].isEmpty())
+    {   // MELODIE: Live-Bereich nur neu zeichnen, wenn sich etwas geändert hat
+        const int pc = proc.melUiPairCount.load(), ch = proc.melUiChord.load(), nx = proc.melUiNext.load();
+        const int tn = (int) std::ceil (proc.melUiToNext.load() - 1e-3), mm = proc.param ("meInMode");
+        if (mm != melSeenMode) { melSeenMode = mm; pageBg.repaint(); }
+        if (pc != melSeenPairs || ch != melSeenChord || nx != melSeenNext || tn != melSeenToNext)
+        {
+            melSeenPairs = pc; melSeenChord = ch; melSeenNext = nx; melSeenToNext = tn;
+            pageBg.repaint (melPanels[3].translated (-pageBg.getX(), -pageBg.getY()));
+        }
     }
     syncChordLenBox();
     updateNoteInfo();

@@ -242,7 +242,7 @@ namespace HW
         }
         else g.setColour (juce::Colour (0xff0f1012).withMultipliedAlpha (alpha));
         g.fillEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2);
-        g.setColour ((on ? juce::Colour (0xff6b3a10) : juce::Colour (0xff0a0a0b)).withMultipliedAlpha (alpha));
+        g.setColour ((on ? juce::Colour (0xff6b3a10) : juce::Colour (0xff4a4d55)).withMultipliedAlpha (alpha));   // aus: sichtbare Fassung
         g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 0.8f);
     }
     // Gefräster Metallregler: Display-Bogen (Wert), Rändelung, Kappe mit Lichtverlauf, dunkler Zeiger

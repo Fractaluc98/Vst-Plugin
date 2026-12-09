@@ -6285,7 +6285,9 @@ void FractalKeysEditor::updateNoteInfo()
     noteInfo.setValue (NoteInfoBar::FLength, same ([&] (int i) { return (double) p.steps[(size_t) i].gate; }, stepTxt));
     noteInfo.setValue (NoteInfoBar::FPitch, same ([&] (int i) { return (double) key.degreeToNote (base + p.steps[(size_t) i].degree); },
                                                   [] (double v) { return juce::String (psy::midiNoteName ((int) v)); }));
-    noteInfo.setValue (NoteInfoBar::FVelocity, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].velocity * 127.0f); },
+    const bool fullBassVel = proc.isBass();   // Bassline spielt Einzelnoten mit voller Velocity (withFullBassVelocity) – Anzeige wie gespielt
+    noteInfo.setValue (NoteInfoBar::FVelocity, same ([&] (int i) { const auto& st = p.steps[(size_t) i];
+                                                                   return (double) (fullBassVel && std::abs (st.ratchet) <= 1 ? 127 : juce::roundToInt (st.velocity * 127.0f)); },
                                                      [] (double v) { return juce::String ((int) v); }));
     noteInfo.setValue (NoteInfoBar::FProb, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].prob * 100.0f); },
                                                  [] (double v) { return juce::String ((int) v) + " %"; }));

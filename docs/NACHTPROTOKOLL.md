@@ -29,4 +29,6 @@ MIDI-Anzeige IN/OUT ja · kein Animationen-Schalter · ZUSAMMENSPIEL in die Kopf
 - **Schritt 2** `730ef95`: Hardware-Stil „Graphit“ ist Standard-Skin: gebürstetes Metall, gewölbte Kopfzeile, gravierte Bereiche mit Eck-Markierung, gefräste 3D-Regler mit Display-Bogen, Metall-Taster, LEDs statt Häkchen, eingelassene Menüs, Reiter mit warmer Linie. Nur Optik (`Design::hw()`-Zweige), der flache Stil bleibt als Skin erhalten.
   - CI: Build ✅, MIDI-Tests ✅, REGDUMP identisch ✅, Screenshots angesehen (GENERATOR, KOSMOS): Stil greift auf allen Seiten.
   - Hinweis: Durch einen zu frühen Push wurde der CI-Lauf des reinen Doku-Commits `d694769` abgebrochen. Folgenlos, der nächste Lauf hat alles neu gebaut.
-- **Offen in D3** (nächste Schritte): Wertfelder unter Reglern zeigen noch einen hellen Rahmen und weiße Schrift statt Display-Cyan (Ursache noch nicht gefunden); Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.
+- **Schritt 3**: Werte unter Reglern als Display-Schrift in Cyan ohne Rahmen (eigenes `drawLabel` für Drehregler im Hardware-Stil). CI ✅, REGDUMP identisch ✅, Screenshot geprüft.
+- **Analyse Vision** in `docs/VISION.md` (nur Doku).
+- **Offen in D3** (nächste Schritte): Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.

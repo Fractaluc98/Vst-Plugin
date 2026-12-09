@@ -35,4 +35,7 @@ MIDI-Anzeige IN/OUT ja · kein Animationen-Schalter · ZUSAMMENSPIEL in die Kopf
 - **Schritt 5**: Infoleiste zeigt bei Bassline die gespielte Velocity 127; LED-Fassung im Aus-Zustand sichtbar.
 - **Schritt 6/6b**: Generator – Unterbereich „RHYTHMUS & TÖNE“ (Trennlinie mit Titel). Erster Versuch überlappte die Hinweiszeile, korrigiert und im Screenshot geprüft.
   - Jeweils CI ✅, MIDI-Tests ✅, REGDUMP identisch ✅. Ungeprüft: MIDI-LEDs mit echter Wiedergabe (Screenshot zeigt nur den Aus-Zustand), Fenstergrößen 75 % und 150 % im Host.
-- **Offen in D3** (nächste Schritte): Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.
+- **Schritt 7**: MATRIX-Spalten in der beschlossenen Reihenfolge Quelle · Ziel · Stärke · Polarität · Kurve · Skalierung · An/Aus · Löschen, Spaltenköpfe angepasst. Ungeprüft im Bild (kein Matrix-Screenshot im CI).
+- **Schritt 8**: Design::Look und Design::panel im Hardware-Stil (EINSTELLUNGEN, ZUSAMMENSPIEL-Fenster). Screenshot EINSTELLUNGEN geprüft.
+  - CI ✅, MIDI-Tests ✅, REGDUMP identisch ✅.
+- **Offen in D3** (nächste Schritte): Melody-&-Chord-Library-Fenster noch im alten Stil; Kopfzeile nach Entwurf neu ordnen (MIDI-Anzeige, ZUSAMMENSPIEL, Fenstergrößen); dann seitenweise nach Plan oben (Punkte 3–8); Infoleiste Bass 100 %.

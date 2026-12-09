@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
+#include "core/NoteEdit.h"
 #include "Tooltips.h"
 #include "RelationsPanel.h"
 
@@ -326,7 +327,14 @@ void StepView::paint (juce::Graphics& g)
         }
         if (! s.on) continue;
         const float x = geo.gutter + (float) i * geo.colW;
-        const float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
+        float y = h - (float) (s.degree - geo.lo + 1) * geo.rowH;
+        if (s.chroma != 0)   // Halbton außerhalb der Skala: zwischen den Skalen-Zeilen, anteilig nach Halbtönen
+        {
+            const auto k = proc.currentKey();
+            const int d = proc.exportBaseDegree() + s.degree;
+            const int gap = std::max (1, k.degreeToNote (d + (s.chroma > 0 ? 1 : 0)) - k.degreeToNote (d - (s.chroma > 0 ? 0 : 1)));
+            y -= (float) s.chroma / (float) gap * geo.rowH;
+        }
         const float len = (float) shownPat.lengthWithFactor (i, lenFactor) * geo.colW;
         auto r = juce::Rectangle<float> (x + 1, y + 1.5f, std::max (3.0f, len - 2), geo.rowH - 3);
         const bool isRoot = posMod (s.degree, n) == 0;
@@ -2159,6 +2167,15 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addAndMakeVisible (stepView);
     addChildComponent (noteInfo);
     noteInfo.onEdit = [this] (int f, const juce::String& t) { applyNoteInfo (f, t); };
+    noteInfo.onWheel = [this] (int f, int seg, int steps, bool shift) { wheelNoteEdit (f, seg, steps, shift); };
+    noteInfo.setScaleLock (proc.pitchScaleLock());
+    noteInfo.onScaleLock = [this] (bool on)
+    {
+        proc.setPitchScaleLock (on);   // nur die Bedienung – vorhandene Noten bleiben unverändert
+        showInfo (on ? U ("Skalenbindung an: Mausrad auf der Tonhöhe springt von Skalenton zu Skalenton.")
+                     : U ("Skalenbindung aus: Mausrad auf der Tonhöhe geht in Halbtönen – auch Töne außerhalb der Skala."));
+    };
+    stepView.onWheelLength = [this] (int steps, bool shift) { wheelNoteEdit (NoteInfoBar::FLength, shift ? 3 : 2, steps, false); };
     addAndMakeVisible (arpView);
     addChildComponent (musterView);
     addChildComponent (chordWheel);
@@ -6077,6 +6094,11 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
 
 void FractalKeysEditor::timerCallback()
 {
+    if (noteEditActive && juce::Time::getMillisecondCounter() - noteEditTime > 450)   // Mausrad ruht -> ein Rückgängig-Schritt
+    {
+        proc.endNoteEdit();
+        noteEditActive = false;
+    }
     {   // ZUSAMMENSPIEL sichtbar: Taste leuchtet, sobald eine Funktion darin aktiv ist (z. B. Bass folgt der Akkordfolge)
         const bool relOn = proc.param ("relKick") > 0 || proc.flag ("relChord") || proc.flag ("relDuo") || proc.param ("relEnergy") > 0;
         if (relButton.getToggleState() != relOn)
@@ -6412,17 +6434,58 @@ void FractalKeysEditor::updateNoteInfo()
     auto stepTxt = [] (double v) { return juce::String (v, 2); };
     noteInfo.setValue (NoteInfoBar::FStart, same ([&] (int i) { return (double) i + 1.0; }, stepTxt));
     noteInfo.setValue (NoteInfoBar::FEnd, same ([&] (int i) { return (double) i + 1.0 + p.steps[(size_t) i].gate; }, stepTxt));
-    noteInfo.setValue (NoteInfoBar::FLength, same ([&] (int i) { return (double) p.steps[(size_t) i].gate; }, stepTxt));
-    noteInfo.setValue (NoteInfoBar::FPitch, same ([&] (int i) { return (double) key.degreeToNote (base + p.steps[(size_t) i].degree); },
-                                                  [] (double v) { return juce::String (psy::midiNoteName ((int) v)); }));
-    const bool fullBassVel = proc.isBass();   // Bassline spielt Einzelnoten mit voller Velocity (withFullBassVelocity) – Anzeige wie gespielt
-    noteInfo.setValue (NoteInfoBar::FVelocity, same ([&] (int i) { const auto& st = p.steps[(size_t) i];
-                                                                   return (double) (fullBassVel && std::abs (st.ratchet) <= 1 ? 127 : juce::roundToInt (st.velocity * 127.0f)); },
-                                                     [] (double v) { return juce::String ((int) v); }));
+    // Länge, Tonhöhe, Velocity wie in der Cubase-Info-Zeile: Wert der ersten gewählten Note, so wie er GESPIELT wird
+    // (Bassline-Regeln für nicht bearbeitete Noten eingerechnet); Länge als Takt.Beat.16tel.Tick
+    {
+        const auto played = proc.outputPattern (p);
+        const auto& st = played.steps[(size_t) sel.front()];
+        const double stepBeats = proc.stepLengthBeats ("patRate");
+        noteInfo.setValue (NoteInfoBar::FLength, juce::String (psy::noteedit::lengthText ((double) st.gate * stepBeats)));
+        noteInfo.setValue (NoteInfoBar::FPitch, juce::String (psy::midiNoteName (psy::noteedit::noteOf (st, key, base))));
+        noteInfo.setValue (NoteInfoBar::FVelocity, juce::String (psy::noteedit::velocity127 (st.velocity)));
+    }
     noteInfo.setValue (NoteInfoBar::FProb, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].prob * 100.0f); },
                                                  [] (double v) { return juce::String ((int) v) + " %"; }));
     noteInfo.setValue (NoteInfoBar::FVelVar, same ([&] (int i) { return (double) juce::roundToInt (p.steps[(size_t) i].velVar * 100.0f); },
                                                    [] (double v) { return juce::String ((int) v) + " %"; }));
+}
+
+void FractalKeysEditor::wheelNoteEdit (int field, int segment, int steps, bool shift)
+{
+    auto p = proc.getPattern();
+    std::vector<int> sel;
+    for (int i : stepView.selection()) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) sel.push_back (i);
+    if (sel.empty() || steps == 0) return;
+    if (! noteEditActive) { proc.beginNoteEdit(); noteEditActive = true; }
+    noteEditTime = juce::Time::getMillisecondCounter();
+    psy::noteedit::adoptPlayed (p, proc.outputPattern (p), sel, field == NoteInfoBar::FVelocity, field == NoteInfoBar::FLength);   // vom angezeigten Wert aus
+    int changed = 0;
+    juce::String what;
+    if (field == NoteInfoBar::FLength)
+    {
+        static const char* segNames[] = { "Takt", "Beat", "16tel", "Tick" };
+        changed = psy::noteedit::changeLength (p, sel, steps * psy::noteedit::segmentBeats (segment), proc.stepLengthBeats ("patRate"));
+        what = U ("Länge ") + (steps > 0 ? "+" : "") + juce::String (steps) + " " + segNames[juce::jlimit (0, 3, segment)];
+    }
+    else if (field == NoteInfoBar::FVelocity)
+    {
+        const int d = steps * (shift ? 10 : 1);
+        changed = psy::noteedit::changeVelocity (p, sel, d);
+        what = U ("Velocity ") + (d > 0 ? "+" : "") + juce::String (d);
+    }
+    else if (field == NoteInfoBar::FPitch)
+    {
+        const bool lock = proc.pitchScaleLock();
+        const auto key = proc.currentKey();
+        const int d = steps * (shift ? (lock ? key.size() : 12) : 1);   // Shift = eine Oktave
+        changed = psy::noteedit::changePitch (p, sel, d, lock, key, proc.exportBaseDegree());
+        what = (lock ? U ("Tonhöhe (Skala) ") : U ("Tonhöhe (Halbton) ")) + (d > 0 ? "+" : "") + juce::String (d);
+    }
+    if (changed == 0) { showInfo (what + U (" – Grenze erreicht")); return; }
+    proc.applyNoteEdit (p);
+    stepView.repaint();
+    updateNoteInfo();
+    showInfo (what + U ("  (") + juce::String (changed) + U (" Note(n))"));
 }
 
 void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
@@ -6455,12 +6518,22 @@ void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
         stepView.setSelection (moved);
         msg = U ("Auswahl verschoben");
     }
-    else if (field == NoteInfoBar::FEnd || field == NoteInfoBar::FLength)
+    else if (field == NoteInfoBar::FLength)
+    {
+        double beats = 0.0;
+        const double sb = proc.stepLengthBeats ("patRate");
+        if (! psy::noteedit::parseLength (t.toStdString(), sb, beats))
+        { showInfo (U ("Länge bitte als Takt.Beat.16tel.Tick (z. B. 0.0.1.0) oder in Steps eingeben.")); updateNoteInfo(); return; }
+        psy::noteedit::setLength (p, sel, beats, sb);
+        msg = U ("Länge geändert");
+    }
+    else if (field == NoteInfoBar::FEnd)
     {
         for (int i : sel)
         {
-            const double len = field == NoteInfoBar::FLength ? num : num - 1.0 - (double) i;
+            const double len = num - 1.0 - (double) i;
             p.steps[(size_t) i].gate = (float) juce::jlimit (0.1, 16.0, len);
+            p.steps[(size_t) i].manual = true;
         }
         msg = U ("Länge geändert");
     }
@@ -6476,13 +6549,18 @@ void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
         const int oct = u.substring (len).getIntValue();
         const int midi = juce::jlimit (0, 127, (oct + 2) * 12 + pc);
         const auto key = proc.currentKey();
-        const int deg = key.nearestDegree (midi) - proc.exportBaseDegree();
-        for (int i : sel) p.steps[(size_t) i].degree = deg;
+        const int base = proc.exportBaseDegree();
+        for (int i : sel)
+        {
+            auto& st = p.steps[(size_t) i];
+            if (proc.pitchScaleLock()) { st.degree = key.nearestDegree (midi) - base; st.chroma = 0; }   // rastet auf die Skala ein
+            else psy::noteedit::setNote (st, key, base, midi);                                            // exakt, auch außerhalb der Skala
+        }
         msg = U ("Tonhöhe geändert");
     }
     else if (field == NoteInfoBar::FVelocity)
     {
-        for (int i : sel) p.steps[(size_t) i].velocity = (float) juce::jlimit (1.0, 127.0, num) / 127.0f;
+        psy::noteedit::setVelocity (p, sel, juce::roundToInt (juce::jlimit (1.0, 127.0, num)));
         msg = U ("Velocity geändert");
     }
     else if (field == NoteInfoBar::FProb)
@@ -6495,8 +6573,10 @@ void FractalKeysEditor::applyNoteInfo (int field, const juce::String& text)
         for (int i : sel) p.steps[(size_t) i].velVar = (float) juce::jlimit (0.0, 100.0, num) / 100.0f;
         msg = U ("Velocity-Streuung geändert");
     }
-    proc.setPattern (p, true);   // mit Undo
-    proc.patternFromImport = true;
+    if (noteEditActive) { proc.endNoteEdit(); noteEditActive = false; }
+    proc.beginNoteEdit();
+    proc.applyNoteEdit (p);
+    proc.endNoteEdit();          // Eingabe = ein Rückgängig-Schritt
     stepView.repaint();
     showInfo (msg + U (" (") + juce::String ((int) sel.size()) + U (" Note(n))"));
     updateNoteInfo();

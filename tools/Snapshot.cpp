@@ -3,6 +3,7 @@
 #include "../src/PluginEditor.h"
 #include "RegressionDump.h"
 #include "Metrics.h"
+#include "../src/core/NoteEdit.h"
 #include <cstdio>
 #include <set>
 
@@ -868,6 +869,92 @@ static int runMidiTests()
             FractalKeysProcessor c2; fresh (c2); c2.setStateInformation (cur.getData(), (int) cur.getSize());
             check (c2.flag ("bassHome"), "Home: neue Projekte speichern und laden die Einstellung");
         }
+    }
+    {   // ===== MIDI-Bearbeitung von Hand (9.12.): Vorrang manueller Werte, Halbton, Live = Export, Undo/Redo =====
+        namespace ne = psy::noteedit;
+        auto presetIndex = [] (const char* name) { const auto& v = psy::bassPresets(); for (size_t i = 0; i < v.size(); ++i) if (std::string (v[i].name) == name) return (int) i; return 0; };
+        FractalKeysProcessor p; fresh (p);
+        setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
+        p.loadBassPreset (presetIndex ("Hi-Tech 1"));
+        p.setParamIndex ("expLoops", 0);
+        const auto original = p.getPattern();
+        std::vector<int> ons; for (int i = 0; i < original.length(); ++i) if (original.steps[(size_t) i].on) ons.push_back (i);
+        const std::vector<int> sel { ons[0], ons[1] };             // zwei Noten von Hand bearbeiten
+        auto pat = original;
+        const auto key = p.currentKey(); const int base = p.exportBaseDegree();
+        p.beginNoteEdit();
+        ne::adoptPlayed (pat, p.outputPattern (pat), sel, true, true);   // wie im Editor: vom gespielten Wert aus (127 / 0,925)
+        ne::changeVelocity (pat, sel, -46);  p.applyNoteEdit (pat);   // 3 Mausrad-Bewegungen in einer Geste
+        ne::changePitch (pat, { ons[1] }, 1, false, key, base); p.applyNoteEdit (pat);   // Halbton ohne Skalenbindung
+        ne::changeLength (pat, { ons[0] }, -ne::segmentBeats (3) * 10, p.stepLengthBeats ("patRate")); p.applyNoteEdit (pat);
+        p.endNoteEdit();
+        const auto edited = p.getPattern();
+        // Export lesen (Tonhöhe, Velocity, Start, Länge)
+        struct N { double t, len; int note, vel; };
+        auto exportNotes = [&p]
+        {
+            std::vector<N> ev;
+            const auto f = p.writeMidiFile();
+            juce::FileInputStream in2 (f); juce::MidiFile raw; raw.readFrom (in2);
+            const double tpq = raw.getTimeFormat();
+            for (int t = 0; t < raw.getNumTracks(); ++t)
+            {
+                juce::MidiMessageSequence seq (*raw.getTrack (t)); seq.updateMatchedPairs();
+                for (int i = 0; i < seq.getNumEvents(); ++i)
+                    if (auto* e = seq.getEventPointer (i); e->message.isNoteOn())
+                        ev.push_back ({ e->message.getTimeStamp() / tpq, e->noteOffObject != nullptr ? (e->noteOffObject->message.getTimeStamp() - e->message.getTimeStamp()) / tpq : 0.0,
+                                        e->message.getNoteNumber(), e->message.getVelocity() });
+            }
+            std::sort (ev.begin(), ev.end(), [] (const N& a, const N& b) { return a.t < b.t || (a.t == b.t && a.note < b.note); });
+            return ev;
+        };
+        const auto ex = exportNotes();
+        const double sb = p.stepLengthBeats ("patRate");
+        auto findAt = [&] (int step) { for (auto& n : ex) if (std::abs (n.t - step * sb) < 1e-6) return n; return N { -1, 0, -1, -1 }; };
+        const auto n0 = findAt (ons[0]), n1 = findAt (ons[1]), n2 = findAt (ons[2]);
+        check (n0.vel == 81 && n1.vel == 81 && n2.vel == 127, "Hand: bearbeitete Velocity (81) exakt im Export, andere Noten behalten die Bassline-Regel (127)");
+        check (n1.note == n2.note + 1 && n0.note == n2.note, "Hand: Halbton ohne Skalenbindung exakt im Export (eine Note +1 Halbton, Rest unveraendert)");
+        check (std::abs (n0.len - (psy::kStandardBassGate * sb - 10.0 / 480.0)) < 1e-3 && std::abs (n0.t - ons[0] * sb) < 1e-9,
+               "Hand: Laenge -10 Ticks exakt im Export, Startzeit unveraendert");
+        check (std::abs (n2.len - psy::kStandardBassGate * sb) < 1e-3, "Hand: nicht bearbeitete Noten behalten die Standardlaenge 0,925");
+        // Live = Export (Tonhoehen und Velocities einer Runde)
+        {
+            MidiRun r (p);
+            r.block ({ on (36) });
+            for (int b = 0; b < 3000 && r.onNotes.size() < ex.size(); ++b) r.block();
+            bool same = r.onNotes.size() >= ex.size();
+            for (size_t i = 0; same && i < ex.size(); ++i) same = r.onNotes[i] == ex[i].note && r.onVels[i] == ex[i].vel;
+            check (same, "Hand: Live-Ausgabe = MIDI-Export (Tonhoehe und Velocity jeder Note)");
+            r.block ({ off (36) }); r.run (40);
+            check (r.sounding.empty(), "Hand: keine haengenden Noten");
+        }
+        // Undo / Redo: eine Geste = ein Schritt
+        p.historyBack();
+        check (p.getPattern().serialise() == original.serialise(), "Hand: Rueckgaengig stellt den Zustand vor der Mausrad-Geste exakt wieder her");
+        p.historyForward();
+        check (p.getPattern().serialise() == edited.serialise(), "Hand: Wiederherstellen bringt die bearbeitete Fassung exakt zurueck");
+        // Speichern/Laden behält Halbton und Handmarkierung
+        {
+            juce::MemoryBlock mb; p.getStateInformation (mb);
+            FractalKeysProcessor q; fresh (q); q.setStateInformation (mb.getData(), (int) mb.getSize());
+            check (q.getPattern().serialise() == edited.serialise(), "Hand: Projekt speichern und laden behaelt Halbton und Handwerte");
+        }
+    }
+    {   // ===== Glide-Schutz (9.12.): neu erzeugte Basslines gleiten nie ueber den Kick-Platz, auch bei 100 % Glide-Anteil =====
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
+        p.setParamIndex ("patRate", 3);
+        setFloat (p, "genGlide", 1.0f); setFloat (p, "genLegato", 1.0f);
+        int glides = 0; bool crosses = false;
+        for (int k = 0; k < 20; ++k)
+        {
+            p.dice();
+            const auto pt = p.getPattern();
+            for (int i = 0; i < pt.length(); ++i)
+                if (pt.steps[(size_t) i].on && pt.steps[(size_t) i].legato) { ++glides; crosses |= psy::glideCrossesKick (pt, i, 4); }
+        }
+        check (glides > 0 && ! crosses, "Glide-Schutz: 20 gewuerfelte Basslines mit 100 % Glide-Anteil – Glides vorhanden, keiner ueber den Kick-Platz");
     }
     return fails;
 }

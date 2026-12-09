@@ -955,6 +955,27 @@ bool FractalKeysProcessor::homeBassActive (int mode) const
            && ! (kosmosActive() && ! arpEngaged() && ! progressionActive());
 }
 
+void FractalKeysProcessor::beginNoteEdit()
+{
+    // vor der ersten Änderung: aktueller Stand muss im Verlauf stehen (sonst springt Rückgängig zu weit)
+    const auto cur = getPattern();
+    const auto* top = history.current();
+    if (top == nullptr || top->serialise() != cur.serialise()) history.push (cur);
+}
+
+void FractalKeysProcessor::applyNoteEdit (const psy::Pattern& p)
+{
+    setPattern (p, false);          // während der Mausrad-Bewegung: sofort sichtbar und hörbar, noch kein Verlaufsschritt
+    patternFromImport = true;       // von Hand bearbeitet: Regler würfeln nicht neu
+}
+
+void FractalKeysProcessor::endNoteEdit()
+{
+    const auto cur = getPattern();
+    const auto* top = history.current();
+    if (top == nullptr || top->serialise() != cur.serialise()) history.push (cur);   // eine Bewegung = ein Rückgängig-Schritt
+}
+
 psy::Pattern FractalKeysProcessor::liveCycleForUi (int c) const
 {
     const juce::SpinLock::ScopedLockType sl (patternLock);
@@ -1181,7 +1202,9 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full) const
     if (full && (Category) param ("cat") == Category::FastMelody) psy::guards::noteCount (p, value ("genNoteAmt"), genSeed);
     // Glide = an/aus + Stärke, Glide-Anteil = bei wie vielen Noten (zufällig verteilt)
     const float glide = value ("genGlide");
-    applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed);
+    // 9.12.: Bassline – kein Glide über den Kick-Platz (erster Step jedes Beats). Geladene Presets laufen nicht hier durch.
+    const int kickSteps = isBass() ? std::max (1, (int) std::lround (1.0 / std::max (1e-6, stepLengthBeats ("patRate")))) : 0;
+    applyGlideShare (p, glide > 0.001f ? value ("genLegato") : 0.0f, glideSeed, kickSteps);
     // Velocity in den Bereich Min..Max bringen – die Betonungen des Generators bleiben erhalten.
     // Die lauteste Note liegt auf Max; die anderen liegen so weit darunter, wie der Generator sie wirklich setzt
     // (Akzente, Velocity-Zufall). Vorher wurde jeder kleine Unterschied auf den ganzen Bereich Min..Max gedehnt,
@@ -3880,8 +3903,8 @@ void FractalKeysProcessor::diceNotes()
     setPattern (withGlide (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern())), true);
 }
 
-void FractalKeysProcessor::historyBack()    { if (auto* p = history.back())    setPattern (*p, false); }
-void FractalKeysProcessor::historyForward() { if (auto* p = history.forward()) setPattern (*p, false); }
+void FractalKeysProcessor::historyBack()    { endNoteEdit(); if (auto* p = history.back())    setPattern (*p, false); }   // laufende Mausrad-Bearbeitung erst abschließen
+void FractalKeysProcessor::historyForward() { endNoteEdit(); if (auto* p = history.forward()) setPattern (*p, false); }
 
 juce::File FractalKeysProcessor::writeMidiFile() const
 {
@@ -4499,7 +4522,7 @@ psy::library::Preset FractalKeysProcessor::currentAsLibraryPreset (int kind) con
         {
             const auto& st = pat.steps[(size_t) i];
             if (! st.on) continue;
-            p.melody.push_back ({ i * stepB, std::max (0.05, (double) st.gate * stepB), juce::jlimit (0, 127, key.degreeToNote (base + st.degree)), st.velocity });
+            p.melody.push_back ({ i * stepB, std::max (0.05, (double) st.gate * stepB), juce::jlimit (0, 127, key.degreeToNote (base + st.degree) + st.chroma), st.velocity });
         }
     }
     if (kind != lib::KMelody)
@@ -5020,13 +5043,13 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             if (! st.on) continue;
             if (! psy::stepPlays (st, 0x9e3779b9u, cycle, idx)) continue;   // Phase 7: Play Probability (pro Durchlauf neu)
             if (bassRel && ! psy::relations::bassAllowed (t, param ("relKick"), param ("relKickGrid"))) continue;   // Bass und Kick
-            const int note = key.degreeToNote (base + st.degree);
+            const int note = key.degreeToNote (base + st.degree) + st.chroma;   // chroma: Halbton ohne Skalenbindung (9.12.)
             if (std::abs (st.ratchet) > 1)
             {
                 // Roll: Step in schnelle Wiederholungen zerhacken, Lautstärke steigt (oder fällt) an
                 const int r = juce::jlimit (2, 4, std::abs (st.ratchet));
                 const double sub = L * samplesPerBeat / r;
-                const int trillNote = st.trill != 0 ? key.degreeToNote (base + st.degree + st.trill) : note;   // Hitech-Triller: oben, Grundton, oben, …
+                const int trillNote = st.trill != 0 ? key.degreeToNote (base + st.degree + st.trill) + st.chroma : note;   // Hitech-Triller: oben, Grundton, oben, …
                 for (int k = 0; k < r; ++k)
                 {
                     const float v = psy::stepVelocity (ratchetSubVelocity (playPat, idx, k), st, 0x9e3779b9u, cycle, idx);

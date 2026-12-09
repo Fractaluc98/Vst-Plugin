@@ -32,6 +32,8 @@ struct Step
     float prob = 1.0f;     // Phase 7: Play Probability (1 = spielt immer)
     float velVar = 0.0f;   // Phase 7: Velocity Variance (0 = feste Velocity)
     int trill = 0;         // Hitech-Glitch: Tonstufen-Versatz für jede zweite Roll-Note (Triller), 0 = aus
+    int chroma = 0;        // 9.12.: Halbton-Versatz zur Skalenstufe (Tonhöhe ohne Skalenbindung), 0 = Skalenton
+    bool manual = false;   // 9.12.: von Hand bearbeitete Velocity/Länge – hat Vorrang vor den Bassline-Ausgaberegeln
     bool hasChance() const { return prob < 0.999f || velVar > 0.001f; }
 };
 
@@ -78,11 +80,12 @@ struct Pattern
     std::string serialise() const
     {
         // v4 (Wahrscheinlichkeit, Velocity-Streuung) nur, wenn eine Note sie nutzt – sonst exakt das bisherige v3
-        bool v4 = false, v5 = false;
-        for (auto& s : steps) { v4 = v4 || s.hasChance(); v5 = v5 || s.trill != 0; }
+        bool v4 = false, v5 = false, v6 = false;
+        for (auto& s : steps) { v4 = v4 || s.hasChance(); v5 = v5 || s.trill != 0; v6 = v6 || s.chroma != 0 || s.manual; }
+        v5 = v5 || v6;   // v6 (Halbton, Handbearbeitung) nur, wenn eine Note es nutzt
         v4 = v4 || v5;   // v5 (Triller) nur, wenn eine Note ihn nutzt
         std::ostringstream o;
-        o << (v5 ? "v5 " : v4 ? "v4 " : "v3 ") << steps.size();
+        o << (v6 ? "v6 " : v5 ? "v5 " : v4 ? "v4 " : "v3 ") << steps.size();
         for (auto& s : steps)
         {
             o << ' ' << (int) s.on << ' ' << s.degree << ' ' << s.velocity << ' ' << s.gate << ' '
@@ -90,6 +93,7 @@ struct Pattern
               << ' ' << s.sub[0] << ' ' << s.sub[1] << ' ' << s.sub[2] << ' ' << s.sub[3];
             if (v4) o << ' ' << s.prob << ' ' << s.velVar;
             if (v5) o << ' ' << s.trill;
+            if (v6) o << ' ' << s.chroma << ' ' << (int) s.manual;
         }
         return o.str();
     }
@@ -98,11 +102,12 @@ struct Pattern
     {
         std::istringstream in (str);
         size_t n = 0;
-        bool v2 = false, v3 = false, v4 = false, v5 = false;
+        bool v2 = false, v3 = false, v4 = false, v5 = false, v6 = false;
         if (str.rfind ("v2 ", 0) == 0) { std::string tag; in >> tag; v2 = true; }
         if (str.rfind ("v3 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = true; }
         if (str.rfind ("v4 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = true; }
         if (str.rfind ("v5 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = v5 = true; }
+        if (str.rfind ("v6 ", 0) == 0) { std::string tag; in >> tag; v2 = v3 = v4 = v5 = v6 = true; }
         if (! (in >> n) || n == 0 || n > 256) return false;
         Pattern p;
         p.steps.assign (n, {});
@@ -125,6 +130,12 @@ struct Pattern
                 s.prob = std::clamp (s.prob, 0.0f, 1.0f); s.velVar = std::clamp (s.velVar, 0.0f, 1.0f);
             }
             if (v5 && ! (in >> s.trill)) return false;
+            if (v6)
+            {
+                int man = 0;
+                if (! (in >> s.chroma >> man)) return false;
+                s.chroma = std::clamp (s.chroma, -11, 11); s.manual = man != 0;
+            }
         }
         out = p;
         return true;
@@ -832,6 +843,7 @@ public:
     const Pattern* back()    { if (! canBack()) return nullptr; return &items[(size_t) --index]; }
     const Pattern* forward() { if (! canForward()) return nullptr; return &items[(size_t) ++index]; }
     int position() const { return index + 1; }
+    const Pattern* current() const { return index >= 0 && index < (int) items.size() ? &items[(size_t) index] : nullptr; }
     int count() const { return (int) items.size(); }
 
 private:
@@ -875,7 +887,15 @@ inline void bakeSubVelocities (Pattern& p)
 }
 
 // Glide-Anteil: genau share * Anzahl Noten bekommen Glide (zufällig verteilt, gleicher Seed = gleiche Auswahl)
-inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
+// kickSteps > 0 (neu erzeugte Basslines, 9.12.): der erste Step jedes Beats gehört der Kick – kein Glide darf über ihn
+// hinweg in die nächste Note führen. Von Hand gezogene Glides (deutlich überlappend) bleiben, wie sie sind.
+inline bool glideCrossesKick (const Pattern& p, int i, int kickSteps)
+{
+    if (kickSteps <= 0) return false;
+    const int j = i + p.distanceToNextNote (i);   // ungefaltet: über das Pattern-Ende hinaus = nächster Durchlauf
+    return (i / kickSteps) != (j / kickSteps);
+}
+inline void applyGlideShare (Pattern& p, float share, uint32_t seed, int kickSteps = 0)
 {
     std::vector<std::pair<uint32_t, int>> notes;
     // von Hand über die nächste Note gezogene Noten (deutlich überlappend) bleiben immer Glide
@@ -887,7 +907,7 @@ inline void applyGlideShare (Pattern& p, float share, uint32_t seed)
     };
     for (int i = 0; i < p.length(); ++i) p.steps[(size_t) i].legato = manual (i);
     for (int i = 0; i < p.length(); ++i)
-        if (p.steps[(size_t) i].on && ! manual (i)
+        if (p.steps[(size_t) i].on && ! manual (i) && ! glideCrossesKick (p, i, kickSteps)
             && p.steps[(size_t) ((i + p.distanceToNextNote (i)) % p.length())].degree != p.steps[(size_t) i].degree)   // nur bei Tonwechsel
         {
             uint32_t h = seed ^ (uint32_t) (i + 1) * 2654435761u;
@@ -906,8 +926,8 @@ constexpr float kStandardBassGate = 0.925f;
 inline Pattern withStandardBassLength (Pattern p)
 {
     for (auto& s : p.steps)
-        if (s.on && std::abs (s.ratchet) <= 1 && ! s.legato && s.gate >= 0.85f - 1e-4f && s.gate <= 1.0f + 1e-4f)
-            s.gate = kStandardBassGate;
+        if (s.on && ! s.manual && std::abs (s.ratchet) <= 1 && ! s.legato && s.gate >= 0.85f - 1e-4f && s.gate <= 1.0f + 1e-4f)
+            s.gate = kStandardBassGate;   // von Hand bearbeitete Noten behalten ihre Länge
     return p;
 }
 
@@ -916,7 +936,7 @@ inline Pattern withStandardBassLength (Pattern p)
 inline Pattern withFullBassVelocity (Pattern p)
 {
     for (auto& s : p.steps)
-        if (s.on && std::abs (s.ratchet) <= 1) s.velocity = 1.0f;
+        if (s.on && ! s.manual && std::abs (s.ratchet) <= 1) s.velocity = 1.0f;   // von Hand bearbeitete Noten behalten ihre Velocity
     return p;
 }
 
@@ -948,7 +968,7 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
             const auto& s = p.steps[(size_t) i];
             if (! s.on) continue;
             if (! stepPlays (s, chanceSeed, l, i)) continue;
-            const int note = key.degreeToNote (baseDegree + s.degree);
+            const int note = key.degreeToNote (baseDegree + s.degree) + s.chroma;
             if (note < 0 || note > 127) continue;
             const int r = std::clamp (std::abs (s.ratchet), 1, 4);
             if (r <= 1)
@@ -958,7 +978,7 @@ inline std::vector<NoteEvent> patternToNotes (const Pattern& p, const Key& key, 
                 // Roll: Note zerhackt, Lautstärke steigt an
                 const double whole = 1.0;   // ein Step
                 const double sub = whole / r;
-                const int trillNote = s.trill != 0 ? key.degreeToNote (baseDegree + s.degree + s.trill) : note;   // Hitech-Triller
+                const int trillNote = s.trill != 0 ? key.degreeToNote (baseDegree + s.degree + s.trill) + s.chroma : note;   // Hitech-Triller
                 for (int k = 0; k < r; ++k)
                     out.push_back ({ (double) (l * len + i) + k * sub, sub * 0.8, (k % 2 == 0) ? trillNote : note, stepVelocity (ratchetSubVelocity (p, i, k), s, chanceSeed, l, i) });
             }

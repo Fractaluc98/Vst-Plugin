@@ -54,6 +54,20 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     std::function<void (const juce::String&)> onInfo;   // Hinweise an die Kopfzeile
+    std::function<void (int steps, bool fine)> onWheelLength;   // Mausrad über einer gewählten Note = Länge (9.12.)
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        bool edge = false;
+        const int n = noteAt (e.position, proc.getPattern(), edge);
+        if (n < 0 || sel.count (n) == 0 || ! onWheelLength) { juce::Component::mouseWheelMove (e, w); return; }
+        const float dy = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX;
+        int steps = 0;
+        if (! w.isSmooth) steps = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+        else { wheelAccum += dy; while (wheelAccum >= 0.1f) { ++steps; wheelAccum -= 0.1f; } while (wheelAccum <= -0.1f) { --steps; wheelAccum += 0.1f; } }
+        if (w.isReversed) steps = -steps;
+        if (steps != 0) onWheelLength (steps, e.mods.isShiftDown());   // 1/16 pro Raste, Shift = 1 Tick
+    }
+    float wheelAccum = 0.0f;
     std::vector<int> selection() const { return { sel.begin(), sel.end() }; }
     void setSelection (const std::vector<int>& s) { sel = { s.begin(), s.end() }; repaint(); }
     void clearSelection() { sel.clear(); repaint(); }
@@ -97,8 +111,38 @@ class NoteInfoBar : public juce::Component
 public:
     enum Field { FStart = 0, FEnd, FLength, FPitch, FVelocity, FProb, FVelVar, NumFields };
     std::function<void (int field, const juce::String& text)> onEdit;
+    // Mausrad wie in der Cubase-Info-Zeile (9.12.): Feld, Stelle (nur Länge: 0 Takt, 1 Beat, 2 16tel, 3 Tick), Rasten, Shift
+    std::function<void (int field, int segment, int steps, bool shift)> onWheel;
+    std::function<void (bool)> onScaleLock;
+    void setScaleLock (bool on) { lockBtn.setToggleState (on, juce::dontSendNotification); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        const auto pos = e.getEventRelativeTo (this).position.toInt();
+        for (int i = 0; i < NumFields; ++i)
+        {
+            if (! val[i].getBounds().contains (pos) || val[i].isBeingEdited()) continue;
+            if (i != FLength && i != FPitch && i != FVelocity) return;   // nur Länge, Tonhöhe, Velocity
+            // eine Raste = ein Schritt; Trackpads liefern kleine Werte -> sammeln
+            int steps = 0;
+            const float dy = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX;
+            if (! w.isSmooth) steps = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+            else { wheelAccum += dy; while (wheelAccum >= 0.1f) { ++steps; wheelAccum -= 0.1f; } while (wheelAccum <= -0.1f) { --steps; wheelAccum += 0.1f; } }
+            if (w.isReversed) steps = -steps;
+            if (steps == 0 || ! onWheel) return;
+            int segment = 3;
+            if (i == FLength) segment = segmentAt (val[i], pos.x - val[i].getX());
+            onWheel (i, segment, steps, e.mods.isShiftDown());
+            return;
+        }
+    }
     NoteInfoBar()
     {
+        lockBtn.setButtonText (juce::String::fromUTF8 ("Skala"));
+        lockBtn.setClickingTogglesState (true);
+        lockBtn.setToggleState (true, juce::dontSendNotification);
+        lockBtn.setTooltip (juce::String::fromUTF8 ("Skalenbindung für die Tonhöhe: an = Mausrad springt von Skalenton zu Skalenton, aus = in Halbtönen (auch Töne außerhalb der Skala). Ändert keine vorhandenen Noten."));
+        lockBtn.onClick = [this] { if (onScaleLock) onScaleLock (lockBtn.getToggleState()); };
+        addAndMakeVisible (lockBtn);
         const char* names[] = { "Start", "Ende", "Länge", "Tonhöhe", "Velocity", "Wahrsch.", "Vel.-Streuung" };
         const char* tips[] = { "Start-Step der Auswahl (verschiebt alle gewählten Noten gemeinsam)",
                                "Ende in Steps (ändert die Länge)",
@@ -133,6 +177,8 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        lockBtn.setBounds (r.removeFromLeft (52).reduced (1, 0));
+        r.removeFromLeft (4);
         const int w = r.getWidth() / NumFields;
         for (int i = 0; i < NumFields; ++i)
         {
@@ -144,7 +190,26 @@ public:
         }
     }
 private:
+    // welche Stelle von "Takt.Beat.16tel.Tick" liegt unter x (Text ist zentriert)?
+    static int segmentAt (const juce::Label& l, int x)
+    {
+        const auto t = l.getText();
+        const auto f = l.getFont();
+        const float total = juce::GlyphArrangement::getStringWidth (f, t);
+        float start = ((float) l.getWidth() - total) * 0.5f;
+        int seg = 0;
+        for (int k = 0; k < t.length(); ++k)
+        {
+            const float cw = juce::GlyphArrangement::getStringWidth (f, t.substring (k, k + 1));
+            if ((float) x < start + cw) return std::min (seg, 3);
+            if (t[k] == '.') ++seg;
+            start += cw;
+        }
+        return std::min (seg, 3);
+    }
     juce::Label name[NumFields], val[NumFields];
+    juce::TextButton lockBtn;
+    float wheelAccum = 0.0f;
     bool updating = false;
 };
 
@@ -758,6 +823,10 @@ private:
     bool modHandleClick = false;                         // Phase 7: Infoleiste der Piano-Roll
     void updateNoteInfo();
     void applyNoteInfo (int field, const juce::String& text);
+    // Mausrad-Bearbeitung (Cubase-Info-Zeile, 9.12.): eine Bewegung = ein Rückgängig-Schritt
+    void wheelNoteEdit (int field, int segment, int steps, bool shift);
+    bool noteEditActive = false;
+    juce::uint32 noteEditTime = 0;
     ArpStepView arpView;
     MusterView musterView;
     ChordWheel chordWheel;

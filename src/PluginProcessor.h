@@ -78,6 +78,12 @@ public:
     // --- Pattern / Generator (nur vom GUI-Thread aufrufen) ---
     psy::Pattern getPattern() const;
     void setPattern (const psy::Pattern& p, bool addToHistory);
+    // MIDI-Bearbeitung von Hand (Mausrad/Info-Leiste, 9.12.): begin -> beliebig viele apply -> end = ein Rückgängig-Schritt
+    void beginNoteEdit();
+    void applyNoteEdit (const psy::Pattern& p);
+    void endNoteEdit();
+    bool pitchScaleLock() const { return (bool) apvts.state.getProperty ("pitchSnap", true); }
+    void setPitchScaleLock (bool on) { apvts.state.setProperty ("pitchSnap", on, nullptr); }
     void dice();
     static int patternDifference (const psy::Pattern& a, const psy::Pattern& b);
     bool regeneratePreview();      // Live-Vorschau beim Drehen (gleicher Zufallswert)

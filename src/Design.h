@@ -106,9 +106,13 @@ namespace S
     constexpr float minFont = 11.0f;  // Mindest-Schriftgröße bei 100 %
 }
 
-// Bereich mit Titel: ruhige Fläche, eine feine Linie, kein Ornament
+namespace HW { inline void section (juce::Graphics&, juce::Rectangle<int>, const juce::String&, int titleH); }
+inline bool hw();
+
+// Bereich mit Titel: ruhige Fläche, eine feine Linie, kein Ornament (Hardware-Skin: gravierter Bereich)
 inline void panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title)
 {
+    if (hw()) { HW::section (g, r, title, 30); return; }
     const auto rf = r.toFloat();
     g.setColour (C::surface);
     g.fillRoundedRectangle (rf, S::rPanel);
@@ -177,7 +181,7 @@ namespace HW
         g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRect (r.getX(), r.getBottom(), r.getWidth(), 1.0f);
     }
     // Funktionsbereich: gravierter Rahmen, Titel mittig, Eck-Markierung in warmem Ton
-    inline void section (juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& title, int titleH = 30)
+    inline void section (juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& title, int titleH)
     {
         const auto r = ri.toFloat();
         g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.025f), 0, r.getY(),
@@ -327,6 +331,14 @@ public:
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s) override
     {
         const auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (6.0f);
+        if (hw())
+        {
+            const float ang = start + pos * (end - start);
+            const bool bip = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
+            HW::knob (g, b.withSizeKeepingCentre (std::min (b.getWidth(), b.getHeight()), std::min (b.getWidth(), b.getHeight())),
+                      ang, start, end, bip ? (start + end) * 0.5f : start, s.isMouseOverOrDragging(), s.isEnabled() ? 1.0f : 0.35f);
+            return;
+        }
         const float r = std::min (b.getWidth(), b.getHeight()) * 0.5f;
         const auto c = b.getCentre();
         const float angle = start + pos * (end - start);
@@ -373,7 +385,7 @@ public:
         if (l.isBeingEdited()) return;
         const bool isValue = dynamic_cast<juce::Slider*> (l.getParentComponent()) != nullptr;
         const float alpha = l.isEnabled() ? 1.0f : 0.35f;
-        g.setColour ((isValue ? C::text : l.findColour (juce::Label::textColourId)).withMultipliedAlpha (alpha));
+        g.setColour ((isValue ? (hw() ? C::accent : C::text) : l.findColour (juce::Label::textColourId)).withMultipliedAlpha (alpha));
         g.setFont (getLabelFont (l));
         g.drawFittedText (l.getText(), l.getLocalBounds(), isValue ? juce::Justification::centred : l.getJustificationType(), 1, 1.0f);
     }
@@ -384,6 +396,12 @@ public:
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         const bool on = b.getToggleState();
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
+        if (hw())
+        {
+            HW::key (g, r, over, down, alpha);
+            if (on) { g.setColour (C::play.withAlpha (0.5f * alpha)); g.drawRoundedRectangle (r.reduced (1.0f), 2.5f, 1.0f); }
+            return;
+        }
         auto fill = over ? C::hover : C::raised;
         if (down) fill = fill.darker (0.15f);
         g.setColour (fill.withMultipliedAlpha (alpha));
@@ -400,7 +418,7 @@ public:
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
     {
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
-        g.setColour ((b.getToggleState() ? C::accent : C::text).withMultipliedAlpha (alpha));
+        g.setColour ((b.getToggleState() ? (hw() ? C::play : C::accent) : C::text).withMultipliedAlpha (alpha));
         g.setFont (T::font (T::body));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (S::sm, 0), juce::Justification::centred, 1, 1.0f);
     }
@@ -413,6 +431,14 @@ public:
         const float bs = 15.0f;
         const juce::Rectangle<float> box (bounds.getX() + 1.0f, bounds.getCentreY() - bs * 0.5f, bs, bs);
         const bool on = b.getToggleState();
+        if (hw())
+        {
+            HW::led (g, box.getCentre(), 5.5f, on, alpha);
+            g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
+            g.setFont (T::font (T::body));
+            g.drawFittedText (b.getButtonText(), bounds.withTrimmedLeft (bs + S::sm).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
+            return;
+        }
         g.setColour ((on ? C::accent : (over ? C::hover : C::raised)).withMultipliedAlpha (alpha));
         g.fillRoundedRectangle (box, 3.0f);
         g.setColour ((on ? C::accent : C::borderStrong).withMultipliedAlpha (alpha));
@@ -436,6 +462,16 @@ public:
     {
         const auto r = juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h).reduced (0.5f);
         const float alpha = box.isEnabled() ? 1.0f : 0.35f;
+        if (hw())
+        {
+            HW::inset (g, r, 3.0f, box.isMouseOver (true) ? juce::Colour (0xff15171a) : juce::Colour (0xff0f1012));
+            juce::Path a;
+            const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
+            a.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
+            g.setColour (C::play.withMultipliedAlpha (alpha));
+            g.fillPath (a);
+            return;
+        }
         g.setColour ((box.isMouseOver (true) ? C::hover : C::raised).withMultipliedAlpha (alpha));
         g.fillRoundedRectangle (r, S::rControl);
         g.setColour (C::borderStrong.withMultipliedAlpha (alpha));

@@ -3147,7 +3147,7 @@ void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, co
 {
     // D2: alle Bereiche im Stil des Design-Systems – Fläche, Titelzeile eine Stufe heller, feine Linie, keine Ornamente
     using namespace Design;
-    if (hw()) { HW::section (g, r, title); return; }
+    if (hw()) { HW::section (g, r, title, 30); return; }
     const auto rf = r.toFloat();
     g.setColour (C::surface);
     g.fillRoundedRectangle (rf, S::rPanel);

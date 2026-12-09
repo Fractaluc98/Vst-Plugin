@@ -1617,6 +1617,54 @@ static int runMidiTests()
         check (r.ok && liveGen.size() == 12 && offGen == liveGen && r.decisions.size() == 12,
                "Melodie INTERPRETATION: Offline-Engine ueber die Phrase = Live-Ausgabe (12 Noten, gleiche Entscheidungen)");
     }
+    // ---------------- STERN-REISE: Tempo bei laufendem Host (180 BPM), Reise-Tempo 1/4 ----------------
+    {
+        // Abstand der Anschläge in Schlägen messen; erwartet: 1/4 = 1 Schlag (Cluster zählen einmal)
+        auto measure = [&] (int rateIdx, int oct, int muster, const char* what)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 180.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+            p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
+            setFloat (p, "arpOn", 0.0f);
+            p.setParamIndex ("arpMuster", muster);
+            p.setParamIndex ("journeyRate", rateIdx);
+            p.setParamIndex ("journeyBars", 2);
+            setFloat (p, "journeyChaos", 0.0f);
+            setFloat (p, "journeyOct", -1.0f);
+            setFloat (p, "octShift", (float) oct);
+            juce::AudioBuffer<float> buf (2, 512);
+            std::vector<double> onBeats;
+            const double beatsPerSample = 180.0 / 60.0 / 48000.0;
+            for (int b = 0; b < 1200; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 2) midi.addEvent (on (53), 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                    if (meta.getMessage().isNoteOn())
+                    {
+                        const double beat = (double) (ph.samples + meta.samplePosition) * beatsPerSample;
+                        if (onBeats.empty() || beat - onBeats.back() > 1e-6) onBeats.push_back (beat);
+                    }
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            std::vector<double> d;
+            for (size_t i = 1; i < onBeats.size(); ++i) d.push_back (onBeats[i] - onBeats[i - 1]);
+            std::sort (d.begin(), d.end());
+            const double med = d.empty() ? 0.0 : d[d.size() / 2];
+            std::printf ("      %s: %zu Anschlaege in %.1f Schlaegen, Median-Abstand %.3f Schlaege\n", what, onBeats.size(),
+                         1200.0 * 512.0 * beatsPerSample, med);
+            return med;
+        };
+        const double q0 = measure (0, 0, 6, "Stern-Reise 1/4, Oktave 0");
+        const double q1 = measure (0, -1, 6, "Stern-Reise 1/4, Oktave -1");
+        const double e0 = measure (1, 0, 6, "Stern-Reise 1/8, Oktave 0");
+        const double k0 = measure (0, 0, 7, "Kosmos-Reise 1/4, Oktave 0");
+        check (std::abs (q0 - 1.0) < 0.02 && std::abs (q1 - 1.0) < 0.02 && std::abs (e0 - 0.5) < 0.02,
+               "Stern-Reise bei 180 BPM: 1/4 = 1 Schlag, 1/8 = 1/2 Schlag, unabhaengig von der Master-Oktave");
+        (void) k0;
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

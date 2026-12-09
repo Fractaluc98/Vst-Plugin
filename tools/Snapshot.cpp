@@ -1,6 +1,7 @@
 // Rendert die FractalKeys-Oberfläche als PNG (für die Design-Kontrolle im CI).
 #include "../src/PluginProcessor.h"
 #include "../src/PluginEditor.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "RegressionDump.h"
 #include "Metrics.h"
 #include "../src/core/NoteEdit.h"
@@ -53,6 +54,41 @@ struct MidiRun
     void reset() { ons = offs = 0; onNotes.clear(); onVels.clear(); }
 };
 
+
+
+// Voice-to-Melody: künstliche „gesummte“ Aufnahme als WAV (Grundton + Obertöne, leichtes Vibrato, Pausen)
+static juce::File makeHumWav (const std::vector<std::pair<int, double>>& notes, double sr, const juce::String& name, double pauseSec = 0.12)
+{
+    juce::AudioBuffer<float> buf (1, 1);
+    std::vector<float> x;
+    double ph = 0.0;
+    for (int i = 0; i < (int) (0.25 * sr); ++i) x.push_back (0.0f);
+    for (auto& [m, len] : notes)
+    {
+        const int n = (int) (len * sr);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = i / sr;
+            const double hz = 440.0 * std::pow (2.0, (m - 69.0 + 0.2 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.0 * t)) / 12.0);
+            ph += 2.0 * juce::MathConstants<double>::pi * hz / sr;
+            const double env = std::min ({ 1.0, t / 0.02, (len - t) / 0.03 });
+            x.push_back ((float) (0.2 * env * (std::sin (ph) + 0.5 * std::sin (2 * ph) + 0.3 * std::sin (3 * ph))));
+        }
+        for (int i = 0; i < (int) (pauseSec * sr); ++i) x.push_back (0.0f);
+    }
+    buf.setSize (1, (int) x.size());
+    std::copy (x.begin(), x.end(), buf.getWritePointer (0));
+    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name + ".wav");
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os = std::make_unique<juce::FileOutputStream> (f);
+    if (auto w = wav.createWriterFor (os, juce::AudioFormatWriterOptions{}.withSampleRate (sr).withNumChannels (1).withBitsPerSample (24)))
+    {
+        const float* ch[] = { buf.getReadPointer (0) };
+        w->writeFromFloatArrays (ch, 1, buf.getNumSamples());
+    }
+    return f;
+}
 
 // Phase 2: Musterkarte des Design-Systems (nur Screenshot, nicht im Plugin)
 struct DesignGallery : juce::Component
@@ -1211,6 +1247,115 @@ static int runMidiTests()
             }
         }
     }
+    // ===== VOICE-TO-MELODY A0 + B: WAV-Import, Transkription, Speichern im Projekt, Original löschen, Presets =====
+    {
+        const std::vector<std::pair<int, double>> tune { { 60, 0.4 }, { 62, 0.4 }, { 64, 0.6 }, { 67, 0.4 }, { 64, 0.8 } };
+        const auto wavFile = makeHumWav (tune, 44100.0, "fk_hum_test");
+        auto notesOk = [&] (const std::vector<psy::voice::Note>& ns)
+        {
+            if (ns.size() != tune.size()) return false;
+            for (size_t i = 0; i < ns.size(); ++i) if (ns[i].note != tune[i].first) return false;
+            return true;
+        };
+        auto stateOf = [] (FractalKeysProcessor& q) { juce::MemoryBlock mb; q.getStateInformation (mb); return mb; };
+        FractalKeysProcessor p; fresh (p);
+        p.importVoiceFile (wavFile);
+        const bool idle = p.waitForVoiceIdle (30000);
+        auto v = p.getVoiceView();
+        check (idle && v.hasAudio && std::abs (v.seconds - 3.35) < 0.2, "Stimme: WAV (44,1 kHz, 24 Bit) geladen und auf 16 kHz gewandelt");
+        check (notesOk (v.notes), "Stimme: gesummte Melodie C D E G E exakt erkannt (mit Vibrato)");
+        if (! notesOk (v.notes)) for (auto& n : v.notes) std::printf ("      erkannt: %d  %.3f s  %.3f s\n", n.note, n.start, n.length);
+        // MIDI-Export der erkannten Melodie
+        {
+            const auto mf = p.writeVoiceMidiFile();
+            juce::MidiFile file; juce::FileInputStream in (mf);
+            bool ok = mf.existsAsFile() && file.readFrom (in) && file.getNumTracks() == 1;
+            int cnt = 0;
+            if (ok) for (auto* e : *file.getTrack (0)) if (e->message.isNoteOn()) { ok = ok && cnt < (int) tune.size() && e->message.getNoteNumber() == tune[(size_t) cnt].first; ++cnt; }
+            check (ok && cnt == (int) tune.size(), "Stimme: MIDI-Export enthaelt genau die erkannten Noten");
+        }
+        // Speichern und Laden (Projekt schließen / öffnen)
+        const auto st = stateOf (p);
+        std::printf ("INFO  Stimme: Projektzustand mit Original (3,4 s) = %d KB\n", (int) (st.getSize() / 1024));
+        {
+            FractalKeysProcessor q; fresh (q);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            q.setStateInformation (st.getData(), (int) st.getSize());
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+            q.waitForVoiceIdle (30000);
+            const auto w = q.getVoiceView();
+            std::printf ("INFO  Stimme: Laden des Zustands %.1f ms\n", t1 - t0);
+            check (w.hasAudio && std::abs (w.seconds - v.seconds) < 0.01 && notesOk (w.notes) && ! w.pitch.empty(),
+                   "Stimme: nach Schliessen/Oeffnen sind Original, erkannte Melodie und Tonhoehenkurve wieder da");
+            q.reanalyzeVoice(); q.waitForVoiceIdle (30000);
+            check (notesOk (q.getVoiceView().notes), "Stimme: geladenes Original erneut analysiert -> gleiche Melodie");
+            // Preset laden aendert die Stimm-Aufnahme nicht; Presets enthalten keine Aufnahme
+            juce::MemoryBlock pre; q.getPresetState (pre);
+            check (pre.toString().indexOf ("vtmAudio") < 0 && pre.toString().indexOf ("vtmNotes") < 0, "Stimme: Presets/Standard speichern keine Aufnahme");
+            q.setStateInformation (pre.getData(), (int) pre.getSize());
+            q.waitForVoiceIdle (30000);
+            check (q.getVoiceView().hasAudio && notesOk (q.getVoiceView().notes), "Stimme: Preset laden laesst Aufnahme und Melodie unveraendert");
+        }
+        // Original nicht speichern
+        {
+            p.setVoiceKeepAudio (false);
+            const auto st2 = stateOf (p);
+            FractalKeysProcessor q; fresh (q);
+            q.setStateInformation (st2.getData(), (int) st2.getSize()); q.waitForVoiceIdle (30000);
+            const auto w = q.getVoiceView();
+            check (! w.hasAudio && notesOk (w.notes) && st2.getSize() < st.getSize(), "Stimme: 'Original speichern' aus -> nur die Melodie im Projekt, Projekt kleiner");
+            p.setVoiceKeepAudio (true);
+        }
+        // Original löschen, Melodie bleibt
+        {
+            p.deleteVoiceAudio();
+            const auto w = p.getVoiceView();
+            check (! w.hasAudio && notesOk (w.notes), "Stimme: Original geloescht -> erkannte Melodie bleibt");
+            const auto st3 = stateOf (p);
+            FractalKeysProcessor q; fresh (q);
+            q.setStateInformation (st3.getData(), (int) st3.getSize()); q.waitForVoiceIdle (30000);
+            check (! q.getVoiceView().hasAudio && notesOk (q.getVoiceView().notes), "Stimme: nach Loeschen + Speichern/Laden bleibt die Melodie erhalten");
+        }
+        // MIDI-Eingabe laeuft waehrend einer Analyse normal weiter
+        {
+            FractalKeysProcessor q; fresh (q);
+            q.setParamIndex ("module", FractalKeysProcessor::ModMelody); q.setParamIndex ("meInMode", 0);
+            q.importVoiceFile (wavFile);
+            MidiRun r (q);
+            r.block ({ on (61) }); r.run (2);
+            const bool heard = r.ons == 1 && r.onNotes[0] == 61;
+            r.block ({ off (61) }); r.run (2);
+            q.waitForVoiceIdle (30000);
+            check (heard && r.sounding.empty(), "Stimme: waehrend der Analyse kommt die Keyboard-Eingabe sofort und unveraendert durch");
+        }
+        // 2 Minuten: Projektgroesse und Zeiten (Information fuer die Doku)
+        {
+            std::vector<std::pair<int, double>> longTune;
+            juce::Random rnd (5);
+            double tot = 0.0;
+            while (tot < 118.0) { const double len = 0.25 + 0.05 * rnd.nextInt (8); longTune.push_back ({ 52 + rnd.nextInt (15), len }); tot += len + 0.12; }
+            const auto big = makeHumWav (longTune, 48000.0, "fk_hum_long");
+            FractalKeysProcessor q; fresh (q);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            q.importVoiceFile (big); q.waitForVoiceIdle (120000);
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+            const auto stBig = stateOf (q);
+            FractalKeysProcessor r2; fresh (r2);
+            const auto t2 = juce::Time::getMillisecondCounterHiRes();
+            r2.setStateInformation (stBig.getData(), (int) stBig.getSize());
+            const auto t3 = juce::Time::getMillisecondCounterHiRes();
+            const auto w = q.getVoiceView();
+            int okN = 0;
+            for (size_t i = 0; i < std::min (w.notes.size(), longTune.size()); ++i) if (w.notes[i].note == longTune[i].first) ++okN;
+            std::printf ("INFO  Stimme 2 min: Import+Analyse %.0f ms, Projektzustand %d KB, Laden %.0f ms, %d/%d Noten exakt\n",
+                         t1 - t0, (int) (stBig.getSize() / 1024), t3 - t2, okN, (int) longTune.size());
+            check (w.notes.size() == longTune.size() && okN == (int) longTune.size(), "Stimme: 2 Minuten Summen -> alle Noten exakt erkannt");
+            check (stBig.getSize() < 6 * 1024 * 1024 && t3 - t2 < 2000.0, "Stimme: 2 Minuten im Projekt < 6 MB, Laden < 2 s");
+            r2.waitForVoiceIdle (120000);
+            big.deleteFile();
+        }
+        wavFile.deleteFile();
+    }
     return fails;
 }
 
@@ -1536,6 +1681,9 @@ int main (int argc, char** argv)
         int k = 0;
         for (auto& pa : pairs) proc.melUiPairs[(size_t) k++].store ((pa[0] + 1) | ((pa[1] + 1) << 8) | ((pa[2] + 1) << 16));
         proc.melUiPairCount = k;
+        const auto hum = makeHumWav ({ { 54, 0.35 }, { 57, 0.35 }, { 61, 0.5 }, { 59, 0.3 }, { 57, 0.3 }, { 54, 0.7 } }, 44100.0, "fk_hum_shot");
+        proc.importVoiceFile (hum);
+        proc.waitForVoiceIdle (30000);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->setVisible (true);
         ed->resized();

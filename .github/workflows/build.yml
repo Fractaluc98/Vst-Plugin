@@ -67,10 +67,51 @@ jobs:
           name: FractalKeys-Mac
           path: FractalKeys-Mac.zip
 
+  windows-checks:
+    name: Windows-Pruefung (REGDUMP-Vergleich, Plattform, Messbank)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: JUCE laden
+        run: git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Bauen
+        run: |
+          cmake -B snapwin -A x64 -DFK_BUILD_SNAPSHOT=ON -DJUCE_DIR="${{ github.workspace }}/JUCE"
+          cmake --build snapwin --config Release --target FractalKeysSnapshot --parallel
+      - name: Plattform-Check (Rng.h, streng)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
+          & $exe --platform
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: REGDUMP unter Windows mit der Mac-Referenz vergleichen (Information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
+          & $exe --regdump | Out-File -Encoding utf8 regwin.txt
+          $win = Get-Content regwin.txt
+          $ref = Get-Content tests/regression/referenz.txt
+          Write-Output ("Zeilen Windows: " + $win.Count + "  Referenz (Mac): " + $ref.Count)
+          $diff = Compare-Object -ReferenceObject $ref -DifferenceObject $win
+          if ($null -eq $diff) { Write-Output "REGDUMP Windows: identisch mit der Mac-Referenz" }
+          else {
+            Write-Output ("REGDUMP Windows: " + $diff.Count + " abweichende Zeilen")
+            $diff | ForEach-Object { $s = $_.InputObject; if ($s.Length -gt 160) { $s = $s.Substring(0,160) }; Write-Output ($_.SideIndicator + " " + $s) }
+            exit 1
+          }
+      - name: Messbank Windows (Information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
+          & $exe --bench
+
   snapshot:
     name: Design-Screenshot
     runs-on: macos-15-intel
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,11 +124,16 @@ jobs:
         run: |
           cmake -B snap -DFK_BUILD_SNAPSHOT=ON -DCMAKE_BUILD_TYPE=Release -DJUCE_DIR="${{ github.workspace }}/JUCE"
           cmake --build snap --target FractalKeysSnapshot --parallel 4
-      - name: Screenshots erzeugen
+      - name: Screenshots erzeugen und MIDI-Tests (streng)
         run: |
           mkdir -p shots
-          ./snap/FractalKeysSnapshot "$PWD/shots"
+          ./snap/FractalKeysSnapshot "$PWD/shots" | tee midi-tests.txt
           ls -la shots
+          grep -c "^OK" midi-tests.txt || true
+          if grep -q "^FAIL" midi-tests.txt; then echo "MIDI-Tests: FEHLER"; grep "^FAIL" midi-tests.txt; exit 1; fi
+          grep -q "MIDI-Tests gesamt: alle bestanden" midi-tests.txt
+      - name: Plattform-Check (Rng.h)
+        run: ./snap/FractalKeysSnapshot --platform
       - name: Regressions-Dump (zweimal erzeugen, muss identisch sein)
         run: |
           mkdir -p reg
@@ -100,20 +146,26 @@ jobs:
       - name: Messwerkzeug
         continue-on-error: true
         run: ./snap/FractalKeysSnapshot --metrics | tee reg/metrics.txt
+      - name: Messbank (CPU, Speicheranforderungen) – nur Information
+        continue-on-error: true
+        run: ./snap/FractalKeysSnapshot --bench | tee reg/bench-mac.txt
       - name: Regressions-Dump hochladen
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: regression-dump
           path: reg
       - name: Screenshots hochladen (auch auf Entwicklungszweigen)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: shots
       - name: Screenshots von Entwicklungszweigen in Branch "screenshots-dev" ablegen
-        if: github.ref != 'refs/heads/main'
+        if: always() && github.ref != 'refs/heads/main'
+        continue-on-error: true
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -128,6 +180,7 @@ jobs:
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screenshots-dev
       - name: Screenshots in Branch "screenshots" ablegen
         if: github.ref == 'refs/heads/main'
+        continue-on-error: true
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -180,7 +233,7 @@ jobs:
   # Test-Downloads je Entwicklungszweig (dev/xyz -> Release test-xyz) – „neueste-version“ bleibt unberührt
   test-release:
     name: Test-Download (Entwicklungszweig)
-    needs: [windows, mac]
+    needs: [windows, mac, snapshot]
     if: startsWith(github.ref, 'refs/heads/dev/')
     runs-on: ubuntu-latest
     steps:

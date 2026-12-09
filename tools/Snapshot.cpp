@@ -5,8 +5,14 @@
 #include "RegressionDump.h"
 #include "Metrics.h"
 #include "../src/core/NoteEdit.h"
+#include "../src/core/Rng.h"
 #include <cstdio>
 #include <set>
+#include <functional>
+#include <cstdlib>
+#include <new>
+#include <atomic>
+#include <chrono>
 #include <random>
 
 static void setFloat (FractalKeysProcessor& p, const char* id, float v)
@@ -1356,9 +1362,118 @@ static int runMidiTests()
         }
         wavFile.deleteFile();
     }
+    std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
 
+
+
+
+// ---------------- Plattform-Check: FractalKeysSnapshot --platform (Phase 0.5) ----------------
+// Feste Erwartungswerte des plattformfesten Zufalls (tests/rng_test.cpp). Muss auf Windows und Mac gleich sein.
+static int runPlatformCheck()
+{
+    using namespace psy::rng;
+    const bool ok = hash ({ 1, PTest, 0, 0 }) == 6627826472578838230ull
+                 && hash ({ 42, PMelodyPick, 960, 3 }) == 730955931879470608ull
+                 && range ({ 7, PMutatePitch, 12, 0 }, -7, 7) == 2
+                 && derive (123456789ull, 2) == 16830333785820693228ull;
+    std::printf ("PLATFORM: Rng.h %s\n", ok ? "identisch mit den Erwartungswerten" : "ABWEICHUNG");
+    return ok ? 0 : 1;
+}
+
+// ---------------- Messbank: FractalKeysSnapshot --bench (Phase 0.4) ----------------
+// CPU-Zeit pro processBlock je Szenario (Mittel, 99 %, Maximum) und Speicheranforderungen im Audio-Thread.
+// Nur Messung, ändert nichts am Plugin. Zählt Allokationen über einen globalen operator new (nur in diesem Werkzeug).
+static std::atomic<bool> gCountAllocs { false };
+static std::atomic<long long> gAllocs { 0 };
+void* operator new (std::size_t n)
+{
+    if (gCountAllocs.load (std::memory_order_relaxed)) gAllocs.fetch_add (1, std::memory_order_relaxed);
+    if (void* p = std::malloc (n == 0 ? 1 : n)) return p;
+    throw std::bad_alloc();
+}
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void* operator new[] (std::size_t n)
+{
+    if (gCountAllocs.load (std::memory_order_relaxed)) gAllocs.fetch_add (1, std::memory_order_relaxed);
+    if (void* p = std::malloc (n == 0 ? 1 : n)) return p;
+    throw std::bad_alloc();
+}
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+
+static int runBench()
+{
+    const double sr = 48000.0; const int bs = 512; const int blocks = 2000;   // ca. 21 s Musik je Szenario
+    const double blockMs = 1000.0 * bs / sr;
+    auto on  = [] (int n) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) 100); };
+    auto off = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+    struct Scenario { const char* name; std::function<void (FractalKeysProcessor&)> setup; std::function<std::vector<juce::MidiMessage> (int)> midi; };
+    auto held = [&] (int note) { return [=] (int b) { std::vector<juce::MidiMessage> v; if (b == 2) v.push_back (on (note)); if (b == blocks - 5) v.push_back (off (note)); return v; }; };
+    auto playing = [&] (int b)   // Melodie-Spiel: alle 6 Blöcke eine neue Note, kurze Überlappung
+    {
+        std::vector<juce::MidiMessage> v;
+        static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54 };
+        if (b % 6 == 0) v.push_back (on (seq[(b / 6) % 8]));
+        if (b % 6 == 5) v.push_back (off (seq[(b / 6) % 8]));
+        return v;
+    };
+    const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+    std::vector<Scenario> sc {
+        { "Leerlauf (Generator, keine Taste)", [] (FractalKeysProcessor&) {}, [] (int) { return std::vector<juce::MidiMessage>(); } },
+        { "Bassline Preset Hi-Tech 1 (Pattern)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); }, held (54) },
+        { "Lead gewuerfelt (Pattern)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.dice(); }, held (54) },
+        { "KOSMOS", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); }, held (54) },
+        { "AKKORDE mit Folge + ARP", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression (prog); setFloat (p, "arpOn", 1.0f); }, held (54) },
+        { "DIALOG Gegenstimme", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModDialog); p.setParamIndex ("dlgMode", 2); }, held (54) },
+        { "STIMMEN (5 Stimmen)", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModVoices); for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 1.0f); }, held (54) },
+        { "MELODIE Kombination (gespielt)", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog); }, playing },
+        { "Bassline + ZUSAMMENSPIEL (Akkordfolge, Energie) + 2 LFOs", [prog] (FractalKeysProcessor& p) {
+              p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); p.setProgression (prog);
+              setFloat (p, "relChord", 1.0f); p.setParamIndex ("relEnergy", 1);
+              p.assignLfoToParam (0, "densAll"); p.assignLfoToParam (1, "genGlide"); }, held (54) },
+    };
+    std::printf ("BENCH: %d Bloecke a %d Samples bei %.0f Hz (Blockdauer %.2f ms), Host laeuft mit 140 BPM\n", blocks, bs, sr, blockMs);
+    std::printf ("BENCH: %-55s %9s %9s %9s %8s %10s %10s\n", "Szenario", "Mittel us", "99% us", "Max us", "CPU %", "Alloc/Bl.", "Alloc max");
+    for (auto& s : sc)
+    {
+        FractalKeysProcessor p;
+        p.prepareToPlay (sr, bs);
+        TestPlayHead ph; ph.bpm = 140.0; ph.sr = sr; p.setPlayHead (&ph);
+        s.setup (p);
+        juce::AudioBuffer<float> buf (2, bs);
+        std::vector<double> t; t.reserve ((size_t) blocks);
+        long long allocTotal = 0, allocMax = 0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            juce::MidiBuffer midi;
+            for (auto& m : s.midi (b)) midi.addEvent (m, 0);
+            gAllocs = 0;
+            gCountAllocs = true;
+            const auto t0 = std::chrono::high_resolution_clock::now();
+            p.processBlock (buf, midi);
+            const auto t1 = std::chrono::high_resolution_clock::now();
+            gCountAllocs = false;
+            if (b >= 10)   // Einschwingen nicht mitzählen
+            {
+                t.push_back (std::chrono::duration<double, std::micro> (t1 - t0).count());
+                allocTotal += gAllocs.load(); allocMax = std::max (allocMax, gAllocs.load());
+            }
+            ph.samples += bs;
+        }
+        p.setPlayHead (nullptr);
+        std::vector<double> sorted (t);
+        std::sort (sorted.begin(), sorted.end());
+        double sum = 0.0; for (double v : t) sum += v;
+        const double mean = sum / (double) t.size();
+        const double p99 = sorted[(size_t) (0.99 * (double) (sorted.size() - 1))];
+        std::printf ("BENCH: %-55s %9.1f %9.1f %9.1f %8.3f %10.2f %10lld\n", s.name, mean, p99, sorted.back(),
+                     100.0 * mean / (blockMs * 1000.0), (double) allocTotal / (double) t.size(), allocMax);
+    }
+    return 0;
+}
 
 // ---------------- Messwerkzeug: FractalKeysSnapshot --metrics ----------------
 // Gleiche Bedingungen für alle Konfigurationen: 140 BPM, Taste Fis gehalten, 16 Takte.
@@ -1477,6 +1592,8 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
+    if (argc > 1 && juce::String (argv[1]) == "--bench") return runBench();
+    if (argc > 1 && juce::String (argv[1]) == "--platform") return runPlatformCheck();
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 

@@ -903,7 +903,19 @@ ArpStepView::Layout ArpStepView::layout() const
     auto r = getLocalBounds().toFloat().reduced (1.0f);
     L.x0 = r.getX() + 72.0f;                  // links: Zeilen-Beschriftung
     L.colW = (r.getRight() - L.x0) / (float) psy::kMaxArpSteps;
-    const float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f, 40.0f, 36.0f };   // letzte: VELOCITY (Phase 7b)
+    float heights[] = { 22.0f, 20.0f, 16.0f, 40.0f, 22.0f, 62.0f, 22.0f, 40.0f, 36.0f };   // letzte: VELOCITY (Phase 7b)
+    {   // D3: Reicht die Höhe nicht (ARP-Leiste), werden die Zeilen ab AKTION gestaucht, damit LÄNGE und VELOCITY sichtbar bleiben
+        float need = 9.0f * 3.0f;
+        for (float h : heights) need += h;
+        const float avail = r.getHeight() - 6.0f;
+        if (avail < need)
+        {
+            float fixed = 9.0f * 3.0f, flex = 0.0f;
+            for (int i = 0; i < 9; ++i) (i < 3 ? fixed : flex) += heights[i];
+            const float f = juce::jmax (0.45f, (avail - fixed) / flex);
+            for (int i = 3; i < 9; ++i) heights[i] = std::floor (heights[i] * f);
+        }
+    }
     for (int i = 0; i < 9; ++i) { L.rows[i] = r.removeFromTop (heights[i]); r.removeFromTop (3.0f); }
     L.rows[RowPreview] = r;
     return L;

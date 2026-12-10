@@ -5896,7 +5896,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
             showCtrl ("musterPole", ! reise && ! klassisch && ! kreise && ! geom);
             showCtrl ("musterMode", ! klassisch && ! helix && ! kreise && ! geom);
             for (auto* id : { "journeyRate", "journeyMs", "journeyBars", "journeyOct", "journeySoft", "journeyChaos", "journeyEvolve" }) showCtrl (id, reise);
-            for (auto* id : { "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold" }) showCtrl (id, false);   // Reise 2.0: vorerst aus (Original-Klang)
+            showCtrl ("journeyHold", false);
+            for (auto* id : { "journeyVar", "journeyArc", "journeyMotif", "journeyEndless" }) showCtrl (id, reise);   // Reise 2.0: freiwillig, 0 = Original
             for (auto& b : chapterButtons) b.setVisible (reise);
             jDiceButton.setVisible (reise);
             for (auto* c : std::initializer_list<juce::Component*> { &jNewTrip, &jWarp, &jPrev, &jNext, &jFav, &jFavMenu, &jTripName }) c->setVisible (false);
@@ -5943,6 +5944,11 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                 placeLayer (FractalKeysProcessor::LayerReise, left);   // Akkord-Ebene der Stern-Reise
                 auto chap = a.removeFromBottom (30);
                 a.removeFromBottom (6);
+                // Reise 2.0 über der Kapitel-Leiste: Vielfalt, Bogen, Leitmotiv, Endlos (alles 0/aus = Original-Klang)
+                auto r2 = a.removeFromBottom (84);
+                a.removeFromBottom (6);
+                for (auto* id : { "journeyVar", "journeyArc", "journeyMotif" }) place (id, r2.removeFromLeft (92));
+                place ("journeyEndless", r2.removeFromLeft (130).withSizeKeepingCentre (130, 26));
                 const int cw = chap.getWidth() / psy::journey::classicChapters;
                 for (int c = 0; c < psy::journey::numChapters; ++c)
                 {

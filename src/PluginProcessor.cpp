@@ -2821,11 +2821,12 @@ psy::journey::Settings FractalKeysProcessor::currentJourneySettings() const
     s.scaleMode = param ("musterMode");
     s.chaos = value ("journeyChaos");
     s.seed = jSeed.load();
-    // Reise 2.0 (Vielfalt/Bogen/Leitmotiv/endlos) vorerst aus: Original-Klang der Stern-Reise
-    s.variety = 0.0f;
-    s.arc = 0.0f;
-    s.motif = 0.0f;
-    s.endless = false;
+    // Reise 2.0 (Vielfalt/Bogen/Leitmotiv/endlos): freiwillige Variations-Schicht. Alle Regler 0 und „Endlos“ aus
+    // = exakt der Original-Klang der Stern-Reise (Standard; per Test belegt)
+    s.variety = value ("journeyVar");
+    s.arc = value ("journeyArc");
+    s.motif = value ("journeyMotif");
+    s.endless = flag ("journeyEndless");
     return s;
 }
 

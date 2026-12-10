@@ -2652,6 +2652,21 @@ int main (int argc, char** argv)
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
+    {   // KOSMOS Stern-Reise mit Reise 2.0 (Vielfalt, Bogen, Leitmotiv, Endlos)
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
+        setFloat (proc, "kosmosOn", 1.0f);
+        proc.setParamIndex ("arpMuster", 6);
+        setFloat (proc, "journeyVar", 0.6f); setFloat (proc, "journeyEndless", 1.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_32.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
     {   // AKKORDE-Seite mit Voicing „Intelligent“ (Regler Farbe/Breite/Glätte statt Spread)
         FractalKeysProcessor proc;
         proc.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });

@@ -9,6 +9,8 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/reise-tempo` | feature/stability | Stern-Reise: Tempo halten, Kapitel verlängern | in dev/engine übernommen (`5440083`) |
 | `feature/melody2-motif` | dev/engine `bcc6d5b` | Melody 2.0 Grundlage C1: Motiv-Kern | in dev/engine übernommen (`21a03a0`) |
 | `feature/akkord-stimmfuehrung` | dev/engine `fa529dc` | Akkorde (Taste): Stimmführung | in dev/engine übernommen (`a155e6b`) |
+| `feature/hoertest` | dev/engine `0512da4` | Hörtest-Paket (Werkzeug) | in dev/engine übernommen (`960c76b`) |
+| `feature/akkord-strum` | dev/engine `960c76b` | Akkordfolge: Strum | in dev/engine übernommen (`37688d8`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -54,10 +56,18 @@ Stichprobe h-Moll Bm–A–D–G (Standardregler): A → F#m, F#sus4, Esus2(7), 
 Modus „Akkorde“ (eine Taste = Akkord) hat den neuen Schalter **Stimmführung** (Expert-Bereich, neben „Bass dazu“). Jeder Akkord nimmt dieselben Töne in der Lage mit der kleinsten Bewegung zum vorigen, ohne abzuwandern. Kern `src/core/VoiceLead.h` (ganzzahlig, feste Felder). Parameter `chordLead` hinten angehängt, Standard aus.
 Tests: `voicelead_test` (32 Akkorde: 608 → 249 HT Bewegung, Mitte ≤ 4 HT), MIDI-Test (9 Akkorde: 142 → 47 HT, gleiche Töne, sauberes Note-Off), alle MIDI-Tests bestanden, REGDUMP identisch, 62 Kern-Tests bestanden.
 
+## Paket 7 – Hörtest-Paket (Etappe 1, Idee #21; Werkzeug)
+`FractalKeysSnapshot --hoertest <Ordner>` schreibt 12 MIDI-Dateien (140 BPM) + LIESMICH.txt: Melodie-Eingabe, Phase 1, Bewahren, Interpretieren, Verwandeln, Verwandeln+Mut · Akkorde (Taste) ohne/mit Stimmführung · Stern-Reise Natürlich/4 Takte · Akkordfolge ohne/mit Strum. Geprüft: Die Dateien unterscheiden sich wie erwartet (Melodie-Profile ändern zunehmend mehr Töne; Phase 1 korrigiert nur die leiterfremden). Hinweis: Stern-Reise „1 Takt“ klingt seit Paket 2 wie „Natürlich“ (beide füllen auf ganze Takte auf).
+
+## Paket 8 – Akkordfolge: Strum (Etappe 1, Idee #9; gebaut, lokal getestet, nicht im Host)
+Tab „Harmonie & Stil“: Regler **Strum** (bis 1/64 Schlag pro Ton ≈ 27 ms bei 140 BPM) und **Strum-Richtung** (Auf/Ab/Wechselnd). Live und im MIDI-Export gleich, Notenende bleibt. Parameter hinten angehängt, Standard 0 = unverändert. Test: Strum 0 gleichzeitig, Auf tief→hoch, Ab hoch→tief (Abstand 0,0625 Schläge), gleiche Notenzahl, sauberes Note-Off; MIDI-Tests alle bestanden, REGDUMP identisch.
+Einschränkung: „Wechselnd“ wechselt live je Anschlag innerhalb der Runde, der Export je Akkord über alle Runden – bei ungerader Akkordzahl kann die Richtung ab der 2. Runde abweichen.
+
 ## CI / Test-Download
 - 02:05 Test-Build `5440083` (Stabilität + Stern-Reise): **grün** – Windows, Mac, Windows-Prüfung, Design/MIDI-Tests; Mac-REGDUMP identisch mit der (angepassten) Referenz, MIDI-Tests alle bestanden. `test-engine` erneuert.
 - 02:28 Test-Build `fa529dc` gestartet (Alternativen + Motiv-Kern) – wegen Warteschlange durch den nächsten ersetzt.
-- 02:52 Test-Build `a155e6b` (alles inkl. Stimmführung) gestartet.
+- 02:52 Test-Build `a155e6b` gestartet – in der Warteschlange durch neueren ersetzt; ebenso `960c76b`.
+- 02:48 (Serverzeit) Test-Build `37688d8` (alles inkl. Stimmführung, Hörtest, Strum) gestartet.
 
 ## Offen
 - KOSMOS: ~15 kleine Anforderungen pro Block (`musterSequence` liefert pro Schritt einen neuen Vektor). CPU unkritisch (4,8 µs). Behebung erfordert Signaturänderung im Muster-Kern → später, eigener Branch.

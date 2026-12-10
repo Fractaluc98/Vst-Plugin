@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "core/VoiceLead.h"
 #include <juce_audio_formats/juce_audio_formats.h>   // Voice-to-Melody: WAV/AIFF/FLAC lesen, FLAC fürs Projekt
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
@@ -548,6 +549,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("meCourage", "Melodie-Engine: Mut", 0.0f, 1.0f, 0.0f);
     // ---- PHASE B: Intelligente Melodie-Engine an/aus (Standard aus = Phase 1 unverändert), hinten angehängt ----
     boolean ("meIntel", "Melodie-Engine: Intelligent", false);
+    // ---- Modus „Akkorde“ (eine Taste = Akkord): Stimmführung zum vorigen Akkord (Standard aus = unverändert), hinten angehängt ----
+    boolean ("chordLead", "Akkorde (Taste): Stimmführung", false);
 
     return l;
 }
@@ -5001,7 +5004,25 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
             cs.inversion = param ("chordInv");
             cs.spread = flag ("chordSpread");
             cs.addBass = flag ("chordBass");
-            directOut[(size_t) note] = buildChord (key, degree, cs);
+            if (flag ("chordLead"))
+            {
+                // Stimmführung: gleiche Akkordtöne in der Lage mit der kleinsten Bewegung zum zuletzt gespielten Akkord
+                ChordSettings base = cs; base.spread = false; base.addBass = false;
+                const auto raw = buildChord (key, degree, base);
+                int c[psy::voicelead::kMax]; const int n = std::min ((int) raw.size(), psy::voicelead::kMax);
+                for (int i = 0; i < n; ++i) c[i] = raw[(size_t) i];
+                psy::voicelead::lead (c, n, chordLeadPrev.data(), chordLeadPrevN);
+                for (int i = 0; i < n; ++i) chordLeadPrev[(size_t) i] = c[i];
+                chordLeadPrevN = n;
+                auto& out = directOut[(size_t) note];
+                out.assign (c, c + n);
+                if (cs.spread && n >= 3) { out[1] += 12; std::sort (out.begin(), out.end()); }
+                if (cs.addBass) out.insert (out.begin(), key.degreeToNote (degree) - 12);
+                out.erase (std::remove_if (out.begin(), out.end(), [] (int x) { return x < 0 || x > 127; }), out.end());
+                out.erase (std::unique (out.begin(), out.end()), out.end());
+            }
+            else
+                directOut[(size_t) note] = buildChord (key, degree, cs);
             for (int n : directOut[(size_t) note]) directNoteOn (n, vel, sample, channel);
             break;
         }

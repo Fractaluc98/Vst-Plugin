@@ -6,6 +6,7 @@
 #include "Metrics.h"
 #include "../src/core/NoteEdit.h"
 #include "../src/core/Rng.h"
+#include "../src/core/VoiceLead.h"
 #include <cstdio>
 #include <map>
 #include <set>
@@ -1738,6 +1739,39 @@ static int runMidiTests()
         const double b4 = measure (1, 0, 6, "Stern-Reise 1/8, Kapitel 4 Takte", 3);
         check (std::abs (b1 - 0.5) < 0.02 && std::abs (b4 - 0.5) < 0.02,
                "Stern-Reise mit fester Kapitel-Laenge (1 und 4 Takte): Reise-Tempo 1/8 bleibt 1/2 Schlag (keine Stauchung)");
+    }
+    // ---------------- Modus „Akkorde“ (eine Taste = Akkord): Stimmführung ----------------
+    {
+        auto play = [&] (bool lead, std::vector<std::vector<int>>& chords)
+        {
+            FractalKeysProcessor p; fresh (p);
+            p.setParamIndex ("mode", 1);
+            setFloat (p, "arpOn", 0.0f);
+            setFloat (p, "chordLead", lead ? 1.0f : 0.0f);
+            MidiRun r (p);
+            r.run (2);
+            for (int k : { 60, 69, 65, 67, 60, 64, 65, 67, 60 })
+            {
+                r.reset(); r.block ({ on (k) }); r.run (4);
+                std::vector<int> c (r.onNotes); std::sort (c.begin(), c.end()); chords.push_back (c);
+                r.block ({ off (k) }); r.run (4);
+            }
+            return r.sounding.empty();
+        };
+        std::vector<std::vector<int>> a, b;
+        const bool cleanA = play (false, a), cleanB = play (true, b);
+        auto pcs = [] (const std::vector<int>& c) { std::set<int> s; for (int n : c) s.insert (((n % 12) + 12) % 12); return s; };
+        bool sameTones = a.size() == b.size() && ! a.empty();
+        for (size_t i = 0; sameTones && i < a.size(); ++i) sameTones = ! a[i].empty() && pcs (a[i]) == pcs (b[i]) && a[i].size() == b[i].size();
+        int mA = 0, mB = 0;
+        for (size_t i = 1; i < a.size() && sameTones; ++i)
+        {
+            mA += psy::voicelead::movement (a[i].data(), (int) a[i].size(), a[i - 1].data(), (int) a[i - 1].size());
+            mB += psy::voicelead::movement (b[i].data(), (int) b[i].size(), b[i - 1].data(), (int) b[i - 1].size());
+        }
+        std::printf ("      Akkorde (Taste) 9 Akkorde: Bewegung ohne Stimmfuehrung %d HT, mit %d HT\n", mA, mB);
+        check (cleanA && cleanB && sameTones, "Akkorde (Taste) Stimmfuehrung: gleiche Akkordtoene, gleiche Zahl, Note-Off sauber");
+        check (sameTones && mB * 2 <= mA, "Akkorde (Taste) Stimmfuehrung: Bewegung mindestens halbiert");
     }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;

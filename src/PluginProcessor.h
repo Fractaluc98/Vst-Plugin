@@ -629,6 +629,9 @@ private:
                        std::atomic<float>* mute = nullptr; std::atomic<float>* lock = nullptr; std::atomic<float>* ch = nullptr;
                        std::atomic<float>* vel = nullptr; std::atomic<float>* rate = nullptr; };
     std::array<VoicePtrs, 5> voicePtr {};
+    // Modus „Akkorde“ mit Stimmführung: zuletzt gespielte Lage (Audio-Thread, feste Größe)
+    std::array<int, 8> chordLeadPrev {};
+    int chordLeadPrevN = 0;
     std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};
     std::atomic<float> *gRateAll = nullptr, *gSpread = nullptr, *gModDepth = nullptr, *gModSlew = nullptr;
     std::array<psy::lfo::Curve, psy::lfo::numLfos> lfoCurves, curveCache;

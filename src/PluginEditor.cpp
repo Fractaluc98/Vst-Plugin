@@ -1781,6 +1781,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("chordInv", "Umkehrung");
     addToggle ("chordSpread", "Offene Lage");
     addToggle ("chordBass", "Bass dazu");
+    addToggle ("chordLead", juce::String::fromUTF8 ("Stimmführung"));
 
     // Arp
     addKnob ("arpRate", "Tempo");
@@ -4104,8 +4105,9 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             auto tg = r.removeFromLeft (r.getWidth() - 92);
             place ("chordSpread", tg.removeFromTop (26));
             place ("chordBass", tg.removeFromTop (26));
+            place ("chordLead", tg.removeFromTop (26));
             place ("chordInv", r.removeFromTop (84));
-            for (auto* id : { "chordType", "chordSpread", "chordBass", "chordInv" }) { showCtrl (id, true); frontId (id); }
+            for (auto* id : { "chordType", "chordSpread", "chordBass", "chordLead", "chordInv" }) { showCtrl (id, true); frontId (id); }
         }
         {
             auto r = chordPanels[0].reduced (12, 8).withTrimmedTop (18);
@@ -5374,7 +5376,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     }
 
     const bool genView = (page == 0);
-    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv" };
+    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordLead", "chordInv" };
     static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
                                        "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
                                        "arpRepeats", "arpOffset", "arpSteps" };

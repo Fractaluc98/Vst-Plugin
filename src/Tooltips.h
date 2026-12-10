@@ -99,6 +99,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "cl*Type",      "Welcher Akkord zu jeder Note dazukommt: Dreiklang, Quinte, Sus4, Sus2 oder Septakkord aus deiner Skala." },
         { "cl*Dens",      "Bei welchen Noten ein Akkord dazukommt: jede Note, nur betonte Viertel oder nur am Taktanfang." },
         { "cl*Pos",       "Ob die Akkordtöne über oder unter der gespielten Note liegen." },
+        { "chordLead",    "Jeder neue Akkord nimmt die Lage mit der kleinsten Bewegung zum vorigen – klingt wie ein Pianist, bleibt im Tonraum." },
         { "journeyBars",  "Kapitel-Raster der Stern-Reise. Das Reise-Tempo bleibt immer gleich: kurze Kapitel werden aufgefüllt, dichte auf ein Vielfaches verlängert." },
         { "journeyChaos", "0 spielt die Reise wie gebaut, die Mitte erfindet neue Melodien aus den Sternentönen. 100 % ist ganz neu mit Ratchets, immer in deiner Skala." },
         { "journeyEvolve","Mit Chaos über 0 klingt jeder Durchlauf ein Stück anders." },

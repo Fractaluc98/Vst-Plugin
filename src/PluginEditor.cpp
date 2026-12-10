@@ -1758,24 +1758,16 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     auto setKos = [this] (bool geo) { kosShowGeo = geo; proc.apvts.state.setProperty ("kosGeoView", geo, nullptr); resized(); pageBg.repaint(); repaint(); };
     kosViewMuster.onClick = [setKos] { setKos (false); };
     kosViewGeo.onClick = [setKos] { setKos (true); };
-    // AKKORDE: Umschalter FOLGE | IDEEN
-    chordIdeasView = std::make_unique<ChordIdeasView> (proc);
-    addChildComponent (*chordIdeasView);
-    chordShowIdeas = (bool) proc.apvts.state.getProperty ("chordIdeasView", false);
-    for (auto* b : { &chordViewSeq, &chordViewIdeas })
+    // AKKORDE: einfache Ansicht (Standard); EXPERTE zeigt die volle Seite
+    chordSimpleView = std::make_unique<ChordSimpleView> (proc);
+    addChildComponent (*chordSimpleView);
+    chordSimpleView->onExpert = [this]
     {
-        b->setClickingTogglesState (false);
-        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff5be39b));
-        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-        addChildComponent (*b);
-    }
-    chordViewSeq.setButtonText (U ("FOLGE"));
-    chordViewIdeas.setButtonText (U ("IDEEN"));
-    chordViewSeq.setTooltip (U ("Deine Akkordfolge bearbeiten und spielen (wie bisher)."));
-    chordViewIdeas.setTooltip (U ("Akkord-Ideenstudio: 4 Folgen nach Charakter und Dunkelheit – hören, behalten, variieren, übernehmen."));
-    auto setChordView = [this] (bool ideas) { chordShowIdeas = ideas; proc.apvts.state.setProperty ("chordIdeasView", ideas, nullptr); resized(); pageBg.repaint(); repaint(); };
-    chordViewSeq.onClick = [setChordView] { setChordView (false); };
-    chordViewIdeas.onClick = [setChordView] { setChordView (true); };
+        chordExpert = true;
+        chordExpertBtn.setToggleState (true, juce::dontSendNotification);
+        proc.apvts.state.setProperty ("chordExpert", true, nullptr);
+        resized(); pageBg.repaint(); repaint();
+    };
     addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
@@ -2967,7 +2959,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         };
     chordSmart.setTooltip (U ("Smart Mutation: verändert die Folge, ohne ihren Charakter zu verlieren – erster Akkord, Längen und Bass bleiben, Ersatz mit ähnlicher Funktion"));
     chordSmart.onClick = [this] { proc.smartMutateProgression(); showInfo (U ("SMART MUTATION: Folge verändert, Charakter bleibt.")); repaint(); };
-    chordExpert = (bool) proc.apvts.state.getProperty ("chordExpert", true);
+    chordExpert = (bool) proc.apvts.state.getProperty ("chordExpert", false);   // Standard: einfache Ansicht
     chordExpertBtn.setClickingTogglesState (true);
     chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
     chordExpertBtn.setTooltip (U ("Aus = EASY: nur Folge, RANDOM, Stil, Rhythmus und die wichtigsten Regler. An = alle Funktionen."));
@@ -3752,8 +3744,7 @@ void FractalKeysEditor::layoutDock()
     melInterpretBtn.setVisible (false);
     if (ideasView != nullptr) ideasView->setVisible (false);
     melViewPlay.setVisible (false); melViewIdeas.setVisible (false);
-    if (chordIdeasView != nullptr) chordIdeasView->setVisible (false);
-    chordViewSeq.setVisible (false); chordViewIdeas.setVisible (false);
+    if (chordSimpleView != nullptr) chordSimpleView->setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -4142,25 +4133,15 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         // unten: KREATIV (Spannung, Evolution, Chaos, Voicing, Melodie, Fraktal, Transformieren, Varianten A–D)
         chordPanels[3] = {};
         voicingPanel = {};
+        if (! chordExpert)
         {
-            // Umschalter FOLGE | IDEEN
-            auto sw = area.removeFromTop (28);
-            chordViewSeq.setBounds (sw.removeFromLeft (130));
-            sw.removeFromLeft (6);
-            chordViewIdeas.setBounds (sw.removeFromLeft (130));
-            chordViewSeq.setToggleState (! chordShowIdeas, juce::dontSendNotification);
-            chordViewIdeas.setToggleState (chordShowIdeas, juce::dontSendNotification);
-            for (auto* b : { &chordViewSeq, &chordViewIdeas }) { b->setVisible (true); front (b); }
-            area.removeFromTop (6);
-        }
-        if (chordShowIdeas)
-        {
+            // einfache Ansicht: alles in einer Komponente, die Experten-Bedienelemente bleiben ausgeblendet
             for (auto& r : chordPanels) r = {};
             panelChords = {};
             chordLowRect = {};
-            chordIdeasView->setBounds (area);
-            chordIdeasView->setVisible (true);
-            front (chordIdeasView.get());
+            chordSimpleView->setBounds (area);
+            chordSimpleView->setVisible (true);
+            front (chordSimpleView.get());
             return;
         }
         juce::Rectangle<int> leftFull;

@@ -2856,6 +2856,7 @@ int main (int argc, char** argv)
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.apvts.state.setProperty ("view", 7, nullptr);
         proc.setProgression ({ { 6, true }, { 7, false }, { 4, true }, { 4, true } });
+        proc.apvts.state.setProperty ("chordExpert", true, nullptr);   // Experten-Ansicht
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->setVisible (true);
         ed->resized();
@@ -2870,8 +2871,8 @@ int main (int argc, char** argv)
         proc.setParamIndex ("root", 6);
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.apvts.state.setProperty ("view", 7, nullptr);
-        proc.apvts.state.setProperty ("chordIdeasView", true, nullptr);
         proc.cGenerate();
+        proc.cSelect (0, false); proc.cApply();
         proc.cToggleFav (2);
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
         ed->setVisible (true);

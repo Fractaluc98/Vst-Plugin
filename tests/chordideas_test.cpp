@@ -63,6 +63,32 @@ int main()
     check (notDup, "neue Ideen wiederholen keine behaltene (Stern)");
     Settings e8 = s; e8.count = 8;
     check (generateSet (e8, 4)[0].chords.size() == 8, "8 Akkorde möglich");
+    // Statistik-Genres (Chordonomicon): Pop in Dur, Reggae in Moll, Jazz; Mut macht ungewöhnlicher
+    {
+        Settings p; p.tonic = 0; p.character = Pop; p.minorMode = false; p.darkness = 0.2f; p.pedal = false; p.seed = 3; p.mut = 0.2f;
+        auto set = generateSet (p, 4);
+        bool startC = true; std::set<int> roots;
+        for (auto& d : set) { startC &= d.chords[0].root == 0 && ! d.chords[0].minor; for (auto& c : d.chords) roots.insert (c.root); std::printf ("      Pop: %s\n", d.why.c_str()); }
+        check (startC, "Pop (Dur): jede Folge beginnt auf C-Dur");
+        check (roots.count (5) || roots.count (7), "Pop: typische Stufen IV/V kommen vor");
+        Settings r = p; r.character = Reggae; r.minorMode = true; r.tonic = 9;
+        auto rs = generateSet (r, 4);
+        bool startAm = true; for (auto& d : rs) { startAm &= d.chords[0].root == 9 && d.chords[0].minor; std::printf ("      Reggae: %s\n", d.why.c_str()); }
+        check (startAm, "Reggae (Moll): jede Folge beginnt auf a-Moll");
+        Settings j = p; j.character = Jazz; for (auto& d : generateSet (j, 2)) std::printf ("      Jazz: %s\n", d.why.c_str());
+        auto again = generateSet (p, 4); bool det = true; for (size_t i = 0; i < 4; ++i) det &= again[i].entries == set[i].entries;
+        check (det, "Statistik-Genres: gleicher Seed = gleiche Folgen");
+        float t0 = 0, t1 = 0;
+        for (uint32_t k = 1; k <= 15; ++k)
+        {
+            Settings a = p; a.seed = k; a.mut = 0.0f; for (auto& d : generateSet (a, 4)) t0 += d.typical;
+            Settings b = p; b.seed = k; b.mut = 1.0f; for (auto& d : generateSet (b, 4)) t1 += d.typical;
+        }
+        std::printf ("      Pop typisch: Mut 0 -> %.2f, Mut 1 -> %.2f\n", t0 / 60, t1 / 60);
+        check (t1 < t0, "Mut macht die Folgen ungewöhnlicher");
+        auto v = vary (set[0], p, 5); int diff = 0; for (size_t i = 0; i < v.entries.size(); ++i) diff += v.entries[i] != set[0].entries[i];
+        check (diff == 1, "Variieren auch bei Statistik-Genres");
+    }
     std::printf ("Akkord-Ideen: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

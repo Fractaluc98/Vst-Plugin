@@ -584,6 +584,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("ciDark", "Akkord-Ideen: Dunkelheit", 0.0f, 1.0f, 0.6f);
     choice ("ciCount", "Akkord-Ideen: Anzahl", StringArray { "4 Akkorde", "8 Akkorde" }, 0);
     boolean ("ciPedal", "Akkord-Ideen: Orgelpunkt", true);
+    real ("ciMut", "Akkord-Ideen: Mut", 0.0f, 1.0f, 0.3f);
 
     return l;
 }
@@ -5453,6 +5454,9 @@ psy::chordideas::Settings FractalKeysProcessor::cSettings (uint32_t seed) const
     s.darkness = value ("ciDark");
     s.count = param ("ciCount") == 1 ? 8 : 4;
     s.pedal = flag ("ciPedal");
+    s.mut = value ("ciMut");
+    // Moll-Tonart, wenn die Skala die kleine Terz hat und nicht die große (wählt die passende Genre-Statistik)
+    s.minorMode = ((s.scaleMask >> posMod (s.tonic + 3, 12)) & 1) != 0 && ((s.scaleMask >> posMod (s.tonic + 4, 12)) & 1) == 0;
     s.seed = seed;
     return s;
 }
@@ -5496,11 +5500,26 @@ void FractalKeysProcessor::cApply()
 
 std::vector<std::vector<int>> FractalKeysProcessor::cVoicings (int i) const
 {
+    if (i < 0 || i >= (int) cIdeas.size()) return {};
+    return voicingsFor (cIdeas[(size_t) i].chords);
+}
+
+void FractalKeysProcessor::auditionChords (const std::vector<psy::Chord>& chords, double beatsEach)
+{
+    const auto vs = voicingsFor (chords);
+    std::vector<psy::stargeo::Note> notes;
+    for (size_t k = 0; k < vs.size(); ++k)
+        for (size_t j = 0; j < vs[k].size(); ++j)
+            notes.push_back ({ (double) k * beatsEach, beatsEach * 0.95, vs[k][j], j == 0 ? 0.85f : 0.7f, 0 });
+    gsAudition (notes);
+}
+
+std::vector<std::vector<int>> FractalKeysProcessor::voicingsFor (const std::vector<psy::Chord>& chords) const
+{
     std::vector<std::vector<int>> out;
-    if (i < 0 || i >= (int) cIdeas.size()) return out;
     std::vector<int> prev;
     const int transpose = (baseOctave() - 3) * 12;
-    for (auto& c : cIdeas[(size_t) i].chords)
+    for (auto& c : chords)
     {
         auto v = psy::harmony::voiceLead (c, prev, 60 + transpose);
         prev = v;
@@ -6743,6 +6762,14 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
                 a = (uint8_t) owners;
         }
     for (const auto m : midi) if (m.getMessage().isNoteOn()) { midiOutCount.fetch_add (1, std::memory_order_relaxed); break; }   // nur Anzeige
+    // nur Anzeige (Klaviatur auf der Akkordseite): welche Töne gerade klingen, alle Kanäle
+    {
+        uint32_t w[4] = { 0, 0, 0, 0 };
+        for (int c = 0; c < 16; ++c)
+            for (int n = 0; n < 128; ++n)
+                if (outActive[(size_t) c][(size_t) n] != 0) w[n >> 5] |= 1u << (n & 31);
+        for (int i = 0; i < 4; ++i) uiNotes[(size_t) i].store (w[i], std::memory_order_relaxed);
+    }
 }
 
 void FractalKeysProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

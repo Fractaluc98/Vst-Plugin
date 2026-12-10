@@ -6,6 +6,7 @@
 // Grundton (Quinte +1, Quarte -1, kleine Terz -3, kleine Sekunde -5, Tritonus -6); Mittelwert = Helligkeit des Akkords.
 // Kein JUCE, deterministisch (eigener Ganzzahl-Zufall), nur im GUI-Thread benutzt. Ändert nichts an bestehenden Funktionen.
 #include "ChordScore.h"
+#include "ChordGenreStats.h"
 #include "Theory.h"
 #include <algorithm>
 #include <cmath>
@@ -16,10 +17,16 @@
 
 namespace psy::chordideas
 {
-enum Character { Psy = 0, Hitech, Darkpsy, Progressive, NumCharacters };
-inline std::vector<const char*> characterNames() { return { "Psytrance", "Hitech", "Darkpsy", "Progressive" }; }
+// Genres 0–3 nach eigenen Regeln (Psy-Wissen), 4–9 aus der Statistik echter Songs (ChordGenreStats.h)
+enum Character { Psy = 0, Hitech, Darkpsy, Progressive, Techno, Trance, Pop, Rock, Reggae, Jazz, NumCharacters };
+constexpr int kRuleCharacters = 4;
+inline std::vector<const char*> characterNames()
+{
+    return { "Psytrance", "Hitech", "Darkpsy", "Progressive", "Techno", "Trance", "Pop", "Rock", "Reggae", "Jazz" };
+}
+inline bool isData (int character) { return character >= kRuleCharacters; }
 
-struct Entry { int iv; bool minor; int kind; int ext; float w[NumCharacters]; const char* tag; };
+struct Entry { int iv; bool minor; int kind; int ext; float w[kRuleCharacters]; const char* tag; };
 
 // Akkord-Vorrat relativ zum Grundton (Moll-Zentrum, wie im Psy üblich). Gewichte je Charakter (eigene Festlegung).
 inline const std::vector<Entry>& pool()
@@ -74,7 +81,35 @@ inline float brightness (const Chord& c, int tonic)
 }
 inline float targetBrightness (float darkness) { return 1.0f - 3.5f * std::clamp (darkness, 0.0f, 1.0f); }
 
-struct Settings { int tonic = 9; int scaleMask = 0xFFF; int character = Psy; float darkness = 0.6f; int count = 4; bool pedal = true; uint32_t seed = 1; };
+struct Settings
+{
+    int tonic = 9; int scaleMask = 0xFFF; int character = Psy; float darkness = 0.6f; int count = 4; bool pedal = true; uint32_t seed = 1;
+    float mut = 0.3f;        // 0 = sicher/typisch … 1 = gewagt/überraschend
+    bool minorMode = true;   // Tonart Moll (b3) oder Dur – wählt die passende Statistik
+};
+
+// ---- Statistik-Genres: Vokabular = die häufigsten Akkorde des Genres relativ zur Tonart ----
+inline const chordstats::Table& table (const Settings& s) { return chordstats::table (s.character - kRuleCharacters, s.minorMode ? 1 : 0); }
+inline Chord chordFromStats (int rel, int qual, int tonic, bool pedal)
+{
+    Chord c;
+    c.root = posMod (tonic + rel, 12);
+    switch (qual)
+    {
+        case 1: c.minor = true; break;
+        case 2: c.kind = 1; break;
+        case 3: c.kind = 2; break;
+        case 4: c.kind = 3; break;
+        case 5: c.kind = 4; break;
+        case 6: c.ext = 1; break;
+        case 7: c.ext = 3; break;
+        case 8: c.minor = true; c.ext = 1; break;
+        case 9: c.kind = 5; break;
+        default: break;
+    }
+    if (pedal && rel != 0) c.bass = posMod (tonic, 12);
+    return c;
+}
 
 struct Idea
 {
@@ -83,6 +118,7 @@ struct Idea
     float score = 0.0f;
     float meanBright = 0.0f;
     float avgMove = 0.0f;       // mittlere Stimmbewegung in Halbtönen
+    float typical = 0.0f;       // Statistik-Genres: mittlere log-Wahrscheinlichkeit der Wechsel
     std::string why;
     uint32_t seed = 0;
     int character = Psy;
@@ -98,9 +134,47 @@ struct Rng
 
 inline bool isTonicFamily (int entry) { return pool()[(size_t) entry].iv == 0; }
 
+// Statistik: Wahrscheinlichkeit des Übergangs a -> b (geglättet), als Logarithmus
+inline float logP (const chordstats::Table& t, int a, int b)
+{
+    double row = 0.0, uniSum = 0.0;
+    for (int k = 0; k < t.n; ++k) { row += t.bi[a][k]; uniSum += t.uni[k]; }
+    const double p = ((double) t.bi[a][b] + 1.0 + 0.02 * (double) t.uni[b] / std::max (1.0, uniSum) * (double) t.n * 50.0)
+                   / (row + (double) t.n + 50.0);
+    return (float) std::log (std::max (1e-9, p));
+}
+
+inline float scoreData (Idea& d, const Settings& s)
+{
+    const auto& t = table (s);
+    const int n = (int) d.entries.size();
+    float lp = 0.0f, bright = 0.0f, move = 0.0f;
+    int dup = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const int a = d.entries[(size_t) i], b = d.entries[(size_t) ((i + 1) % n)];
+        lp += logP (t, a, b);
+        bright += brightness (d.chords[(size_t) i], s.tonic);
+        move += (float) chordscore::voiceLeading (d.chords[(size_t) i], d.chords[(size_t) ((i + 1) % n)]);
+        if (a == b) ++dup;
+    }
+    lp /= (float) n; bright /= (float) n; move /= (float) n;
+    int distinct = 0;
+    for (int i = 0; i < n; ++i) { bool seen = false; for (int j = 0; j < i; ++j) seen |= d.entries[(size_t) j] == d.entries[(size_t) i]; distinct += seen ? 0 : 1; }
+    float sc = 2.0f * lp;                                                   // typisch für das Genre
+    sc -= 0.6f * std::abs (bright - targetBrightness (s.darkness));        // Dunkelheit (schwächer als bei Psy)
+    sc -= 2.5f * (float) dup;
+    if (distinct < std::min (n, 3)) sc -= 3.0f;
+    sc -= 0.15f * move;
+    if (s.character == Jazz) for (int e : d.entries) if (t.qual[e] >= 6 && t.qual[e] <= 8) sc += 0.5f;
+    d.score = sc; d.meanBright = bright; d.avgMove = move; d.typical = lp;
+    return sc;
+}
+
 // Bewertung einer ganzen Folge (als Schleife)
 inline float scoreIdea (Idea& d, const Settings& s)
 {
+    if (isData (s.character)) return scoreData (d, s);
     const auto& P = pool();
     const int n = (int) d.entries.size();
     if (n == 0) return -1e9f;
@@ -169,12 +243,14 @@ inline std::string roman (const Chord& c, int tonic)
 
 inline void describe (Idea& d, const Settings& s)
 {
-    const auto& P = pool();
     std::string w;
     for (size_t i = 0; i < d.chords.size(); ++i) { if (i) w += " - "; w += roman (d.chords[i], s.tonic); }
     std::vector<std::string> facts;
     bool phryg = false, tri = false;
-    for (int e : d.entries) { phryg |= P[(size_t) e].iv == 1; tri |= P[(size_t) e].iv == 6 || P[(size_t) e].kind == 1; }
+    for (auto& c : d.chords) { const int iv = posMod (c.root - s.tonic, 12); phryg |= iv == 1; tri |= iv == 6 || c.kind == 1; }
+    if (isData (s.character))
+        facts.push_back (d.typical > -1.6f ? std::string ("typisch ") + characterNames()[(size_t) s.character]
+                         : d.typical > -2.4f ? std::string ("gängig ") + characterNames()[(size_t) s.character] : std::string ("ungewöhnlich"));
     if (phryg) facts.push_back ("phrygische bII");
     if (tri) facts.push_back ("verminderte Spannung");
     facts.push_back (d.meanBright < -1.5f ? "sehr dunkel" : d.meanBright < -0.5f ? "dunkel" : d.meanBright < 0.5f ? "neutral" : "hell");
@@ -186,17 +262,59 @@ inline void describe (Idea& d, const Settings& s)
     d.why = w;
 }
 
+inline int vocabSize (const Settings& s) { return isData (s.character) ? table (s).n : (int) pool().size(); }
+inline Chord chordFor (const Settings& s, int e, bool pedal)
+{
+    if (isData (s.character)) { const auto& t = table (s); return chordFromStats (t.rel[e], t.qual[e], s.tonic, pedal); }
+    return chordOf (pool()[(size_t) e], s.tonic, pedal);
+}
+
 inline void build (Idea& d, const Settings& s)
 {
     d.chords.clear();
-    for (int e : d.entries) d.chords.push_back (chordOf (pool()[(size_t) e], s.tonic, s.pedal));
+    for (int e : d.entries) d.chords.push_back (chordFor (s, std::clamp (e, 0, std::max (0, vocabSize (s) - 1)), s.pedal));
     scoreIdea (d, s);
     describe (d, s);
+}
+
+// Statistik-Genre: Markov-Weg über die Übergänge des Genres, Mut = Temperatur
+inline Idea walkData (const Settings& s, uint32_t seed)
+{
+    const auto& t = table (s);
+    Rng r (seed);
+    Idea d; d.seed = seed; d.character = s.character;
+    const int n = std::clamp (s.count, 2, 8);
+    int start = 0;   // Grundton-Akkord passend zum Modus, sonst der häufigste
+    for (int k = 0; k < t.n; ++k)
+        if (t.rel[k] == 0 && (s.minorMode ? (t.qual[k] == 1 || t.qual[k] == 8) : (t.qual[k] == 0 || t.qual[k] == 6 || t.qual[k] == 7))) { start = k; break; }
+    d.entries.push_back (start);
+    const float temp = 0.7f + 1.3f * std::clamp (s.mut, 0.0f, 1.0f);
+    const float target = targetBrightness (s.darkness);
+    for (int i = 1; i < n; ++i)
+    {
+        const int a = d.entries.back();
+        std::vector<float> w ((size_t) t.n, 0.0f);
+        float sum = 0.0f;
+        for (int k = 0; k < t.n; ++k)
+        {
+            if (k == a) continue;
+            const float b = brightness (chordFromStats (t.rel[k], t.qual[k], s.tonic, false), s.tonic);
+            float x = std::exp (logP (t, a, k) / temp) * std::exp (-std::abs (b - target) / 3.0f);
+            if (s.character == Jazz && (t.qual[k] >= 6 && t.qual[k] <= 8)) x *= 3.0f;   // Jazz: Septakkorde (in Tabs oft weggelassen)
+            w[(size_t) k] = x; sum += x;
+        }
+        float u = r.unit() * sum; int k = 0;
+        while (k + 1 < t.n && u > w[(size_t) k]) { u -= w[(size_t) k]; ++k; }
+        d.entries.push_back (k);
+    }
+    build (d, s);
+    return d;
 }
 
 // Ein Kandidat: Start auf dem Grundton, dann gewichteter Weg (Charakter × weiche Stimmführung × Richtung Ziel-Helligkeit)
 inline Idea walk (const Settings& s, uint32_t seed)
 {
+    if (isData (s.character)) return walkData (s, seed);
     const auto& P = pool();
     Rng r (seed);
     Idea d; d.seed = seed; d.character = s.character;
@@ -223,6 +341,7 @@ inline Idea walk (const Settings& s, uint32_t seed)
             const float vl = (float) chordscore::voiceLeading (prev, c);
             const float b = brightness (c, s.tonic);
             float x = P[k].w[s.character] * std::exp (-vl / 6.0f) * std::exp (-std::abs (b - target) / 2.0f);
+            x = std::pow (x, 1.0f - 0.6f * std::clamp (s.mut, 0.0f, 1.0f));   // Mut: seltenere Wege werden wahrscheinlicher
             if (P[k].iv == 0 && i < n - 1 && s.character != Hitech) x *= 0.5f;
             w[k] = x; sum += x;
         }
@@ -247,7 +366,14 @@ inline std::vector<Idea> generateSet (const Settings& s, int count = 4, const st
 {
     std::vector<Idea> cand;
     for (uint32_t k = 0; k < 96; ++k) cand.push_back (walk (s, s.seed * 977u + k * 7919u + 13u));
-    std::stable_sort (cand.begin(), cand.end(), [] (const Idea& a, const Idea& b) { return a.score > b.score; });
+    // Mut: nicht nur die sichersten nehmen – Rangfolge mit reproduzierbarem Zufall auflockern
+    Rng jr (s.seed * 31u + 7u);
+    std::vector<float> key (cand.size());
+    for (size_t k = 0; k < cand.size(); ++k) key[k] = cand[k].score + 4.0f * std::clamp (s.mut, 0.0f, 1.0f) * jr.unit();
+    std::vector<size_t> order (cand.size());
+    for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+    std::stable_sort (order.begin(), order.end(), [&key] (size_t a, size_t b) { return key[a] > key[b]; });
+    { std::vector<Idea> sorted; for (auto k : order) sorted.push_back (cand[k]); cand.swap (sorted); }
     std::vector<Idea> out;
     for (auto& c : cand)
     {
@@ -268,7 +394,7 @@ inline Idea vary (const Idea& in, const Settings& s, uint32_t seed)
     Rng r (seed);
     Idea best = in; float bestScore = -1e9f;
     const size_t pos = 1 + r.next() % (in.entries.size() - 1);
-    for (size_t k = 0; k < pool().size(); ++k)
+    for (size_t k = 0; k < (size_t) vocabSize (s); ++k)
     {
         if ((int) k == in.entries[pos]) continue;
         Idea t = in; t.entries[pos] = (int) k;

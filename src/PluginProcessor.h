@@ -395,6 +395,9 @@ public:
     void cStore();
     void cRestore();
     std::vector<std::vector<int>> cVoicings (int i) const;   // Lagen (inkl. Bass) wie beim Vorhören/Export
+    std::vector<std::vector<int>> voicingsFor (const std::vector<psy::Chord>& chords) const;   // Lagen mit Bass, für Anzeige/Vorhören
+    void auditionChords (const std::vector<psy::Chord>& chords, double beatsEach);              // einmal anhören (MIDI-Ausgang + Vorhören)
+    std::array<std::atomic<uint32_t>, 4> uiNotes {};   // nur Anzeige: gerade klingende Töne (Bit je MIDI-Note)
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();

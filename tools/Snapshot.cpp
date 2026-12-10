@@ -1689,7 +1689,7 @@ static int runMidiTests()
     // ---------------- STERN-REISE: Tempo bei laufendem Host (180 BPM), Reise-Tempo 1/4 ----------------
     {
         // Abstand der Anschläge in Schlägen messen; erwartet: 1/4 = 1 Schlag (Cluster zählen einmal)
-        auto measure = [&] (int rateIdx, int oct, int muster, const char* what)
+        auto measure = [&] (int rateIdx, int oct, int muster, const char* what, int barsIdx = 0)
         {
             FractalKeysProcessor p; fresh (p);
             TestPlayHead ph; ph.bpm = 180.0; ph.sr = 48000.0; p.setPlayHead (&ph);
@@ -1697,7 +1697,7 @@ static int runMidiTests()
             setFloat (p, "arpOn", 0.0f);
             p.setParamIndex ("arpMuster", muster);
             p.setParamIndex ("journeyRate", rateIdx);
-            p.setParamIndex ("journeyBars", 0);   // „Natürlich“: nur dann gilt das Reise-Tempo (feste Kapitel-Länge staucht die Kapitel)
+            p.setParamIndex ("journeyBars", barsIdx);   // 0 = Natürlich; feste Kapitel-Länge hält seit dev/engine ebenfalls das Reise-Tempo
             setFloat (p, "journeyChaos", 0.0f);
             setFloat (p, "journeyOct", -1.0f);
             setFloat (p, "octShift", (float) oct);
@@ -1733,6 +1733,11 @@ static int runMidiTests()
         check (std::abs (q0 - 1.0) < 0.02 && std::abs (q1 - 1.0) < 0.02 && std::abs (e0 - 0.5) < 0.02,
                "Stern-Reise (Natuerlich) bei 180 BPM: 1/4 = 1 Schlag, 1/8 = 1/2 Schlag, unabhaengig von der Master-Oktave");
         (void) k0;
+        // feste Kapitel-Länge (1 Takt / 4 Takte): Reise-Tempo bleibt, dichte Kapitel werden verlängert statt gestaucht
+        const double b1 = measure (1, 0, 6, "Stern-Reise 1/8, Kapitel 1 Takt", 1);
+        const double b4 = measure (1, 0, 6, "Stern-Reise 1/8, Kapitel 4 Takte", 3);
+        check (std::abs (b1 - 0.5) < 0.02 && std::abs (b4 - 0.5) < 0.02,
+               "Stern-Reise mit fester Kapitel-Laenge (1 und 4 Takte): Reise-Tempo 1/8 bleibt 1/2 Schlag (keine Stauchung)");
     }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;

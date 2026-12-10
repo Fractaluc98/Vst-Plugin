@@ -631,8 +631,9 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
         const auto raw = detail::chapter (c, rootNote, s);
         double steps = 0.0;
         for (auto& e : raw) steps += e.steps;
+        // Reise-Tempo gilt immer (auch bei fester Kapitel-Länge): früher wurde das Kapitel in die feste Länge
+        // gestaucht/gedehnt (dichte Kapitel klangen dadurch plötzlich viel schneller). Jetzt wird stattdessen aufgefüllt bzw. verlängert.
         double unit = s.stepBeats;
-        if (s.barsPerChapter > 0 && steps > 0.0) unit = 4.0 * s.barsPerChapter / steps;
         // Vielfalt: Tempo (halbe/doppelte Zeit), Oktave, Rhythmus pro Kapitel
         int octave = 0, rhythm = 0;
         if (s.variety > 0.001f)
@@ -650,12 +651,13 @@ inline std::vector<Event> build (int rootNote, const Settings& s, const Key& key
         const float arcVel = 1.0f + s.arc * (inten - 0.6f) * 0.7f;
         if (s.arc > 0.5f && inten >= 0.99f) octave += 12;                        // Höhepunkt: eine Oktave höher
         const bool thin = s.arc > 0.001f && inten < 0.31f;                       // Breakdown: weniger Töne
-        // natürliche Länge: Kapitel auf ganze Takte auffüllen (letzter Klang hält länger) -> passt ins Arrangement
+        // Kapitel auf ein ganzes Raster auffüllen (letzter Klang hält länger) -> passt ins Arrangement.
+        // Natürlich: Raster 1 Takt. Feste Länge (1/2/4/8 Takte): kurze Kapitel werden auf diese Länge aufgefüllt,
+        // dichte Kapitel auf das nächste Vielfache verlängert – es wird kein Ton abgeschnitten und nichts gestaucht.
         double padSteps = 0.0;
-        if (s.barsPerChapter <= 0)
         {
-            const double barSteps = 4.0 / unit;
-            padSteps = std::ceil (steps / barSteps - 1e-6) * barSteps - steps;
+            const double gridSteps = 4.0 * (double) std::max (1, s.barsPerChapter) / unit;
+            padSteps = std::ceil (steps / gridSteps - 1e-6) * gridSteps - steps;
         }
         int idx = 0, groupRay = -2, groupPole = 0, groupPos = 0, singles = 0;
         const size_t chapterStart = out.size();

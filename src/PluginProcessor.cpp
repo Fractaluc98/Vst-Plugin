@@ -579,6 +579,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("gsMirror", "Geometrie: Spiegeln", false);
     boolean ("gsSnap", "Geometrie: In Tonart einrasten", false);
     boolean ("gsMelEng", "Geometrie: Melodie-Engine", false);
+    // ---- AKKORDE · IDEEN (Akkord-Ideenstudio), hinten angehängt; wirkt nur auf Knopfdruck ----
+    choice ("ciChar", "Akkord-Ideen: Charakter", toSA (psy::chordideas::characterNames()), 0);
+    real ("ciDark", "Akkord-Ideen: Dunkelheit", 0.0f, 1.0f, 0.6f);
+    choice ("ciCount", "Akkord-Ideen: Anzahl", StringArray { "4 Akkorde", "8 Akkorde" }, 0);
+    boolean ("ciPedal", "Akkord-Ideen: Orgelpunkt", true);
 
     return l;
 }
@@ -5435,6 +5440,146 @@ juce::File FractalKeysProcessor::ideasWriteMidi (int i, bool withChords)
     return writeTracksFile (tracks, "FractalKeys Idee " + juce::String (i + 1), { param ("channel"), param ("channel") });
 }
 
+// ---------------------------------------------------------------- AKKORDE · IDEEN (Akkord-Ideenstudio)
+psy::chordideas::Settings FractalKeysProcessor::cSettings (uint32_t seed) const
+{
+    psy::chordideas::Settings s;
+    const auto key = currentKey();
+    s.tonic = posMod (key.root, 12);
+    int mask = 0;
+    for (int d = 0; d < key.size(); ++d) mask |= 1 << posMod (key.degreeToNote (d), 12);
+    s.scaleMask = mask == 0 ? 0xFFF : mask;
+    s.character = param ("ciChar");
+    s.darkness = value ("ciDark");
+    s.count = param ("ciCount") == 1 ? 8 : 4;
+    s.pedal = flag ("ciPedal");
+    s.seed = seed;
+    return s;
+}
+
+void FractalKeysProcessor::cGenerate()
+{
+    cSeed += 11;
+    std::vector<psy::chordideas::Idea> keep;
+    for (size_t i = 0; i < cIdeas.size() && i < 4; ++i) if (cFav[i]) keep.push_back (cIdeas[i]);
+    auto set = psy::chordideas::generateSet (cSettings (cSeed), 4, keep);
+    if (cIdeas.size() < 4) { cIdeas.resize (4); cFav = {}; }
+    size_t k = 0;
+    for (int i = 0; i < 4; ++i) if (! cFav[(size_t) i] && k < set.size()) cIdeas[(size_t) i] = set[k++];
+    if (cSel < 0 || cSel > 3) cSel = 0;
+    cStore();
+}
+
+void FractalKeysProcessor::cVary()
+{
+    if (cSel < 0 || cSel >= (int) cIdeas.size() || cIdeas[(size_t) cSel].chords.empty()) return;
+    cIdeas[(size_t) cSel] = psy::chordideas::vary (cIdeas[(size_t) cSel], cSettings (cSeed), ++cSeed * 31u);
+    cStore();
+    cAudition (cSel);
+}
+
+void FractalKeysProcessor::cSelect (int i, bool listen)
+{
+    if (i < 0 || i >= (int) cIdeas.size()) return;
+    cSel = i; cStore();
+    if (listen) cAudition (i);
+}
+
+void FractalKeysProcessor::cToggleFav (int i) { if (i >= 0 && i < 4) { cFav[(size_t) i] = ! cFav[(size_t) i]; cStore(); } }
+
+void FractalKeysProcessor::cApply()
+{
+    if (cSel < 0 || cSel >= (int) cIdeas.size() || cIdeas[(size_t) cSel].chords.empty()) return;
+    setProgression (cIdeas[(size_t) cSel].chords);
+    ++cUiVersion;
+}
+
+std::vector<std::vector<int>> FractalKeysProcessor::cVoicings (int i) const
+{
+    std::vector<std::vector<int>> out;
+    if (i < 0 || i >= (int) cIdeas.size()) return out;
+    std::vector<int> prev;
+    const int transpose = (baseOctave() - 3) * 12;
+    for (auto& c : cIdeas[(size_t) i].chords)
+    {
+        auto v = psy::harmony::voiceLead (c, prev, 60 + transpose);
+        prev = v;
+        if (c.bass >= 0) v.insert (v.begin(), 36 + transpose + posMod (c.bass, 12));
+        else v.insert (v.begin(), 36 + transpose + posMod (c.root, 12));   // Grundton im Bass
+        for (auto& n : v) n = juce::jlimit (0, 127, n);
+        out.push_back (v);
+    }
+    return out;
+}
+
+void FractalKeysProcessor::cAudition (int i)
+{
+    const auto vs = cVoicings (i);
+    if (vs.empty()) return;
+    const double beats = vs.size() > 4 ? 2.0 : 4.0;
+    std::vector<psy::stargeo::Note> notes;
+    for (size_t k = 0; k < vs.size(); ++k)
+        for (size_t j = 0; j < vs[k].size(); ++j)
+            notes.push_back ({ (double) k * beats, beats * 0.95, vs[k][j], j == 0 ? 0.85f : 0.7f, 0 });
+    gsAudition (notes);
+}
+
+juce::File FractalKeysProcessor::cWriteMidi (int i)
+{
+    const auto vs = cVoicings (i);
+    if (vs.empty()) return {};
+    const double beats = vs.size() > 4 ? 2.0 : 4.0;
+    std::vector<NoteEvent> ch, bass;
+    for (size_t k = 0; k < vs.size(); ++k)
+        for (size_t j = 0; j < vs[k].size(); ++j)
+            (j == 0 ? bass : ch).push_back ({ (double) k * beats, beats * 0.98, vs[k][j], j == 0 ? 0.85f : 0.7f });
+    return writeTracksFile ({ { juce::String::fromUTF8 ("Akkorde"), ch }, { juce::String::fromUTF8 ("Bass"), bass } },
+                            "FractalKeys Akkord-Idee " + juce::String (i + 1), { param ("channel"), param ("channel") });
+}
+
+// Zustand: je Idee „Charakter;Seed;fav|Pool-Index …“ – die Akkorde werden daraus mit der aktuellen Tonart gebaut
+void FractalKeysProcessor::cStore()
+{
+    juce::StringArray slots;
+    for (size_t i = 0; i < cIdeas.size(); ++i)
+    {
+        juce::String sl; sl << cIdeas[i].character << ";" << (juce::int64) cIdeas[i].seed << ";" << (cFav[i] ? 1 : 0) << "|";
+        for (int e : cIdeas[i].entries) sl << e << " ";
+        slots.add (sl.trim());
+    }
+    apvts.state.setProperty ("cIdeas", slots.joinIntoString ("#"), nullptr);
+    apvts.state.setProperty ("cSel", cSel, nullptr);
+    apvts.state.setProperty ("cSeed", (juce::int64) cSeed, nullptr);
+    ++cUiVersion;
+}
+
+void FractalKeysProcessor::cRestore()
+{
+    cIdeas.clear(); cFav = {};
+    const auto all = apvts.state.getProperty ("cIdeas").toString();
+    if (all.isNotEmpty())
+    {
+        auto slots = juce::StringArray::fromTokens (all, "#", "");
+        for (int i = 0; i < slots.size() && i < 4; ++i)
+        {
+            psy::chordideas::Idea d;
+            const auto head = juce::StringArray::fromTokens (slots[i].upToFirstOccurrenceOf ("|", false, false), ";", "");
+            if (head.size() >= 3) { d.character = head[0].getIntValue(); d.seed = (uint32_t) head[1].getLargeIntValue(); cFav[(size_t) i] = head[2].getIntValue() != 0; }
+            for (auto& t : juce::StringArray::fromTokens (slots[i].fromFirstOccurrenceOf ("|", false, false), " ", ""))
+            {
+                const int e = t.getIntValue();
+                if (e >= 0 && e < (int) psy::chordideas::pool().size()) d.entries.push_back (e);
+            }
+            auto s = cSettings (d.seed); s.character = d.character;
+            psy::chordideas::build (d, s);
+            cIdeas.push_back (d);
+        }
+    }
+    cSel = juce::jlimit (0, 3, (int) apvts.state.getProperty ("cSel", 0));
+    cSeed = (uint32_t) (juce::int64) apvts.state.getProperty ("cSeed", 0);
+    ++cUiVersion;
+}
+
 // ---------------------------------------------------------------- KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
 psy::stargeo::Settings FractalKeysProcessor::gsSettings() const
 {
@@ -6723,6 +6868,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         ideasRestore();   // Melodie-Ideen (falls im Projekt gespeichert)
         gsRestore();      // KOSMOS · GEOMETRIE (Linien, Startzelle)
+        cRestore();       // AKKORDE · IDEEN
         Pattern p;
         if (Pattern::deserialise (pat, p))
         {

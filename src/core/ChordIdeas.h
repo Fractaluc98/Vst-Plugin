@@ -1,0 +1,282 @@
+#pragma once
+// AKKORD-IDEENSTUDIO: 4 Akkordfolgen zur Tonart – nach Charakter (Psy, Hitech, Darkpsy, Progressive) und Dunkelheit.
+// Ablauf: viele Kandidaten-Folgen (gewichteter Zufallsweg mit Seed) -> Bewertung (Stimmführung, gemeinsame Töne,
+// Helligkeit mit Richtung auf der Quintenachse, Charakter, Kadenz zurück zum Anfang) -> die besten 4 verschiedenen.
+// Helligkeit (Idee aus ChordNova, eigene Umsetzung): jeder Ton bekommt seinen Platz auf der Quintenachse relativ zum
+// Grundton (Quinte +1, Quarte -1, kleine Terz -3, kleine Sekunde -5, Tritonus -6); Mittelwert = Helligkeit des Akkords.
+// Kein JUCE, deterministisch (eigener Ganzzahl-Zufall), nur im GUI-Thread benutzt. Ändert nichts an bestehenden Funktionen.
+#include "ChordScore.h"
+#include "Theory.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace psy::chordideas
+{
+enum Character { Psy = 0, Hitech, Darkpsy, Progressive, NumCharacters };
+inline std::vector<const char*> characterNames() { return { "Psytrance", "Hitech", "Darkpsy", "Progressive" }; }
+
+struct Entry { int iv; bool minor; int kind; int ext; float w[NumCharacters]; const char* tag; };
+
+// Akkord-Vorrat relativ zum Grundton (Moll-Zentrum, wie im Psy üblich). Gewichte je Charakter (eigene Festlegung).
+inline const std::vector<Entry>& pool()
+{
+    static const std::vector<Entry> p {
+        {  0, true,  0, 0, { 3.0f, 3.0f, 3.0f, 3.0f }, "Grundton" },
+        {  0, true,  0, 2, { 1.5f, 1.0f, 0.5f, 2.0f }, "Grundton add9" },
+        {  0, false, 3, 0, { 1.0f, 1.5f, 0.5f, 1.0f }, "sus2" },
+        {  0, false, 4, 0, { 0.8f, 1.2f, 0.5f, 0.8f }, "sus4" },
+        {  0, true,  0, 1, { 0.8f, 0.5f, 0.8f, 1.5f }, "m7" },
+        {  0, false, 5, 0, { 0.5f, 2.0f, 0.8f, 0.2f }, "Quinte" },
+        {  0, false, 6, 0, { 0.5f, 1.2f, 0.6f, 0.6f }, "Quarten" },
+        {  1, false, 0, 0, { 2.0f, 1.5f, 2.5f, 0.5f }, "phrygisch" },
+        {  1, false, 0, 3, { 0.6f, 0.3f, 0.8f, 0.8f }, "phrygisch maj7" },
+        {  2, false, 1, 0, { 0.5f, 0.3f, 1.5f, 0.4f }, "vermindert" },
+        {  3, false, 0, 0, { 1.0f, 0.6f, 0.6f, 1.8f }, "Dur-Parallele" },
+        {  5, true,  0, 0, { 1.5f, 1.0f, 1.5f, 1.8f }, "Subdominante" },
+        {  5, true,  0, 1, { 0.5f, 0.2f, 0.5f, 1.2f }, "Subdominante m7" },
+        {  5, false, 0, 0, { 0.4f, 0.3f, 0.2f, 1.2f }, "dorisch" },
+        {  6, false, 1, 0, { 0.3f, 0.4f, 1.8f, 0.1f }, "Tritonus" },
+        {  7, true,  0, 0, { 1.2f, 0.8f, 1.0f, 1.2f }, "Moll-Dominante" },
+        {  7, false, 0, 0, { 0.8f, 0.4f, 1.0f, 1.0f }, "Dominante" },
+        {  8, false, 0, 0, { 2.0f, 1.0f, 1.5f, 2.0f }, "bVI" },
+        {  8, false, 0, 3, { 0.6f, 0.2f, 0.4f, 1.5f }, "bVI maj7" },
+        {  8, false, 2, 0, { 0.2f, 0.2f, 1.2f, 0.3f }, "übermäßig" },
+        { 10, false, 0, 0, { 1.8f, 1.0f, 0.8f, 2.0f }, "bVII" },
+        { 11, false, 1, 0, { 0.3f, 0.2f, 1.2f, 0.3f }, "Leitton vermindert" },
+    };
+    return p;
+}
+
+inline Chord chordOf (const Entry& e, int tonic, bool pedal)
+{
+    Chord c;
+    c.root = posMod (tonic + e.iv, 12); c.minor = e.minor; c.kind = e.kind; c.ext = e.ext;
+    if (pedal && e.iv != 0) c.bass = posMod (tonic, 12);
+    return c;
+}
+
+// Platz eines Tons auf der Quintenachse relativ zum Grundton: -6..5 (dunkel <- 0 -> hell)
+inline int fifthPos (int pc, int tonic)
+{
+    const int f = posMod ((pc - tonic) * 7, 12);
+    return f <= 5 ? f : f - 12;
+}
+inline float brightness (const Chord& c, int tonic)
+{
+    const int m = chordscore::pcMask (c);
+    float s = 0.0f; int n = 0;
+    for (int pc = 0; pc < 12; ++pc) if ((m >> pc) & 1) { s += (float) fifthPos (pc, tonic); ++n; }
+    return n > 0 ? s / (float) n : 0.0f;
+}
+inline float targetBrightness (float darkness) { return 1.0f - 3.5f * std::clamp (darkness, 0.0f, 1.0f); }
+
+struct Settings { int tonic = 9; int scaleMask = 0xFFF; int character = Psy; float darkness = 0.6f; int count = 4; bool pedal = true; uint32_t seed = 1; };
+
+struct Idea
+{
+    std::vector<Chord> chords;
+    std::vector<int> entries;   // Index in pool()
+    float score = 0.0f;
+    float meanBright = 0.0f;
+    float avgMove = 0.0f;       // mittlere Stimmbewegung in Halbtönen
+    std::string why;
+    uint32_t seed = 0;
+    int character = Psy;
+};
+
+struct Rng
+{
+    uint32_t x;
+    explicit Rng (uint32_t s) : x (s * 2654435761u + 0x6D2B79F5u) { if (x == 0) x = 1; }
+    uint32_t next() { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return x; }
+    float unit() { return (float) (next() % 100000u) / 100000.0f; }
+};
+
+inline bool isTonicFamily (int entry) { return pool()[(size_t) entry].iv == 0; }
+
+// Bewertung einer ganzen Folge (als Schleife)
+inline float scoreIdea (Idea& d, const Settings& s)
+{
+    const auto& P = pool();
+    const int n = (int) d.entries.size();
+    if (n == 0) return -1e9f;
+    float sc = 0.0f, bright = 0.0f, move = 0.0f, common = 0.0f;
+    int dup = 0, tonics = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& e = P[(size_t) d.entries[(size_t) i]];
+        sc += 0.6f * e.w[s.character];
+        bright += brightness (d.chords[(size_t) i], s.tonic);
+        sc += 0.4f * chordscore::scaleFit (d.chords[(size_t) i], s.scaleMask);
+        const auto& a = d.chords[(size_t) i];
+        const auto& b = d.chords[(size_t) ((i + 1) % n)];
+        move += (float) chordscore::voiceLeading (a, b);
+        common += (float) chordscore::commonTones (a, b);
+        if (d.entries[(size_t) i] == d.entries[(size_t) ((i + 1) % n)]) ++dup;
+        if (isTonicFamily (d.entries[(size_t) i])) ++tonics;
+    }
+    bright /= (float) n; move /= (float) n; common /= (float) n;
+    static const float vlW[NumCharacters] = { 0.9f, 1.2f, 0.5f, 0.6f };
+    sc -= vlW[s.character] * move / 3.0f;
+    sc += 0.3f * common;
+    sc -= 1.4f * std::abs (bright - targetBrightness (s.darkness)) * (float) n / 4.0f;
+    sc -= 2.5f * (float) dup;
+    int distinct = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        bool seen = false;
+        for (int j = 0; j < i; ++j) seen |= d.entries[(size_t) j] == d.entries[(size_t) i];
+        distinct += seen ? 0 : 1;
+    }
+    if (distinct < std::min (n, 3)) sc -= 3.0f;
+    // Charakter
+    if (s.character == Hitech) sc += 0.6f * (float) tonics;                        // kehrt oft zum Grundton zurück
+    else sc -= 1.2f * (float) std::max (0, tonics - n / 2);                          // sonst: nicht nur auf dem Grundton kleben
+    if (s.character == Progressive) sc += 0.5f * (float) distinct - 0.4f * (float) std::max (0, tonics - 1);
+    if (s.character == Psy || s.character == Darkpsy)
+        for (int i = 0; i < n; ++i)
+        {
+            const int a = P[(size_t) d.entries[(size_t) i]].iv, b = P[(size_t) d.entries[(size_t) ((i + 1) % n)]].iv;
+            if ((a == 0 && b == 1) || (a == 1 && b == 0)) sc += 0.7f;                // i <-> bII (phrygisch)
+            if (s.character == Darkpsy && (b == 6 || P[(size_t) d.entries[(size_t) ((i + 1) % n)]].kind == 1)) sc += 0.4f;
+        }
+    // Rückweg zum Anfang: letzter Akkord führt zum ersten (Dominante, bVII, bII, iv)
+    {
+        const int last = P[(size_t) d.entries.back()].iv;
+        if (last == 7 || last == 10 || last == 1 || last == 5 || last == 11) sc += 0.8f;
+    }
+    d.score = sc; d.meanBright = bright; d.avgMove = move;
+    return sc;
+}
+
+inline std::string roman (const Chord& c, int tonic)
+{
+    std::string r = chordscore::roman (c, tonic);
+    if (c.kind == 3) r += "sus2";
+    if (c.kind == 4) r += "sus4";
+    if (c.kind == 5) r += "5";
+    if (c.kind == 6) r += "(4)";
+    if (c.kind == 2) r += "+";
+    if (c.ext == 1) r += "7";
+    if (c.ext == 2) r += "add9";
+    if (c.ext == 3) r += "maj7";
+    return r;
+}
+
+inline void describe (Idea& d, const Settings& s)
+{
+    const auto& P = pool();
+    std::string w;
+    for (size_t i = 0; i < d.chords.size(); ++i) { if (i) w += " - "; w += roman (d.chords[i], s.tonic); }
+    std::vector<std::string> facts;
+    bool phryg = false, tri = false;
+    for (int e : d.entries) { phryg |= P[(size_t) e].iv == 1; tri |= P[(size_t) e].iv == 6 || P[(size_t) e].kind == 1; }
+    if (phryg) facts.push_back ("phrygische bII");
+    if (tri) facts.push_back ("verminderte Spannung");
+    facts.push_back (d.meanBright < -1.5f ? "sehr dunkel" : d.meanBright < -0.5f ? "dunkel" : d.meanBright < 0.5f ? "neutral" : "hell");
+    char mv[64]; std::snprintf (mv, sizeof (mv), "%.1f HT Bewegung", d.avgMove);
+    facts.push_back (mv);
+    if (s.pedal) facts.push_back ("Orgelpunkt");
+    w += "\n";
+    for (size_t i = 0; i < facts.size(); ++i) { if (i) w += " · "; w += facts[i]; }
+    d.why = w;
+}
+
+inline void build (Idea& d, const Settings& s)
+{
+    d.chords.clear();
+    for (int e : d.entries) d.chords.push_back (chordOf (pool()[(size_t) e], s.tonic, s.pedal));
+    scoreIdea (d, s);
+    describe (d, s);
+}
+
+// Ein Kandidat: Start auf dem Grundton, dann gewichteter Weg (Charakter × weiche Stimmführung × Richtung Ziel-Helligkeit)
+inline Idea walk (const Settings& s, uint32_t seed)
+{
+    const auto& P = pool();
+    Rng r (seed);
+    Idea d; d.seed = seed; d.character = s.character;
+    const int n = std::clamp (s.count, 2, 8);
+    // Startakkord: Grundton-Familie
+    {
+        std::vector<int> t; std::vector<float> w;
+        for (int i = 0; i < (int) P.size(); ++i) if (P[(size_t) i].iv == 0) { t.push_back (i); w.push_back (P[(size_t) i].w[s.character] * (P[(size_t) i].kind == 0 && P[(size_t) i].ext == 0 ? 2.0f : 1.0f)); }
+        float sum = 0.0f; for (float x : w) sum += x;
+        float u = r.unit() * sum; size_t k = 0;
+        while (k + 1 < t.size() && u > w[k]) { u -= w[k]; ++k; }
+        d.entries.push_back (t[k]);
+    }
+    const float target = targetBrightness (s.darkness);
+    for (int i = 1; i < n; ++i)
+    {
+        const Chord prev = chordOf (P[(size_t) d.entries.back()], s.tonic, false);
+        std::vector<float> w (P.size(), 0.0f);
+        float sum = 0.0f;
+        for (size_t k = 0; k < P.size(); ++k)
+        {
+            if ((int) k == d.entries.back()) continue;
+            const Chord c = chordOf (P[k], s.tonic, false);
+            const float vl = (float) chordscore::voiceLeading (prev, c);
+            const float b = brightness (c, s.tonic);
+            float x = P[k].w[s.character] * std::exp (-vl / 6.0f) * std::exp (-std::abs (b - target) / 2.0f);
+            if (P[k].iv == 0 && i < n - 1 && s.character != Hitech) x *= 0.5f;
+            w[k] = x; sum += x;
+        }
+        float u = r.unit() * sum; size_t k = 0;
+        while (k + 1 < P.size() && u > w[k]) { u -= w[k]; ++k; }
+        d.entries.push_back ((int) k);
+    }
+    build (d, s);
+    return d;
+}
+
+inline bool sameSequence (const Idea& a, const Idea& b)
+{
+    if (a.entries.size() != b.entries.size()) return false;
+    int diff = 0;
+    for (size_t i = 0; i < a.entries.size(); ++i) diff += a.entries[i] != b.entries[i];
+    return diff < 2;   // „verschieden“ = mindestens 2 Akkorde anders
+}
+
+// count Ideen: aus 96 Kandidaten die besten, untereinander verschieden
+inline std::vector<Idea> generateSet (const Settings& s, int count = 4, const std::vector<Idea>& keep = {})
+{
+    std::vector<Idea> cand;
+    for (uint32_t k = 0; k < 96; ++k) cand.push_back (walk (s, s.seed * 977u + k * 7919u + 13u));
+    std::stable_sort (cand.begin(), cand.end(), [] (const Idea& a, const Idea& b) { return a.score > b.score; });
+    std::vector<Idea> out;
+    for (auto& c : cand)
+    {
+        if ((int) out.size() >= count) break;
+        bool dup = false;
+        for (auto& o : out) dup |= sameSequence (o, c);
+        for (auto& o : keep) dup |= sameSequence (o, c);
+        if (! dup) out.push_back (c);
+    }
+    for (size_t i = 0; (int) out.size() < count && i < cand.size(); ++i) out.push_back (cand[i]);
+    return out;
+}
+
+// Variieren: einen Akkord (nicht den ersten) durch die beste andere Wahl ersetzen
+inline Idea vary (const Idea& in, const Settings& s, uint32_t seed)
+{
+    if (in.entries.size() < 2) return in;
+    Rng r (seed);
+    Idea best = in; float bestScore = -1e9f;
+    const size_t pos = 1 + r.next() % (in.entries.size() - 1);
+    for (size_t k = 0; k < pool().size(); ++k)
+    {
+        if ((int) k == in.entries[pos]) continue;
+        Idea t = in; t.entries[pos] = (int) k;
+        build (t, s);
+        const float jitter = 0.6f * r.unit();
+        if (t.score + jitter > bestScore) { bestScore = t.score + jitter; best = t; }
+    }
+    best.seed = seed;
+    return best;
+}
+} // namespace psy::chordideas

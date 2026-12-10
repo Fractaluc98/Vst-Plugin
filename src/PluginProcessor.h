@@ -28,6 +28,7 @@
 #include "core/SmartVoicing.h"
 #include "core/MelodyIdeas.h"
 #include "core/StarGeometry.h"
+#include "core/ChordIdeas.h"
 #include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
@@ -377,6 +378,23 @@ public:
     void gsAuditionPhrase() { gsAudition (gsNotes); }
     juce::File gsWriteMidi();
     psy::stargeo::Settings gsSettings() const;
+    // AKKORDE · IDEEN: 4 Akkordfolgen nach Charakter und Dunkelheit (GUI-Thread)
+    std::vector<psy::chordideas::Idea> cIdeas;
+    std::array<bool, 4> cFav {};
+    int cSel = 0;
+    uint32_t cSeed = 0;
+    std::atomic<int> cUiVersion { 0 };
+    psy::chordideas::Settings cSettings (uint32_t seed) const;
+    void cGenerate();
+    void cVary();
+    void cSelect (int i, bool listen);
+    void cToggleFav (int i);
+    void cApply();                                 // gewählte Folge wird die Akkordfolge
+    void cAudition (int i);
+    juce::File cWriteMidi (int i);
+    void cStore();
+    void cRestore();
+    std::vector<std::vector<int>> cVoicings (int i) const;   // Lagen (inkl. Bass) wie beim Vorhören/Export
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();

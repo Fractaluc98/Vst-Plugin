@@ -2,6 +2,7 @@
 #include "StimmeView.h"
 #include "IdeasView.h"
 #include "GeometryView.h"
+#include "ChordIdeasView.h"
 #include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -737,6 +738,9 @@ private:
     std::unique_ptr<GeometryView> geometryView;      // KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
     juce::TextButton kosViewMuster, kosViewGeo;      // Umschalter MUSTER | GEOMETRIE
     bool kosShowGeo = false;
+    std::unique_ptr<ChordIdeasView> chordIdeasView;  // AKKORDE · IDEEN (Akkord-Ideenstudio)
+    juce::TextButton chordViewSeq, chordViewIdeas;   // Umschalter FOLGE | IDEEN
+    bool chordShowIdeas = false;
     juce::TextButton melViewPlay, melViewIdeas;      // Umschalter SPIELEN | IDEEN
     bool melShowIdeas = false;
     int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;

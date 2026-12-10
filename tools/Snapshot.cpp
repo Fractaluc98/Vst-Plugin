@@ -2169,6 +2169,34 @@ static int runMidiTests()
         std::printf ("      Geometrie + Melodie-Engine: %d von %zu Toenen veraendert (%s)\n", diff, raw.size(), q.gsInfo.toRawUTF8());
         check (rhythm, "Geometrie + Melodie-Engine: gleiche Töne an gleicher Stelle, Tonhöhen interpretiert");
     }
+    // ---------------- AKKORDE · IDEEN: Übernehmen = Akkordfolge, Export mit Bass, Orgelpunkt klingt ----------------
+    {
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("root", 6);
+        p.cGenerate();
+        check (p.cIdeas.size() == 4 && ! p.cIdeas[0].chords.empty(), "Akkord-Ideen: 4 Folgen erzeugt");
+        p.cSelect (1, false);
+        const auto want = p.cIdeas[1].chords;
+        p.cApply();
+        const auto got = p.getProgression();
+        bool same = got.size() == want.size();
+        for (size_t i = 0; same && i < got.size(); ++i) same = got[i].sameHarmony (want[i]) && got[i].bass == want[i].bass;
+        check (same, "Akkord-Ideen: ÜBERNEHMEN macht die gewählte Folge zur Akkordfolge (inkl. Orgelpunkt-Bass)");
+        const auto f = p.cWriteMidi (1);
+        juce::MidiFile mf; int tracks = 0, bassNotes = 0;
+        if (juce::FileInputStream in (f); in.openedOk() && mf.readFrom (in))
+        {
+            tracks = mf.getNumTracks();
+            for (int t = 0; t < tracks; ++t) for (auto* ev : *mf.getTrack (t)) if (ev->message.isNoteOn() && ev->message.getNoteNumber() < 48) ++bassNotes;
+        }
+        check (tracks >= 2 && bassNotes == (int) want.size(), "Akkord-Ideen: Ziehen in die DAW mit Akkord- und Bass-Spur");
+        // Zustand speichern/laden
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        FractalKeysProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+        bool restored = q.cIdeas.size() == 4;
+        for (size_t i = 0; restored && i < 4; ++i) restored = q.cIdeas[i].entries == p.cIdeas[i].entries;
+        check (restored, "Akkord-Ideen: werden mit dem Projekt gespeichert und geladen");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -2818,6 +2846,23 @@ int main (int argc, char** argv)
         }
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile (gv == 0 ? "ui_35.png" : "ui_36.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {   // AKKORDE · IDEEN: 4 Folgen, F# phrygisch, Psytrance, Dunkelheit 0.6 (ui_37)
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.apvts.state.setProperty ("chordIdeasView", true, nullptr);
+        proc.cGenerate();
+        proc.cToggleFav (2);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_37.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

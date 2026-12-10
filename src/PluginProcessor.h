@@ -533,6 +533,7 @@ private:
     int audioPatternNorm = -1;
     int lastModule = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren
     std::vector<psy::Chord> progSongA, progSongB;
+    std::vector<psy::Chord> progRtBuf;           // AKKORDE im Audio-Thread: im Konstruktor auf maxProg reserviert (keine Allokation pro Block)
     std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
     std::array<uint32_t, 12> recentProg {};
     int recentProgPos = 0;
@@ -617,6 +618,17 @@ private:
     struct LfoPtrs { std::atomic<float> *shape, *sync, *hzMode, *hz, *smooth, *rise, *delay, *phase, *mode, *on, *uni, *depth, *offset, *width, *fall, *rand, *quant; };
     struct SlotPtrs { std::atomic<float> *src, *tgt, *cc, *amt, *byp, *crv; };
     std::array<LfoPtrs, psy::lfo::numLfos> lfoPtr {};
+    // ARP-Schritt-Parameter (arpS<i>A/R/C/O/E/L/V), im Konstruktor einmal aufgelöst: kein String-Bau im Audio-Thread
+    struct ArpStepPtrs { std::atomic<float>* a = nullptr; std::atomic<float>* r = nullptr; std::atomic<float>* c = nullptr;
+                         std::atomic<float>* o = nullptr; std::atomic<float>* e = nullptr; std::atomic<float>* l = nullptr; std::atomic<float>* v = nullptr; };
+    std::array<ArpStepPtrs, psy::kMaxArpSteps> arpStepPtr {};
+    // STIMMEN-Parameter v1..v5 (On/Type/Len/…/Rate), im Konstruktor aufgelöst; gelesen über modulatedRaw (LFO wirkt wie bisher)
+    struct VoicePtrs { std::atomic<float>* on = nullptr; std::atomic<float>* type = nullptr; std::atomic<float>* len = nullptr;
+                       std::atomic<float>* prob = nullptr; std::atomic<float>* dens = nullptr; std::atomic<float>* chaos = nullptr;
+                       std::atomic<float>* iv = nullptr; std::atomic<float>* oct = nullptr; std::atomic<float>* solo = nullptr;
+                       std::atomic<float>* mute = nullptr; std::atomic<float>* lock = nullptr; std::atomic<float>* ch = nullptr;
+                       std::atomic<float>* vel = nullptr; std::atomic<float>* rate = nullptr; };
+    std::array<VoicePtrs, 5> voicePtr {};
     std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};
     std::atomic<float> *gRateAll = nullptr, *gSpread = nullptr, *gModDepth = nullptr, *gModSlew = nullptr;
     std::array<psy::lfo::Curve, psy::lfo::numLfos> lfoCurves, curveCache;

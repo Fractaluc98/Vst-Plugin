@@ -559,6 +559,7 @@ FractalKeysProcessor::FractalKeysProcessor()
 {
     // MELODIE: feste Speicher jetzt anlegen (im Audio-Thread wird nichts mehr angefordert)
     melProgBuf.reserve ((size_t) maxProg);
+    progRtBuf.reserve ((size_t) maxProg);
     for (auto& row : outPitch) row.fill (-1);
     engToAudio.publish (engDetail);
     ccSent.fill (-1);
@@ -587,6 +588,21 @@ FractalKeysProcessor::FractalKeysProcessor()
         L.rise = ptr ("Rise"); L.delay = ptr ("Delay"); L.phase = ptr ("Phase"); L.mode = ptr ("Retrig"); L.on = ptr ("On");
         L.uni = ptr ("Uni"); L.depth = ptr ("Depth"); L.offset = ptr ("Offset"); L.width = ptr ("Width"); L.fall = ptr ("Fall");
         L.rand = ptr ("Rand"); L.quant = ptr ("Quant");
+    }
+    for (int v = 0; v < 5; ++v)
+    {
+        auto ptr = [this, v] (const char* suf) { return apvts.getRawParameterValue ("v" + juce::String (v + 1) + suf); };
+        auto& V = voicePtr[(size_t) v];
+        V.on = ptr ("On"); V.type = ptr ("Type"); V.len = ptr ("Len"); V.prob = ptr ("Prob"); V.dens = ptr ("Dens"); V.chaos = ptr ("Chaos");
+        V.iv = ptr ("Iv"); V.oct = ptr ("Oct"); V.solo = ptr ("Solo"); V.mute = ptr ("Mute"); V.lock = ptr ("Lock"); V.ch = ptr ("Ch");
+        V.vel = ptr ("Vel"); V.rate = ptr ("Rate");
+        jassert (V.on && V.type && V.len && V.prob && V.dens && V.chaos && V.iv && V.oct && V.solo && V.mute && V.lock && V.ch && V.vel && V.rate);
+    }
+    for (int i = 0; i < psy::kMaxArpSteps; ++i)
+    {
+        auto ptr = [this, i] (const char* suf) { return apvts.getRawParameterValue ("arpS" + juce::String (i) + suf); };
+        auto& P = arpStepPtr[(size_t) i];
+        P.a = ptr ("A"); P.r = ptr ("R"); P.c = ptr ("C"); P.o = ptr ("O"); P.e = ptr ("E"); P.l = ptr ("L"); P.v = ptr ("V");
     }
     for (int j = 0; j < psy::lfo::numSlots; ++j)
     {
@@ -3483,17 +3499,17 @@ void FractalKeysProcessor::runLfos (double blockBeat, int numSamples, double spb
 // ================= STIMMEN =================
 psy::voices::Settings FractalKeysProcessor::voiceSettings (int v) const
 {
-    const juce::String p = "v" + juce::String (v + 1);
-    auto m = [this, &p] (const char* suf) { return modulated ((p + suf).toRawUTF8()); };
+    const auto& V = voicePtr[(size_t) juce::jlimit (0, 4, v)];   // "v<n>On" usw., im Konstruktor aufgelöst
+    auto m = [this] (std::atomic<float>* raw) { return modulatedRaw (raw); };
     psy::voices::Settings s;
-    s.on = m ("On") > 0.5f;
-    s.type = (int) std::lround (m ("Type"));
-    s.loopLen = (int) std::lround (m ("Len"));
-    s.prob = m ("Prob");
-    s.density = m ("Dens");
-    s.chaos = m ("Chaos");
-    s.interval = (int) std::lround (m ("Iv"));
-    s.octave = (int) std::lround (m ("Oct"));
+    s.on = m (V.on) > 0.5f;
+    s.type = (int) std::lround (m (V.type));
+    s.loopLen = (int) std::lround (m (V.len));
+    s.prob = m (V.prob);
+    s.density = m (V.dens);
+    s.chaos = m (V.chaos);
+    s.interval = (int) std::lround (m (V.iv));
+    s.octave = (int) std::lround (m (V.oct));
     return s;
 }
 
@@ -3509,17 +3525,19 @@ FractalKeysProcessor::VoiceGlobals FractalKeysProcessor::voiceGlobals() const
     g.repeat = value ("vgRepeat"); g.variation = value ("vgVariation"); g.memory = param ("vgMemory"); g.recursion = param ("vgRecursion");
     g.method = param ("vgMethod"); g.rhythm = value ("vgRhythm"); g.gate = value ("vgGate"); g.vel = value ("vgVel"); g.oct = param ("vgOct");
     bool anySolo = false;
-    for (int v = 1; v <= 5; ++v) anySolo |= flag (("v" + juce::String (v) + "Solo").toRawUTF8());
+    auto fl = [this] (std::atomic<float>* raw) { return modulatedRaw (raw) > 0.5f; };      // wie flag()
+    auto pa = [this] (std::atomic<float>* raw) { return (int) std::lround (modulatedRaw (raw)); };   // wie param()
+    for (int v = 0; v < 5; ++v) anySolo |= fl (voicePtr[(size_t) v].solo);
     for (int v = 0; v < 5; ++v)
     {
-        const juce::String vp = "v" + juce::String (v + 1);
-        g.audible[(size_t) v] = ! flag ((vp + "Mute").toRawUTF8()) && (! anySolo || flag ((vp + "Solo").toRawUTF8()));
-        g.locked[(size_t) v] = flag ((vp + "Lock").toRawUTF8());
-        g.ch[(size_t) v] = param ((vp + "Ch").toRawUTF8());
-        g.vvel[(size_t) v] = value ((vp + "Vel").toRawUTF8());
+        const auto& V = voicePtr[(size_t) v];
+        g.audible[(size_t) v] = ! fl (V.mute) && (! anySolo || fl (V.solo));
+        g.locked[(size_t) v] = fl (V.lock);
+        g.ch[(size_t) v] = pa (V.ch);
+        g.vvel[(size_t) v] = modulatedRaw (V.vel);
         // gemeinsamer Tempo-Faktor: alle Stimmen proportional schneller/langsamer (Verhältnisse bleiben, im DAW-Takt)
         static const double mul[] = { 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.5, 0.25 };
-        g.rate[(size_t) v] = rateToBeats (param ((vp + "Rate").toRawUTF8())) * mul[juce::jlimit (0, 6, param ("vgRateMul"))];
+        g.rate[(size_t) v] = rateToBeats (pa (V.rate)) * mul[juce::jlimit (0, 6, param ("vgRateMul"))];
     }
     return g;
 }
@@ -3623,9 +3641,8 @@ void FractalKeysProcessor::runVoices (double beatFrom, double beatTo, int sample
     {
         const auto s = voiceSettings (v);
         auto& rt = vRt[(size_t) v];
-        const juce::String p = "v" + juce::String (v + 1);
         const uint32_t h = (uint32_t) (s.type * 131 + s.loopLen * 7 + (int) (s.density * 50) * 17 + (int) (s.chaos * 50) * 29 + s.interval * 3)
-                           ^ (uint32_t) (apvts.getRawParameterValue (p + "Rate")->load() * 977.0f);
+                           ^ (uint32_t) (voicePtr[(size_t) v].rate->load() * 977.0f);   // "v<n>Rate"
         const double L = g.rate[(size_t) v];
         const bool locked = g.locked[(size_t) v] && ! rt.motif.empty();
         if (locked && root != vRoot && vRoot >= 0)
@@ -5177,14 +5194,14 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
     s.range = param ("arpRange");
     for (int i = 0; i < kMaxArpSteps; ++i)
     {
-        const juce::String b = "arpS" + juce::String (i);
-        s.steps[i].action = (int) std::lround (apvts.getRawParameterValue (b + "A")->load());
-        s.steps[i].rate   = (int) std::lround (apvts.getRawParameterValue (b + "R")->load()) - 1;
-        s.steps[i].chance = apvts.getRawParameterValue (b + "C")->load();
-        s.steps[i].oct    = (int) std::lround (apvts.getRawParameterValue (b + "O")->load());
-        s.steps[i].enabled = apvts.getRawParameterValue (b + "E")->load() > 0.5f;
-        s.steps[i].len     = apvts.getRawParameterValue (b + "L")->load();
-        s.steps[i].vel     = apvts.getRawParameterValue (b + "V")->load();
+        const auto& P = arpStepPtr[(size_t) i];   // im Konstruktor aufgelöst (gleiche Parameter wie "arpS<i>A" usw.)
+        s.steps[i].action = (int) std::lround (P.a->load());
+        s.steps[i].rate   = (int) std::lround (P.r->load()) - 1;
+        s.steps[i].chance = P.c->load();
+        s.steps[i].oct    = (int) std::lround (P.o->load());
+        s.steps[i].enabled = P.e->load() > 0.5f;
+        s.steps[i].len     = P.l->load();
+        s.steps[i].vel     = P.v->load();
     }
     // Step-Sequenzer aus: der Arp läuft gleichmäßig im Pattern-Tempo durch die Töne (nur Shape, Oktaven, Transpose)
     if (! flag ("arpStepsOn"))
@@ -5311,7 +5328,9 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
     namespace cp = psy::chordplus;
     const auto& keys = activeKeys();
     if (keys.empty()) { progRunning = false; playingChord = -1; progCurrentRoot = -1; progJourneyPhaseUi = -1; return; }
-    auto prog = getProgression();
+    auto& prog = progRtBuf;   // gleicher Inhalt wie getProgression(), aber ohne neue Speicheranforderung pro Block
+    prog.clear();
+    for (int i = 0, n = juce::jlimit (0, maxProg, progLen.load()); i < n; ++i) prog.push_back (Chord::unpack (progData[(size_t) i].load()));
     if (prog.empty()) return;
     const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
     if (! progRunning)

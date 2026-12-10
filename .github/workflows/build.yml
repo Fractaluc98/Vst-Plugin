@@ -45,7 +45,7 @@ jobs:
 
   mac:
     name: Mac (VST3 + AU)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,7 +116,7 @@ jobs:
 
   snapshot:
     name: Design-Screenshot
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1773,6 +1773,49 @@ static int runMidiTests()
         check (cleanA && cleanB && sameTones, "Akkorde (Taste) Stimmfuehrung: gleiche Akkordtoene, gleiche Zahl, Note-Off sauber");
         check (sameTones && mB * 2 <= mA, "Akkorde (Taste) Stimmfuehrung: Bewegung mindestens halbiert");
     }
+    // ---------------- Akkordfolge: Strum ----------------
+    {
+        auto onsets = [&] (float strum, int dir, std::vector<std::pair<double, int>>& ev)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+            setFloat (p, "progRhythm", 0.0f);
+            setFloat (p, "progStrum", strum); p.setParamIndex ("progStrumDir", dir);
+            juce::AudioBuffer<float> buf (2, 512);
+            const double bpb = 512.0 / 48000.0 * 140.0 / 60.0;
+            std::set<int> snd; bool clean = true;
+            for (int b = 0; b < 400; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 2) midi.addEvent (on (54), 0);
+                if (b == 380) midi.addEvent (off (54), 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (m.isNoteOn()) { ev.push_back ({ b * bpb + meta.samplePosition / 512.0 * bpb, m.getNoteNumber() }); snd.insert (m.getNoteNumber()); }
+                    if (m.isNoteOff()) snd.erase (m.getNoteNumber());
+                }
+                ph.samples += 512;
+            }
+            for (int b = 0; b < 100; ++b) { juce::MidiBuffer midi; p.processBlock (buf, midi); for (const auto meta : midi) if (meta.getMessage().isNoteOff()) snd.erase (meta.getMessage().getNoteNumber()); }
+            p.setPlayHead (nullptr);
+            return clean && snd.empty();
+        };
+        std::vector<std::pair<double, int>> e0, eUp, eDown;
+        const bool c0 = onsets (0.0f, 0, e0), c1 = onsets (1.0f, 0, eUp), c2 = onsets (1.0f, 1, eDown);
+        // erster Akkord: Töne der ersten 0,3 Schläge nach dem ersten Anschlag
+        auto first = [] (const std::vector<std::pair<double, int>>& e) { std::vector<std::pair<double, int>> f; for (auto& x : e) if (x.first < e.front().first + 0.3) f.push_back (x); return f; };
+        const auto f0 = first (e0), fu = first (eUp), fd = first (eDown);
+        bool together = f0.size() >= 3; for (auto& x : f0) together &= std::abs (x.first - f0.front().first) < 1e-3;
+        bool up = fu.size() == f0.size(); for (size_t i = 1; i < fu.size(); ++i) up &= fu[i].first > fu[i - 1].first + 0.05 && fu[i].second > fu[i - 1].second;
+        bool down = fd.size() == f0.size(); for (size_t i = 1; i < fd.size(); ++i) down &= fd[i].first > fd[i - 1].first + 0.05 && fd[i].second < fd[i - 1].second;
+        std::printf ("      Strum: %zu Toene, Abstand Auf %.4f Schlaege\n", fu.size(), fu.size() > 1 ? fu[1].first - fu[0].first : 0.0);
+        check (c0 && c1 && c2 && together, "Strum 0: Akkordtoene gleichzeitig (wie bisher), Note-Off sauber");
+        check (up && down && e0.size() == eUp.size(), "Strum: Auf = tief nach hoch, Ab = hoch nach tief, gleiche Notenzahl");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -1918,6 +1961,18 @@ static int runHoertest (const juce::String& dirName)
         }; };
         put ("09_SternReise_Natuerlich.mid", "Stern-Reise 1/8, Kapitel-Laenge Natuerlich.", capture (st (0), in, 120));
         put ("10_SternReise_4Takte.mid", "Stern-Reise 1/8, Kapitel-Laenge 4 Takte: gleiches Tempo wie Natuerlich, Kapitel auf 4/8/12 Takte aufgefuellt (frueher gestaucht). 1 Takt klingt jetzt wie Natuerlich.", capture (st (3), in, 120));
+    }
+    // 4) AKKORDFOLGE: f#m – D – E – C# als Block, ohne und mit Strum
+    {
+        const auto in = notes ({ { 0.0, 54 } }, 64.0);
+        auto pr = [] (float strum, int dir) { return [=] (FractalKeysProcessor& p)
+        {
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+            setFloat (p, "progStrum", strum); p.setParamIndex ("progStrumDir", dir);
+        }; };
+        put ("11_Akkordfolge_ohne_Strum.mid", "Akkordfolge f#m D E C#, Rhythmus wie eingestellt (Standard), alle Toene gleichzeitig.", capture (pr (0.0f, 0), in, 66));
+        put ("12_Akkordfolge_Strum_wechselnd.mid", "Gleiche Folge mit Strum 70 %, Richtung wechselnd.", capture (pr (0.7f, 2), in, 66));
     }
     dir.getChildFile ("LIESMICH.txt").replaceWithText (readme);
     std::printf ("HOERTEST: geschrieben nach %s\n", dir.getFullPathName().toRawUTF8());

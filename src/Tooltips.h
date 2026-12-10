@@ -189,6 +189,8 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "progComplex",  "Links einfachere, rechts reichere Akkorde; in der Mitte wie bisher." },
         { "progArc",      "Spannungsverlauf über die Folge, z. B. Aufbau zum Ende hin." },
         { "progRhyVar",   "Wie stark der Anschlag-Rhythmus der Akkorde variiert." },
+        { "progStrum",    "Schlägt die Akkordtöne nacheinander an wie auf der Gitarre. 0 = alle gleichzeitig." },
+        { "progStrumDir", "Strum von unten nach oben, von oben nach unten oder abwechselnd." },
         { "progMutStr",   "Wie viel Smart Mutation verändert; der Charakter der Folge bleibt erhalten." },
         { "progAuto",     "Wechselt die Akkordfolge automatisch nach einer festen Zahl von Takten." },
         { "progFollow",   "Melodien anderer Seiten folgen den gerade gespielten Akkorden." },

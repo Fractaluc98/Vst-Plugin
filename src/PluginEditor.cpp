@@ -2885,8 +2885,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("progComplex", U ("Complexity"));
     addKnob ("progArc", U ("Spannungsbogen"));
     addKnob ("progRhyVar", U ("Rhythmus-Var."));
+    addKnob ("progStrum", U ("Strum"));
+    addCombo ("progStrumDir", U ("Strum-Richtung"));
     addKnob ("progMutStr", U ("Mutation"));
-    for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr" }) showCtrl (id, false);
+    for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir" }) showCtrl (id, false);
     if (auto* cb = dynamic_cast<juce::ComboBox*> (ctrls["progStyle"].comp.get()))
         cb->onChange = [this, cb]
         {
@@ -4235,13 +4237,14 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
                 auto top = lr.removeFromTop (46);
                 place ("progStyle", top.removeFromLeft (200).withTrimmedRight (6));
                 place ("progPedal", top.removeFromLeft (220).withTrimmedRight (6));
+                place ("progStrumDir", top.removeFromLeft (150).withTrimmedRight (6));
                 lr.removeFromTop (4);
-                for (auto* id : { "progComplex", "progArc", "progRhyVar", "progMutStr" }) place (id, lr.removeFromLeft (80).withHeight (std::min (84, lr.getHeight())));
+                for (auto* id : { "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum" }) place (id, lr.removeFromLeft (80).withHeight (std::min (84, lr.getHeight())));
                 lr.removeFromLeft (8);
                 chordSmart.setBounds (lr.removeFromTop (std::min (lr.getHeight(), 60)).withSizeKeepingCentre (std::min (lr.getWidth(), 150), 30));
                 chordSmart.setVisible (true);
                 front (&chordSmart);
-                for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr" }) { showCtrl (id, true); frontId (id); }
+                for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir" }) { showCtrl (id, true); frontId (id); }
             }
             else
             {
@@ -5384,7 +5387,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* id : chordIds) showCtrl (id, false);
     for (auto* id : { "progOn", "progThru", "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
                       "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody",
-                      "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr",
+                      "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
     for (int t : { (int) FractalKeysProcessor::LayerStern, (int) FractalKeysProcessor::LayerTorus, (int) FractalKeysProcessor::LayerGeo,

@@ -551,6 +551,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("meIntel", "Melodie-Engine: Intelligent", false);
     // ---- Modus „Akkorde“ (eine Taste = Akkord): Stimmführung zum vorigen Akkord (Standard aus = unverändert), hinten angehängt ----
     boolean ("chordLead", "Akkorde (Taste): Stimmführung", false);
+    // ---- Akkordfolge: Strum (versetzter Anschlag wie auf der Gitarre), Standard 0 = unverändert, hinten angehängt ----
+    real ("progStrum", "Akkorde: Strum", 0.0f, 1.0f, 0.0f);
+    choice ("progStrumDir", "Akkorde: Strum-Richtung", StringArray { "Auf", "Ab", "Wechselnd" }, 0);
 
     return l;
 }
@@ -5344,6 +5347,16 @@ void FractalKeysProcessor::computeProgLens (const std::vector<Chord>& prog, int 
     progLensN = psy::chordplus::computeLens (prog, s, cycle, progLens);
 }
 
+// Strum: Verzögerung (in Schlägen) für den Ton i eines Akkords – Rang nach Tonhöhe, „Ab“ = höchster zuerst
+double FractalKeysProcessor::strumDelay (const std::vector<int>& chord, size_t i, bool down, double step)
+{
+    int rank = 0;
+    for (size_t j = 0; j < chord.size(); ++j)
+        if (chord[j] < chord[i] || (chord[j] == chord[i] && j < i)) ++rank;
+    const int n = (int) chord.size();
+    return step * (double) (down ? n - 1 - rank : rank);
+}
+
 void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int sampleFrom, double spb, int channel, bool hear)
 {
     namespace cp = psy::chordplus;
@@ -5497,11 +5510,15 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
             if (offsetBeats < 1e-6) { seqNoteOn (juce::jlimit (0, 127, note), v, lenBeats * spb, smp, channel); return; }
             pendingOns.push_back ({ juce::jlimit (0, 127, note), v, lenBeats * spb, sampleClock + smp + (int64_t) std::llround (offsetBeats * spb) });
         };
+        const double strumStep = 0.0625 * (double) value ("progStrum");   // bis 1/64 pro Ton (≈ 27 ms bei 140 BPM)
+        const int strumDir = param ("progStrumDir");
         if (! melInstead)
         {
             const uint32_t rseed = (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u;
+            int hitNo = -1;   // Nummer des Anschlags im Akkord (Strum „Wechselnd“: wie im Export)
             for (const auto& h : psy::harmony::varyHits (psy::harmony::hits (rhythm, L, (int) play.size(), rseed), value ("progRhyVar"), cycle, idx))
             {
+                ++hitNo;
                 const double off = h.start - rel;
                 if (off < -1e-6 || off >= 0.25 - 1e-6) continue;   // gehört in diese 16tel
                 float v = juce::jlimit (0.05f, 1.0f, vel * h.vel);
@@ -5513,7 +5530,17 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                     v = juce::jlimit (0.05f, 1.0f, v * (1.0f - chaos * 0.25f * psy::chordfx::unit (hh >> 7)));
                 }
                 const double len = std::min (h.len, L - h.start);
-                if (h.voice < 0) for (int n : play) playAt (n, v, len, off);
+                if (h.voice < 0 && strumStep > 0.0 && play.size() > 1)
+                {
+                    // Strum: Akkordtöne nacheinander (tiefster zuerst bei „Auf“), Ende bleibt gleich
+                    const bool down = strumDir == 1 || (strumDir == 2 && ((idx + hitNo) & 1) != 0);
+                    for (size_t i = 0; i < play.size(); ++i)
+                    {
+                        const double d = strumDelay (play, i, down, strumStep);
+                        playAt (play[i], v, std::max (0.05, len - d), off + d);
+                    }
+                }
+                else if (h.voice < 0) for (int n : play) playAt (n, v, len, off);
                 else if (h.voice < (int) play.size()) playAt (play[(size_t) h.voice], v, len, off);
             }
         }
@@ -5585,7 +5612,18 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
              (++k >= nl ? (k = 0, nl = std::max (1, psy::chordplus::computeLens (progv, ls, ++cyc, lens))) : 0), L = lens[(size_t) k])
         {
             const auto chord = progressionChordNotes (idx, transpose);
-            if (! arp) { for (int n : chord) out.push_back ({ b0, L * 0.97, n, 0.85f }); continue; }
+            if (! arp)
+            {
+                const double strumStep = 0.0625 * (double) value ("progStrum");   // wie live (runProgression)
+                const int strumDir = param ("progStrumDir");
+                const bool down = strumDir == 1 || (strumDir == 2 && (idx & 1) != 0);
+                for (size_t i = 0; i < chord.size(); ++i)
+                {
+                    const double d = (strumStep > 0.0 && chord.size() > 1) ? strumDelay (chord, i, down, strumStep) : 0.0;
+                    out.push_back ({ b0 + d, L * 0.97 - d, chord[i], 0.85f });
+                }
+                continue;
+            }
             const auto pool = arpPool (chord);
             StepArpEngine eng;
             eng.reset (s);

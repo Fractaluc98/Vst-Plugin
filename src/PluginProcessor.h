@@ -631,6 +631,7 @@ private:
     std::array<VoicePtrs, 5> voicePtr {};
     // Modus „Akkorde“ mit Stimmführung: zuletzt gespielte Lage (Audio-Thread, feste Größe)
     std::array<int, 8> chordLeadPrev {};
+    static double strumDelay (const std::vector<int>& chord, size_t i, bool down, double step);
     int chordLeadPrevN = 0;
     std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};
     std::atomic<float> *gRateAll = nullptr, *gSpread = nullptr, *gModDepth = nullptr, *gModSlew = nullptr;

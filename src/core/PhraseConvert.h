@@ -229,4 +229,35 @@ inline Phrase fromBeats (const std::vector<T>& ev, double lengthBeats, Origin or
     ph.sort();
     return ph;
 }
+
+// Mehrstimmige Notenliste (z. B. eine MIDI-Datei, Ticks in kPPQ) -> einstimmige Melodie: „Skyline“ (Phase B4).
+// Bei gleichem Einsatz zählt der höchste Ton; überlappt eine Note die nächste Melodienote, endet sie dort.
+// Tiefere Töne, die während einer höheren Melodienote einsetzen, werden ignoriert. Ergebnis: Stimme 0, Länge auf ganze Takte.
+struct RawNote { int64_t start = 0; int64_t length = 0; int pitch = 60; int velocity = 100; };
+inline Phrase skylineMelody (std::vector<RawNote> in, Origin origin = Origin::Imported)
+{
+    Phrase ph;
+    ph.voices.assign (1, { Role::Melody, 0 });
+    in.erase (std::remove_if (in.begin(), in.end(), [] (const RawNote& r) { return r.pitch < 0 || r.pitch > 127 || r.length <= 0; }), in.end());
+    std::stable_sort (in.begin(), in.end(), [] (const RawNote& a, const RawNote& b) { return a.start != b.start ? a.start < b.start : a.pitch > b.pitch; });
+    int64_t curEnd = -1; int curPitch = -1;
+    for (size_t i = 0; i < in.size(); ++i)
+    {
+        const auto& r = in[i];
+        if (i > 0 && r.start == in[i - 1].start) continue;            // gleicher Einsatz: der höchste kam zuerst
+        if (r.start < curEnd && r.pitch < curPitch) continue;          // tieferer Ton unter einer klingenden Melodienote
+        if (! ph.notes.empty() && ph.notes.back().end() > r.start)    // vorige Note endet hier
+            ph.notes.back().length = (int32_t) std::max<int64_t> (1, r.start - ph.notes.back().start);
+        Note n;
+        n.start = r.start; n.length = (int32_t) std::min<int64_t> (r.length, INT32_MAX);
+        n.pitch = (uint8_t) r.pitch; n.velocity = (uint8_t) std::clamp (r.velocity, 1, 127); n.origin = origin;
+        ph.notes.push_back (n);
+        curEnd = r.start + r.length; curPitch = r.pitch;
+    }
+    int64_t end = 1;
+    for (auto& n : ph.notes) end = std::max (end, n.end());
+    const int64_t bar = 4 * kPPQ;
+    ph.length = ((end + bar - 1) / bar) * bar;
+    return ph;
+}
 } // namespace psy::phrase

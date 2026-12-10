@@ -354,6 +354,9 @@ public:
     psy::engine::EngineSettings effectiveEngineSettings() const;
     psy::engine::EngineSettings effectiveEngineSettingsRt() const;   // dasselbe im Audio-Thread (aus der lock-freien Kopie)   // Details + Host-Parameter (Modus, Eingriff, Mut, Seed)
     psy::engine::Result melodyInterpretOffline (const psy::phrase::Phrase& src);   // Melodie Phase 1 offline über eine Phrase (GUI-Thread)
+    // Phase B4: MIDI-Datei -> höchste Linie -> Melodie-Engine (aktuelle Einstellungen, Akkordfolge, Tonart) -> neue Datei
+    // neben der Quelle („<Name> (FractalKeys).mid“, Original + Ergebnis als zwei Spuren). GUI-Thread. Liefert eine Meldung.
+    juce::String interpretMidiFile (const juce::File& in, juce::File* written = nullptr);
     int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
     juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
     float noteLengthFactor() const;

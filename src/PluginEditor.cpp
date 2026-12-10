@@ -2166,6 +2166,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         for (auto& s : pat.steps) if (! s.locked) s.on = false;
         proc.setPattern (pat, true);
     };
+    melInterpretBtn.setButtonText (U ("MIDI-Datei interpretieren …"));
+    melInterpretBtn.setTooltip (U ("Wählt eine MIDI-Datei, nimmt die höchste Linie als Melodie und schickt sie mit den aktuellen Einstellungen "
+                                   "durch die Melodie-Engine. Das Ergebnis (Original + Ergebnis als zwei Spuren) liegt danach neben der Datei."));
+    addChildComponent (melInterpretBtn);
+    melInterpretBtn.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (U ("MIDI-Datei für die Melodie-Engine"), juce::File(), "*.mid;*.midi");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile()) showInfo (proc.interpretMidiFile (f));
+                              });
+    };
     saveButton.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("MIDI speichern",
@@ -3679,6 +3693,7 @@ void FractalKeysEditor::layoutDock()
     for (auto* id : { "meInMode", "meOrigVel", "meGenVel", "meGenOct", "meSeed", "meIntel", "meProfile", "meStrength", "meCourage" }) showCtrl (id, false);
     for (auto& r : melPanels) r = {};
     if (stimmeView != nullptr) stimmeView->setVisible (false);
+    melInterpretBtn.setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -4030,10 +4045,14 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             dragBox.setBounds (r.removeFromTop (76));
             r.removeFromTop (6);
             saveButton.setBounds (r.removeFromTop (28));
+            r.removeFromTop (6);
+            melInterpretBtn.setBounds (r.removeFromTop (28));
             dragBox.setVisible (true);
             saveButton.setVisible (true);
+            melInterpretBtn.setVisible (true);
             front (&dragBox);
             front (&saveButton);
+            front (&melInterpretBtn);
         }
     }
     else

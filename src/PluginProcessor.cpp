@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "core/VoiceLead.h"
+#include "core/PhraseConvert.h"
 #include <juce_audio_formats/juce_audio_formats.h>   // Voice-to-Melody: WAV/AIFF/FLAC lesen, FLAC fürs Projekt
 #include "PluginEditor.h"
 #include "core/ChordDetect.h"
@@ -699,6 +700,72 @@ psy::engine::Result FractalKeysProcessor::melodyInterpretOffline (const psy::phr
     psy::engine::Request rq;
     rq.source = &src; rq.harmony = &hc; rq.settings = effectiveEngineSettings(); rq.seed = rq.settings.seed;
     return eng.process (rq);
+}
+
+juce::String FractalKeysProcessor::interpretMidiFile (const juce::File& in, juce::File* written)
+{
+    juce::MidiFile mf;
+    {
+        juce::FileInputStream is (in);
+        if (! is.openedOk() || ! mf.readFrom (is)) return juce::String::fromUTF8 ("Konnte die MIDI-Datei nicht lesen.");
+    }
+    const int tf = mf.getTimeFormat();
+    if (tf <= 0) return juce::String::fromUTF8 ("Diese MIDI-Datei nutzt SMPTE-Zeit – bitte als normale MIDI-Datei (Takte) speichern.");
+    std::vector<psy::phrase::RawNote> raw;
+    for (int t = 0; t < mf.getNumTracks(); ++t)
+    {
+        juce::MidiMessageSequence seq (*mf.getTrack (t));
+        seq.updateMatchedPairs();
+        for (int i = 0; i < seq.getNumEvents(); ++i)
+        {
+            const auto* e = seq.getEventPointer (i);
+            if (! e->message.isNoteOn() || e->noteOffObject == nullptr) continue;
+            const auto conv = [tf] (double ticks) { return (int64_t) std::llround (ticks * psy::phrase::kPPQ / (double) tf); };
+            const int64_t st = conv (e->message.getTimeStamp());
+            raw.push_back ({ st, conv (e->noteOffObject->message.getTimeStamp()) - st, e->message.getNoteNumber(), e->message.getVelocity() });
+        }
+    }
+    const auto src = psy::phrase::skylineMelody (raw);
+    if (src.notes.empty()) return juce::String::fromUTF8 ("Keine Noten in der MIDI-Datei gefunden.");
+    // HarmonyContext frisch aus der aktuellen Akkordfolge (wie im Audio-Thread, aber hier im GUI-Thread gebaut)
+    psy::hctx::Context hc;
+    {
+        const auto prog = getProgression();
+        std::array<int, maxProg> packed {};
+        std::array<double, maxProg> lens {};
+        const int n = std::min ((int) prog.size(), maxProg);
+        for (int i = 0; i < n; ++i) packed[(size_t) i] = prog[(size_t) i].pack();
+        const int m = n > 0 ? psy::chordplus::computeLens (prog, lenSettings(), 0, lens) : 0;
+        const auto key = currentKey();
+        const int kg = param ("relKickGrid");
+        psy::hctx::build (hc, packed, n, lens, m, key, kg, psy::hctx::signatureOf (packed, n, lens, m, key.root, key.scale, kg));
+    }
+    psy::engine::MelodyInterpretEngine eng;
+    eng.melSettings = melodySettings();
+    eng.intel = flag ("meIntel");
+    eng.keyRoot = currentKey().root;
+    psy::engine::Request rq;
+    rq.source = &src; rq.harmony = &hc; rq.settings = effectiveEngineSettings(); rq.seed = rq.settings.seed;
+    const auto r = eng.process (rq);
+    if (! r.ok) return juce::String::fromUTF8 ("Die Melodie-Engine konnte die Datei nicht verarbeiten.");
+    std::vector<NoteEvent> orig, res;
+    for (auto& n : src.notes) orig.push_back ({ (double) n.start / psy::phrase::kPPQ, (double) n.length / psy::phrase::kPPQ, n.pitch, n.velocity / 127.0f });
+    int changed = 0;
+    for (auto& n : r.phrase.notes)
+        if (n.voice == 1) res.push_back ({ (double) n.start / psy::phrase::kPPQ, (double) n.length / psy::phrase::kPPQ, n.pitch, n.velocity / 127.0f });
+    for (size_t i = 0; i < r.decisions.size(); ++i) changed += r.decisions[i].chosen != r.decisions[i].input ? 1 : 0;
+    static const char* prof[] = { "Bewahren", "Interpretieren", "Verwandeln" };
+    const juce::String how = flag ("meIntel") ? juce::String::fromUTF8 (prof[juce::jlimit (0, 2, param ("meProfile"))]) : juce::String::fromUTF8 ("Phase 1");
+    std::vector<std::pair<juce::String, std::vector<NoteEvent>>> tracks { { juce::String::fromUTF8 ("Original (höchste Linie)"), orig } };
+    if (! res.empty()) tracks.push_back ({ "FractalKeys " + how, res });
+    const auto tmp = writeTracksFile (tracks, in.getFileNameWithoutExtension() + " FractalKeys", { param ("channel"), param ("channel") });
+    juce::File target = in.getSiblingFile (in.getFileNameWithoutExtension() + " (FractalKeys " + how + ").mid");
+    for (int k = 2; target.exists() && k < 100; ++k)
+        target = in.getSiblingFile (in.getFileNameWithoutExtension() + " (FractalKeys " + how + " " + juce::String (k) + ").mid");
+    if (! tmp.existsAsFile() || ! tmp.copyFileTo (target)) return juce::String::fromUTF8 ("Konnte das Ergebnis nicht neben der Datei speichern.");
+    if (written != nullptr) *written = target;
+    return juce::String::fromUTF8 ("Fertig: ") + juce::String ((int) src.notes.size()) + juce::String::fromUTF8 (" Töne, ")
+           + juce::String (changed) + juce::String::fromUTF8 (" verändert (") + how + juce::String::fromUTF8 (") → ") + target.getFileName();
 }
 
 int FractalKeysProcessor::masterNote (int note) const

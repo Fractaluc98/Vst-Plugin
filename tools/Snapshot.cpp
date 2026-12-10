@@ -1832,6 +1832,44 @@ static int runMidiTests()
                "Einzelner Akkord (D) als MIDI-Datei: gleiche Toene wie im Export");
         check (! p.writeSingleChordMidiFile (9).existsAsFile(), "Einzelner Akkord: ungueltige Stelle = keine Datei");
     }
+    // ---------------- Phase B4: MIDI-Datei interpretieren (Ergebnis neben der Datei) ----------------
+    {
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fk_b4_test");
+        dir.deleteRecursively(); dir.createDirectory();
+        const auto src = dir.getChildFile ("Lied.mid");
+        {
+            juce::MidiMessageSequence seq;
+            static const int mel[] = { 66, 69, 73, 71, 74, 73, 69, 66, 78, 76, 73, 71, 67, 72, 75, 70 };
+            for (int i = 0; i < 16; ++i)
+            {
+                seq.addEvent (juce::MidiMessage::noteOn (1, mel[i], (juce::uint8) 100), i * 480.0);
+                seq.addEvent (juce::MidiMessage::noteOff (1, mel[i]), i * 480.0 + 440.0);
+                if (i % 4 == 0) for (int c : { 54, 57, 61 })   // Begleit-Akkord darunter (darf nicht in die Melodie)
+                { seq.addEvent (juce::MidiMessage::noteOn (1, c, (juce::uint8) 70), i * 480.0); seq.addEvent (juce::MidiMessage::noteOff (1, c), i * 480.0 + 1900.0); }
+            }
+            seq.updateMatchedPairs();
+            juce::MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
+            juce::FileOutputStream os (src); mf.writeTo (os);
+        }
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+        setFloat (p, "meIntel", 1.0f); p.setParamIndex ("meProfile", 1);
+        juce::File out1, out2;
+        const auto msg = p.interpretMidiFile (src, &out1);
+        p.interpretMidiFile (src, &out2);
+        std::printf ("      B4: %s\n", msg.toRawUTF8());
+        juce::MidiFile r; int tracks = 0, origOns = 0, resOns = 0;
+        if (juce::FileInputStream in (out1); in.openedOk() && r.readFrom (in))
+        {
+            tracks = r.getNumTracks();
+            for (int t = 0; t < tracks; ++t) for (auto* e : *r.getTrack (t)) if (e->message.isNoteOn()) (t == tracks - 2 ? origOns : resOns) += 1;
+        }
+        check (out1.existsAsFile() && out1.getParentDirectory() == dir && src.existsAsFile(), "B4: Ergebnis liegt neben der Quelle, Quelle unveraendert vorhanden");
+        check (tracks >= 2 && origOns == 16 && resOns == 16, "B4: zwei Spuren, Original = 16 Melodietoene (Begleitung nicht dabei), Ergebnis 16 Toene");
+        check (out2.existsAsFile() && out2 != out1, "B4: zweiter Lauf ueberschreibt nichts (neuer Name)");
+        dir.deleteRecursively();
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

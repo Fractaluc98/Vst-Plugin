@@ -802,6 +802,7 @@ private:
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };
     juce::TextButton clearButton { juce::String::fromUTF8 ("Leeren") };
     juce::TextButton saveButton { "MIDI speichern..." };
+    juce::TextButton melInterpretBtn;   // Phase B4: MIDI-Datei durch die Melodie-Engine (Ergebnis neben der Datei)
     juce::TextButton varyButton { "Variieren" };
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };

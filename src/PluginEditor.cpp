@@ -5154,9 +5154,28 @@ void FractalKeysEditor::chordTransformMenu()
     juce::PopupMenu m;
     m.addSectionHeader (U ("Folge verändern (gesperrte Akkorde bleiben) – < > geht zurück"));
     for (int k = 0; k < psy::chordfx::NumTransforms; ++k) m.addItem (1 + k, U (psy::chordfx::transformNames()[(size_t) k]));
+    m.addSeparator();
+    m.addItem (1001, U ("Halbe Geschwindigkeit (alle Akkorde doppelt so lang)"));
+    m.addItem (1002, U ("Doppelte Geschwindigkeit (alle Akkorde halb so lang)"));
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordTransform), [this] (int r)
     {
         if (r <= 0) return;
+        if (r == 1001 || r == 1002)
+        {
+            auto p = proc.getProgression();
+            if (psy::harmony::scaleLens (p, r == 1001 ? 2.0 : 0.5, proc.chordLenBeats()))
+            {
+                proc.setProgression (p);
+                showInfo ((r == 1001 ? U ("Halbe Geschwindigkeit: jeder Akkord dauert doppelt so lang.")
+                                     : U ("Doppelte Geschwindigkeit: jeder Akkord dauert halb so lang."))
+                          + (proc.param ("progLenMode") != 0 ? U (" Hörbar im Längen-Modus „Pro Akkord“.") : juce::String()));
+            }
+            else
+                showInfo (r == 1001 ? U ("Geht nicht: mindestens ein Akkord ist schon 4 Takte lang.")
+                                    : U ("Geht nicht: mindestens ein Akkord ist schon so kurz wie möglich (¼ Takt) oder hat keine halbe Länge."));
+            resized();
+            return;
+        }
         auto p = proc.getProgression();
         std::mt19937 rng ((uint32_t) juce::Time::getMillisecondCounter());
         psy::chordfx::transform (p, proc.currentKey(), r - 1, proc.value ("progCourage"), proc.value ("progColor"), rng);

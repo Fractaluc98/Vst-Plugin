@@ -11,6 +11,8 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/akkord-stimmfuehrung` | dev/engine `fa529dc` | Akkorde (Taste): Stimmführung | in dev/engine übernommen (`a155e6b`) |
 | `feature/hoertest` | dev/engine `0512da4` | Hörtest-Paket (Werkzeug) | in dev/engine übernommen (`960c76b`) |
 | `feature/akkord-strum` | dev/engine `960c76b` | Akkordfolge: Strum | in dev/engine übernommen (`37688d8`) |
+| `feature/akkord-tempo` | dev/engine `5b7a299` | Folge halb/doppelt so schnell | in dev/engine übernommen (`14c55b1`) |
+| `feature/akkord-ziehen` | dev/engine `14c55b1` | Einzelnen Akkord in die DAW ziehen | in dev/engine übernommen (`ef984a9`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -62,6 +64,12 @@ Tests: `voicelead_test` (32 Akkorde: 608 → 249 HT Bewegung, Mitte ≤ 4 HT), M
 ## Paket 8 – Akkordfolge: Strum (Etappe 1, Idee #9; gebaut, lokal getestet, nicht im Host)
 Tab „Harmonie & Stil“: Regler **Strum** (bis 1/64 Schlag pro Ton ≈ 27 ms bei 140 BPM) und **Strum-Richtung** (Auf/Ab/Wechselnd). Live und im MIDI-Export gleich, Notenende bleibt. Parameter hinten angehängt, Standard 0 = unverändert. Test: Strum 0 gleichzeitig, Auf tief→hoch, Ab hoch→tief (Abstand 0,0625 Schläge), gleiche Notenzahl, sauberes Note-Off; MIDI-Tests alle bestanden, REGDUMP identisch.
 Einschränkung: „Wechselnd“ wechselt live je Anschlag innerhalb der Runde, der Export je Akkord über alle Runden – bei ungerader Akkordzahl kann die Richtung ab der 2. Runde abweichen.
+
+## Paket 9 – Akkordfolge halb/doppelt so schnell (Etappe 1, Idee #15)
+Menü „Transformieren“ → „Halbe Geschwindigkeit“ / „Doppelte Geschwindigkeit“: alle Akkordlängen exakt ×2 bzw. ×½ (Kern `harmony::scaleLens` + `scalelens_test`). Geht es nicht für alle Akkorde (¼ Takt halbieren, 4 Takte verdoppeln), bleibt alles unverändert mit Hinweis. Hörbar im Längen-Modus „Pro Akkord“ (Standard). REGDUMP identisch.
+
+## Paket 10 – Einzelnen Akkord in die DAW ziehen (Etappe 1, Idee #16)
+Akkord in der Folge anfassen und ziehen → MIDI-Datei nur mit diesem Akkord (Töne/Lage wie im Export, Akkordlänge, Strum). Sperren per Klick passiert jetzt beim Loslassen statt beim Drücken (nötig fürs Ziehen). MIDI-Test: Datei enthält genau die Exporttöne. REGDUMP identisch. Drag-and-Drop selbst ist nur im Host prüfbar.
 
 ## CI / Test-Download
 - 02:05 Test-Build `5440083` (Stabilität + Stern-Reise): **grün** – Windows, Mac, Windows-Prüfung, Design/MIDI-Tests; Mac-REGDUMP identisch mit der (angepassten) Referenz, MIDI-Tests alle bestanden. `test-engine` erneuert.

@@ -2519,6 +2519,21 @@ int main (int argc, char** argv)
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
+    {   // MELODIE-Seite mit „Intelligent“ an, Eingabe Interpretation (Regler Modus/Eingriff/Mut dürfen nicht überdeckt werden)
+        FractalKeysProcessor proc;
+        proc.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+        proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        proc.setParamIndex ("meInMode", 1);
+        setFloat (proc, "meIntel", 1.0f); proc.setParamIndex ("meProfile", 2);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_30.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
     const int midiFails = runMidiTests();
     return midiFails == 0 ? 0 : 1;
 }

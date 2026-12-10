@@ -4387,7 +4387,11 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         const int mm = juce::jlimit (0, 2, proc.param ("meInMode"));
         {
             auto r = melPanels[0].reduced (12).withTrimmedTop (22 + 46 + 10);
-            if (proc.flag ("meIntel"))
+            // Entscheidend ist, ob die Regler Modus/Eingriff/Mut gerade sichtbar sind (nicht nur der Parameter):
+            // so überdeckt der Text sie nie, auch wenn im Host zwischen Umschalten und Neuzeichnen ein Takt liegt.
+            const auto itProf = ctrls.find ("meProfile");
+            const bool intelShown = proc.flag ("meIntel") || (itProf != ctrls.end() && itProf->second.comp->isVisible());
+            if (intelShown)
             {
                 // Phase B: hier stehen Modus, Eingriff und Mut – nur eine Zeile unten
                 g.setColour (dim);
@@ -6473,7 +6477,13 @@ void FractalKeysEditor::timerCallback()
     }
     {   // Phase B: Regler der intelligenten Melodie-Engine nur zeigen, wenn sie an ist
         const int intelNow = proc.flag ("meIntel") ? 1 : 0;
-        if (intelNow != lastIntelShown) { lastIntelShown = intelNow; resized(); repaint(); }
+        if (intelNow != lastIntelShown)
+        {
+            lastIntelShown = intelNow;
+            resized();
+            pageBg.repaint(); dockBg.repaint();   // Hintergrund mit dem Beschreibungstext ausdrücklich neu zeichnen
+            repaint();
+        }
     }
 
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());

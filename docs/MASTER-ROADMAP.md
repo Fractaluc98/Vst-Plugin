@@ -12,7 +12,8 @@ Baut auf `ENTWICKLUNGSPLAN-INTELLIGENZ.md` (Phasen 0–E), `PHASE-B-PLAN.md` und
 | Phase B – Melodie-Intelligenz (Bewahren/Interpretieren/Verwandeln, Stärke, Mut, Begründungen) | fertig (B0–B3, B5), B4 offen | Melody 2.0 |
 | Stabilität: Audio-Thread ohne Speicheranforderungen in ARP/Akkordfolge/STIMMEN | fertig 10.12. | CPU-Budget für neue Engines |
 | Stern-Reise: Tempo halten, Kapitel verlängern | fertig 10.12. | – |
-| `ChordScore.h` (Bewertung von Akkordübergängen) | Kern fertig, nicht eingebunden | Intelligent Chord Engine |
+| `ChordScore.h` (Bewertung von Akkordübergängen) | eingebunden 10.12. (Alternativen, Einfügen, Folge erklären) | Intelligent Chord Engine |
+| Motiv-Kern C1 (`Motif.h`) + Umformungen C2 (`MotifTransform.h`) | fertig 10.12., C1 live als Anzeige, C2 im DIALOG („Motiv-Antwort“) | Melody 2.0 |
 
 CPU heute (lokal, Mittel pro 10,67-ms-Block): alle Szenarien 2–5 µs (< 0,05 %). Spielraum für neue Engines ist sehr groß; die Grenze ist Echtzeit-Sicherheit (keine Allokation, keine Locks), nicht Rechenzeit.
 
@@ -45,8 +46,11 @@ Ziel: Akkordfolgen, die nach Stil klingen, sich führen lassen und erklärbar si
 
 **3.3 One Finger Chord:** Eine Taste → Akkord aus Tonart + Stufe; Modi: diatonisch (Stufe), „Funktion“ (Taste wählt T/S/D-Gruppe, Engine wählt Akkord mit bester Stimmführung zum vorigen), „Folge“ (jede Taste rückt in der aktuellen Folge vor). Basis vorhanden: Skalen-Pads und Tasten-Mapping; neu ist nur die Stimmführungs-Wahl über ChordGraph.
 
+Stand 10.12.: One Finger mit Stimmführung ist umgesetzt (Modus „Akkorde“, Schalter „Stimmführung“, `VoiceLead.h`).
+
 **3.4 Voicing-Engine (gemeinsam für Akkorde, Kosmos-Akkord-Ebene, One Finger):** heute gibt es 9 Voicing-Arten (`ChordFx`/`ChordPlus`). Neu als Zusatz-Modus „Intelligent“:
 - VOICING (Lage/Typ), COMPLEXITY (Zahl der Spannungstöne 0–3), TENSION (9/11/13 vs. sus/add), SPREAD (Ambitus), COLOR (dunkel ↔ hell, Lage der Terz), VOICE LEADING (Gewicht minimale Bewegung).
+- Vorhanden: „Voice Leading streng (kleinste Bewegung)“ für die Akkordfolge (`chordplus::leadTight`) – die Grundlage existiert; neu wären die Farb-/Spannungs-/Breite-Regler und die Planung über die ganze Folge.
 - Algorithmus: Kandidaten-Voicings je Akkord (≤ 64), Kosten = Bewegung + Lage-Strafe + Ambitus + Top-Note-Glätte; Auswahl per Viterbi über die Folge (Offline, GUI-Thread), Ergebnis als feste Tabelle in den Audio-Thread.
 - Easy-Ansicht: 3 Regler (Farbe, Breite, Glätte). Expert: alle 6.
 
@@ -82,32 +86,32 @@ Einheitlich über `Rng` (Seed, Zweck, Zeit, Zähler) – schon Phase-B-Standard.
 
 Nutzen (N) und Aufwand (A) je 1–5, Risiko für Bestehendes (R) niedrig/mittel/hoch.
 
-| # | Idee | N | A | R | Einordnung |
-|---|---|---|---|---|---|
-| 1 | Alternativen-Raster pro Akkord mit Begründung | 5 | 2 | niedrig | Etappe 1 |
-| 2 | One Finger Chord mit Stimmführungs-Wahl | 5 | 2 | niedrig | Etappe 1 |
-| 3 | Intelligent Voicing (Viterbi, 6 Regler, Easy/Expert) | 5 | 3 | niedrig | Etappe 2 |
-| 4 | Motiv-Signatur + Phrase Memory (C1) | 4 | 2 | niedrig | Etappe 1 (Kern) |
-| 5 | Call & Response für Melodie | 5 | 3 | niedrig | Etappe 2 |
-| 6 | Varianten A–D mit Lock | 5 | 4 | mittel | Etappe 3 |
-| 7 | Neue Melodie-Seite (Phrasen-Ansicht) | 5 | 4 | mittel | Etappe 3 |
-| 8 | Inspiration Engine (3 Vorschläge) | 4 | 3 | niedrig | Etappe 4 |
-| 9 | Strum/Humanize für Akkorde | 4 | 1 | niedrig | Etappe 1 |
-| 10 | Fortsetzung vorschlagen / Einfügen an beliebiger Stelle | 4 | 2 | niedrig | Etappe 2 |
-| 11 | Harmonisieren (Melodie → Akkorde, Viterbi) | 4 | 3 | niedrig | Etappe 3 |
-| 12 | Top-Note-Linie der Akkorde als Leitlinie der Melodie (E1) | 4 | 2 | niedrig | Etappe 2 |
-| 13 | Kollisionsvermeidung Bass ↔ Melodie (E3) | 3 | 3 | mittel | Etappe 4 |
-| 14 | Bass liest HarmonyContext (Durchgangston) | 3 | 2 | niedrig | Etappe 4 |
-| 15 | Halbe/doppelte Geschwindigkeit als Taste | 3 | 1 | niedrig | Etappe 1 |
-| 16 | Einzelnen Akkord ziehen/exportieren | 3 | 1 | niedrig | Etappe 1 |
-| 17 | Bibliothek nach Stimmung/Komplexität filtern | 3 | 2 | niedrig | Etappe 2 |
-| 18 | Wahrscheinlichkeit pro Ebene | 3 | 2 | niedrig | Etappe 3 |
-| 19 | Smart Mutation für Akkorde | 4 | 2 | niedrig | Etappe 2 |
-| 20 | Phase B4: MIDI-Import/Aufnahme/Stimme offline interpretieren | 4 | 2 | niedrig | Etappe 1 |
-| 21 | Hörtest-Paket (feste MIDI-Dateien vorher/nachher) | 4 | 1 | – | Etappe 1 |
-| 22 | KOSMOS ohne Speicheranforderungen (Muster-Puffer) | 2 | 2 | mittel | bei Gelegenheit |
-| 23 | Groove-Vorlagen aus eigenen MIDI-Dateien (nur Timing, eigene Dateien) | 3 | 3 | niedrig | Etappe 4 |
-| 24 | „Erklär mir die Folge“ (Funktionsanalyse als Text) | 3 | 1 | niedrig | Etappe 2 |
+| # | Idee | N | A | R | Einordnung | Stand |
+|---|---|---|---|---|---|---|
+| 1 | Alternativen-Raster pro Akkord mit Begründung | 5 | 2 | niedrig | Etappe 1 | ✅ 10.12. |
+| 2 | One Finger Chord mit Stimmführungs-Wahl | 5 | 2 | niedrig | Etappe 1 | ✅ 10.12. (Stimmführung) |
+| 3 | Intelligent Voicing (Viterbi, 6 Regler, Easy/Expert) | 5 | 3 | niedrig | Etappe 2 |  |
+| 4 | Motiv-Signatur + Phrase Memory (C1) | 4 | 2 | niedrig | Etappe 1 (Kern) | ✅ 10.12. (Kern + live Anzeige) |
+| 5 | Call & Response für Melodie | 5 | 3 | niedrig | Etappe 2 | ✅ 10.12. (DIALOG „Motiv-Antwort“) |
+| 6 | Varianten A–D mit Lock | 5 | 4 | mittel | Etappe 3 |  |
+| 7 | Neue Melodie-Seite (Phrasen-Ansicht) | 5 | 4 | mittel | Etappe 3 |  |
+| 8 | Inspiration Engine (3 Vorschläge) | 4 | 3 | niedrig | Etappe 4 |  |
+| 9 | Strum/Humanize für Akkorde | 4 | 1 | niedrig | Etappe 1 | ✅ 10.12. |
+| 10 | Fortsetzung vorschlagen / Einfügen an beliebiger Stelle | 4 | 2 | niedrig | Etappe 2 | ✅ 10.12. |
+| 11 | Harmonisieren (Melodie → Akkorde, Viterbi) | 4 | 3 | niedrig | Etappe 3 |  |
+| 12 | Top-Note-Linie der Akkorde als Leitlinie der Melodie (E1) | 4 | 2 | niedrig | Etappe 2 |  |
+| 13 | Kollisionsvermeidung Bass ↔ Melodie (E3) | 3 | 3 | mittel | Etappe 4 |  |
+| 14 | Bass liest HarmonyContext (Durchgangston) | 3 | 2 | niedrig | Etappe 4 |  |
+| 15 | Halbe/doppelte Geschwindigkeit als Taste | 3 | 1 | niedrig | Etappe 1 | ✅ 10.12. |
+| 16 | Einzelnen Akkord ziehen/exportieren | 3 | 1 | niedrig | Etappe 1 | ✅ 10.12. |
+| 17 | Bibliothek nach Stimmung/Komplexität filtern | 3 | 2 | niedrig | Etappe 2 |  |
+| 18 | Wahrscheinlichkeit pro Ebene | 3 | 2 | niedrig | Etappe 3 |  |
+| 19 | Smart Mutation für Akkorde | 4 | 2 | niedrig | Etappe 2 |  |
+| 20 | Phase B4: MIDI-Import/Aufnahme/Stimme offline interpretieren | 4 | 2 | niedrig | Etappe 1 | ◐ 10.12. MIDI-Datei fertig; Aufnahme/Stimme offen |
+| 21 | Hörtest-Paket (feste MIDI-Dateien vorher/nachher) | 4 | 1 | – | Etappe 1 | ✅ 10.12. (`--hoertest`) |
+| 22 | KOSMOS ohne Speicheranforderungen (Muster-Puffer) | 2 | 2 | mittel | bei Gelegenheit |  |
+| 23 | Groove-Vorlagen aus eigenen MIDI-Dateien (nur Timing, eigene Dateien) | 3 | 3 | niedrig | Etappe 4 |  |
+| 24 | „Erklär mir die Folge“ (Funktionsanalyse als Text) | 3 | 1 | niedrig | Etappe 2 | ✅ 10.12. |
 
 ## 8. Referenz „What I Need“ – nur Eigenschaften
 
@@ -144,5 +148,8 @@ Arbeitshypothese nach Gehör, ohne Inhalte zu übernehmen: Moll-Tonart, viertakt
 
 Aufwand bezieht sich auf Arbeitssitzungen in diesem Tempo, nicht auf Kalenderzeit.
 
-## 12. Nächster konkreter Schritt
-C1 Motiv-Kern (`src/core/Motif.h` + Test): Signatur, Ähnlichkeit, Gedächtnis – ohne Wirkung auf bestehende Ausgaben. Danach Alternativen-Raster (ChordScore ist fertig) als erstes hörbares Etappe-1-Ergebnis.
+## 12. Nächste konkrete Schritte (Stand 10.12. morgens)
+1. Hörtest der Nachtergebnisse (Hörtest-Paket, Test-Download) → Gewichte nachstellen (Alternativen: verminderter Akkord als Tonika-Ersatz steht zu weit oben).
+2. B4 Rest: letzte Aufnahme / Stimme als Quelle, Vorhören, Ansicht Original ↔ Ergebnis.
+3. Melodie-Seite neu (Entwurf mit Lucas/ChatGPT abstimmen): Phrasen-Ansicht, Motiv-Gedächtnis sichtbar, Varianten A–D (D1–D4).
+4. Intelligent Voicing (3.4) auf Basis von `leadTight` + Farbe/Breite/Spannung.

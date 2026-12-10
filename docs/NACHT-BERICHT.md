@@ -18,6 +18,7 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/folge-erklaeren` | dev/engine `0ac0a50` | Folge erklären | in dev/engine übernommen (`3e55c21`) |
 | `feature/melody2-c2` | dev/engine `3e55c21` | Melody 2.0 C2: Motiv-Umformungen | in dev/engine übernommen (`32d0d79`) |
 | `feature/dialog-motiv-antwort` | dev/engine `32d0d79` | DIALOG: Motiv-Antwort (C3) | in dev/engine übernommen (`e45ccee`) |
+| `feature/motiv-live` | dev/engine `54cb718` | Motiv-Gedächtnis live (Anzeige) | in dev/engine übernommen (`7edfb92`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -92,12 +93,20 @@ Rechtsklick → „Folge erklären“: je Akkord Stufe (römisch), Funktion, lei
 ## Paket 15 – DIALOG: „Motiv-Antwort“ (Melody 2.0 C3 auf vorhandenem Call & Response)
 Call & Response existiert schon im Modul DIALOG, daher kein Doppelbau: neue Antwort-Art (hinten angehängt) „Motiv-Antwort (dein Motiv, endet stabil)“. Erste Hälfte wie gespielt, zweite Hälfte in Gegenbewegung, Schluss auf dem Tonika-Dreiklang. Beispiel f#-Moll: 66 69 68 66 61 62 64 68 → 66 69 68 66 61 59 57 54 (Ähnlichkeit 679). „Zufall“ wählt weiter nur unter den alten Arten. dialog-Tests, REGDUMP, MIDI-Tests bestanden.
 
+## Paket 16 – Melodie: Motiv-Gedächtnis live (C1 angebunden, nur Anzeige)
+Beim Spielen auf der Melodie-Seite werden Motive an Pausen (≥ ½ Schlag) abgegrenzt und wiedererkannt – auch transponiert, umgekehrt, rückwärts. LIVE-Bereich: „MOTIV-GEDÄCHTNIS · Motiv 1 · als Umkehrung erkannt (87 %) · 3× gespielt“. Audio-Thread ohne Speicheranforderung, keine Wirkung auf Noten. MIDI-Test (a-Moll: Motiv, +12, diatonisch umgekehrt → eine id, 3×). REGDUMP identisch; Melodie-Bench unverändert 0,5 Alloc/Block (wie Phase 1). Hinweis: Die Erkennung arbeitet in der eingestellten Tonart.
+
+## Prozess-Hinweis CI
+Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push` ohne Filter) und verdrängt den Test-Build von `dev/engine` in der Warteschlange. Ab 03:40 werden Feature-Branches nicht mehr einzeln gepusht; überflüssige Läufe wurden abgebrochen (nur Läufe, keine Branches oder Daten). Vorschlag für später: Workflow-Trigger auf `main`/`dev/**` beschränken (erst nach deiner Zustimmung, ändert die CI).
+
 ## CI / Test-Download
 - 02:05 Test-Build `5440083` (Stabilität + Stern-Reise): **grün** – Windows, Mac, Windows-Prüfung, Design/MIDI-Tests; Mac-REGDUMP identisch mit der (angepassten) Referenz, MIDI-Tests alle bestanden. `test-engine` erneuert.
 - 02:28 Test-Build `fa529dc` gestartet (Alternativen + Motiv-Kern) – wegen Warteschlange durch den nächsten ersetzt.
 - 02:52 Test-Build `a155e6b` gestartet – in der Warteschlange durch neueren ersetzt; ebenso `960c76b`.
 - Test-Build `37688d8` (Stimmführung, Hörtest, Strum): **grün** auf Windows und Mac, Mac-REGDUMP identisch mit der Referenz, MIDI-Tests alle bestanden, `test-engine` erneuert. Messbank CI: Akkorde+ARP Mac 0,54 Alloc/Block (Max 29,9 µs), Windows 0,60; STIMMEN Mac 2,08, Windows 2,60.
 - danach: Build `b72d2fa` in Warteschlange durch `048ac0a`+ ersetzt.
+- Test-Build `bdc0d77` (inkl. Alternativen, Motiv-Kern, Stimmführung, Strum, Tempo, Akkord ziehen, B4): **grün**, Mac-REGDUMP identisch, MIDI-Tests alle bestanden, `test-engine` erneuert.
+- 03:41 Test-Build `7edfb92`+ (Einfügen, Folge erklären, C2, Motiv-Antwort, Motiv-Gedächtnis) gestartet.
 
 ## Offen
 - KOSMOS: ~15 kleine Anforderungen pro Block (`musterSequence` liefert pro Schritt einen neuen Vektor). CPU unkritisch (4,8 µs). Behebung erfordert Signaturänderung im Muster-Kern → später, eigener Branch.

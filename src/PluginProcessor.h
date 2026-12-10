@@ -369,6 +369,7 @@ public:
     juce::String loadUserPreset (const juce::File& file);
     juce::String lastPresetName;
     juce::File writeMidiFile() const;
+    juce::File writeSingleChordMidiFile (int idx) const;   // ein Akkord der Folge (wie im Export, mit Strum), zum Ziehen in die DAW
     juce::File writeDialogMidiFile() const;
     juce::File writeHelixMidiFile() const;
     juce::File writeTracksFile (const std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks, const juce::String& fileStem,

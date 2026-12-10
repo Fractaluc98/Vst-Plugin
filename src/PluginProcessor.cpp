@@ -4182,6 +4182,26 @@ juce::File FractalKeysProcessor::writeMidiFile() const
 }
 
 // Standard-MIDI-File mit einer oder mehreren Spuren (Tempo + Takt aus der DAW in der ersten Spur)
+juce::File FractalKeysProcessor::writeSingleChordMidiFile (int idx) const
+{
+    const auto prog = getProgression();
+    if (idx < 0 || idx >= (int) prog.size()) return {};
+    const int transpose = (baseOctave() - 3) * 12;   // wie renderArp (Export der Folge)
+    const auto chord = progressionChordNotes (idx, transpose);
+    const double L = chordBeats (prog[(size_t) idx]);
+    const double strumStep = 0.0625 * (double) value ("progStrum");
+    const bool down = param ("progStrumDir") == 1;
+    std::vector<NoteEvent> ev;
+    for (size_t i = 0; i < chord.size(); ++i)
+    {
+        const double d = (strumStep > 0.0 && chord.size() > 1) ? strumDelay (chord, i, down, strumStep) : 0.0;
+        ev.push_back ({ d, L * 0.97 - d, chord[i], 0.85f });
+    }
+    juce::String name = juce::String::fromUTF8 (psy::chordName (prog[(size_t) idx]).c_str());
+    name = name.replaceCharacters ("#/", "sx");
+    return writeTracksFile ({ { name, ev } }, "FractalKeys Akkord " + name, { param ("channel") });
+}
+
 juce::File FractalKeysProcessor::writeTracksFile (const std::vector<std::pair<juce::String, std::vector<NoteEvent>>>& tracks,
                                                  const juce::String& fileStem, const std::vector<int>& channels) const
 {

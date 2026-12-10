@@ -1816,6 +1816,22 @@ static int runMidiTests()
         check (c0 && c1 && c2 && together, "Strum 0: Akkordtoene gleichzeitig (wie bisher), Note-Off sauber");
         check (up && down && e0.size() == eUp.size(), "Strum: Auf = tief nach hoch, Ab = hoch nach tief, gleiche Notenzahl");
     }
+    // ---------------- Einzelnen Akkord als MIDI (Ziehen in die DAW) ----------------
+    {
+        FractalKeysProcessor p; fresh (p);
+        p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+        const auto f = p.writeSingleChordMidiFile (1);
+        juce::MidiFile mf; int ons = 0; std::set<int> pcs;
+        if (juce::FileInputStream in (f); in.openedOk() && mf.readFrom (in))
+            for (int t = 0; t < mf.getNumTracks(); ++t)
+                for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) { ++ons; pcs.insert (e->message.getNoteNumber() % 12); }
+        const auto expect = p.progressionChordNotes (1, (p.baseOctave() - 3) * 12);
+        std::set<int> epcs; for (int n : expect) epcs.insert (n % 12);
+        check (f.existsAsFile() && ons == (int) expect.size() && pcs == epcs && pcs.count (2) == 1,
+               "Einzelner Akkord (D) als MIDI-Datei: gleiche Toene wie im Export");
+        check (! p.writeSingleChordMidiFile (9).existsAsFile(), "Einzelner Akkord: ungueltige Stelle = keine Datei");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

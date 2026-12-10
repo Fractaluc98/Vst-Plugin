@@ -1153,22 +1153,42 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        pressed = -1; dragged = false;
         for (size_t k = 0; k < boxes.size(); ++k)
             if (boxes[k].contains (e.position))
             {
                 if (e.mods.isPopupMenu()) { chordMenu ((int) k); return; }
-                // Klick = Lock an/aus (schützt vor RANDOM und MUTATE)
-                auto prog = proc.getProgression();
-                if (k < prog.size())
-                {
-                    prog[k].locked = ! prog[k].locked;
-                    proc.setProgression (prog);
-                    if (onInfo) onInfo (juce::String::fromUTF8 (prog[k].locked ? "Akkord gesperrt – RANDOM und MUTATE lassen ihn stehen. Rechtsklick = mehr."
-                                                                              : "Akkord wieder frei."));
-                    repaint();
-                }
+                pressed = (int) k;   // Lock beim Loslassen (Ziehen = Akkord in die DAW)
                 return;
             }
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (pressed < 0 || dragged || e.getDistanceFromDragStart() < 8) return;
+        dragged = true;
+        const auto f = proc.writeSingleChordMidiFile (pressed);
+        if (f.existsAsFile())
+        {
+            if (onInfo) onInfo (juce::String::fromUTF8 ("Akkord als MIDI in die DAW ziehen …"));
+            juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+        }
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const int k = pressed; pressed = -1;
+        if (k < 0 || dragged || k >= (int) boxes.size() || ! boxes[(size_t) k].contains (e.position)) return;
+        // Klick = Lock an/aus (schützt vor RANDOM und MUTATE)
+        auto prog = proc.getProgression();
+        if (k < (int) prog.size())
+        {
+            prog[(size_t) k].locked = ! prog[(size_t) k].locked;
+            proc.setProgression (prog);
+            if (onInfo) onInfo (juce::String::fromUTF8 (prog[(size_t) k].locked ? "Akkord gesperrt – RANDOM und MUTATE lassen ihn stehen. Ziehen = in die DAW, Rechtsklick = mehr."
+                                                                                : "Akkord wieder frei."));
+            repaint();
+        }
     }
 
 private:
@@ -1260,6 +1280,8 @@ public:
 private:
     FractalKeysProcessor& proc;
     std::vector<juce::Rectangle<float>> boxes;
+    int pressed = -1;
+    bool dragged = false;
 };
 
 // Die Akkorde deiner Skala als große Pads: alles passt. Klick = anhängen, Farbe = Gefühl.

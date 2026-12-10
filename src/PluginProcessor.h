@@ -21,6 +21,7 @@
 #include "core/ArpBanks.h"
 #include "core/Transform.h"
 #include "core/Dialog.h"
+#include "core/MelodyEngine.h"
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
 #include "core/Harmony.h"
@@ -245,8 +246,8 @@ public:
     juce::String fillSelection (const std::vector<int>& selection);
     juce::String transformPattern (int type, const std::vector<int>& selection);
     // ---- DIALOG ----
-    // Exklusive Musik-Module: genau eins ist aktiv (0 Generator, 1 Kosmos, 2 Dialog, 3 Stimmen, 4 Akkorde)
-    enum Module { ModGenerator = 0, ModKosmos, ModDialog, ModVoices, ModChords };
+    // Exklusive Musik-Module: genau eins ist aktiv (0 Generator, 1 Kosmos, 2 Dialog, 3 Stimmen, 4 Akkorde, 5 Melodie)
+    enum Module { ModGenerator = 0, ModKosmos, ModDialog, ModVoices, ModChords, ModMelody };   // neue Module nur hinten anhängen
     int activeModule() const { return param ("module"); }
     // ARP aktiv: Power an – oder im AKKORDE-Modul mit Rhythmus „ARP“
     bool arpEngaged() const { return flag ("arpOn") || (activeModule() == ModChords && param ("progRhythm") == psy::harmony::ArpRhythm); }
@@ -259,6 +260,18 @@ public:
     std::vector<psy::NoteEvent> renderDialog() const;
     void regenerateDialog();      // GUI: Antwort/Wege neu würfeln
     void dialogDemo();            // nur für Screenshots
+    // ---- MELODIE (Intelligent Melody Engine, Phase 1) – eigenständig, siehe docs/MELODY-ENGINE.md ----
+    bool melodyActive() const { return activeModule() == ModMelody; }
+    // Anzeige (Audio-Thread schreibt, Oberfläche liest): letzte Anschläge als Paare und aktueller/nächster Akkord
+    static constexpr int melUiPairsN = 8;
+    std::array<std::atomic<int>, melUiPairsN> melUiPairs {};   // gepackt: Taste | Original << 8 | Melodie << 16 (je +1, 0 = keine)
+    std::atomic<int> melUiPairCount { 0 };
+    std::atomic<int> melUiChord { -1 }, melUiNext { -1 };      // Chord::pack(), -1 = keine Akkordfolge
+    std::atomic<float> melUiToNext { 0.0f };                    // Viertel bis zum nächsten Akkord
+    // Aufnahme der letzten Darbietung = genau die gesendeten Noten (für den Export, Live = Export)
+    struct MelodyCapNote { double start = 0.0, length = 0.0; int note = 60; float vel = 0.8f; bool generated = false; };
+    std::vector<MelodyCapNote> melodyCaptureNotes() const;         // GUI-Thread: geschlossene Noten der letzten Aufnahme (ab Taktanfang)
+    juce::File writeMelodyMidiFile() const;
     // ---- STIMMEN ----
     bool voicesActive() const { return activeModule() == ModVoices; }
     psy::voices::Settings voiceSettings (int v) const;
@@ -383,7 +396,7 @@ public:
     int progRootAtBeat (double beat) const;       // Grundton (Tonklasse) der Akkordfolge an dieser Position, -1 = keine Folge
     double relDensityAt (double beat, float& velMul) const;   // Dichte global x Energieverlauf, dazu der Velocity-Faktor
     // Init: einen Bereich auf die Startwerte setzen (mit Rückgängig). Inhalte wie Pattern und Akkordfolge bleiben.
-    enum InitArea { InitArp = 0, InitLfo, InitMatrix, InitGenerator, InitKosmos, InitDialog, InitStimmen, InitAkkorde, NumInitAreas };
+    enum InitArea { InitArp = 0, InitLfo, InitMatrix, InitGenerator, InitKosmos, InitDialog, InitStimmen, InitAkkorde, InitMelodie, NumInitAreas };
     static const char* initAreaName (int a);
     static bool initAreaContains (int area, const juce::String& paramId);
     juce::String initArea (int area);
@@ -658,6 +671,31 @@ private:
     void runArp (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel);
     void runProgression (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat, int channel, bool hear);
     const std::vector<HeldKey>& activeKeys() const;
+
+    // ---- MELODIE: eigene Zustandsverwaltung (nur Audio-Thread), feste Speicher – keine Allokation im Echtzeitpfad ----
+    psy::melody::Engine melEngine;
+    std::vector<psy::Chord> melProgBuf;          // im Konstruktor auf maxProg reserviert (danach keine Allokation)
+    int melLastMode = -1;
+    bool melNewTake = true;
+    double melLastReleaseBeat = -1.0e9, melLastEventBeat = -1.0e9;
+    bool melBeatValid = false;                   // Beat dieses Blocks schon bekannt (für Aufnahme-Zeitpunkte)
+    int melKillPending = 0;                      // „alles aus“ am Blockanfang: Sample + 1, Zeitpunkt wird nachgetragen, sobald der Beat bekannt ist
+    std::atomic<bool> melResetRequest { false }; // Preset/Projekt geladen -> alle Melodie-Noten beenden
+    std::atomic<double> melNowBeat { 0.0 };
+    psy::melody::Settings melodySettings() const;
+    psy::melody::Context melodyContextAt (double beat, int* chordPacked = nullptr, int* nextPacked = nullptr);
+    void melodyNoteOn (int key, int pitch, float vel, int sample, int channel, bool wasEmpty);
+    void melodyNoteOff (int key, int sample, int channel);
+    void melodyAllOff (int sample, int channel);
+    void melodyOut (int note, float vel, bool on, bool generated, int sample, int channel, double beat);
+    // Aufnahme: lock-freier Puffer aus Atomics, Generationszähler gegen Lesen während des Zurücksetzens
+    static constexpr int melCapMax = 4096;
+    std::array<std::atomic<double>, melCapMax> melCapBeat {};
+    std::array<std::atomic<uint32_t>, melCapMax> melCapData {};   // Tonhöhe | Velocity << 7 | Art << 14 (0 an, 1 aus, 2 alles aus) | erzeugt << 16
+    std::atomic<int> melCapCount { 0 };
+    std::atomic<uint32_t> melCapGen { 0 };
+    void melCapture (double beat, int note, int vel127, int type, bool generated);
+    void melCaptureReset();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)
 };

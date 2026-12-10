@@ -6,6 +6,7 @@
 #include "../src/core/NoteEdit.h"
 #include <cstdio>
 #include <set>
+#include <random>
 
 static void setFloat (FractalKeysProcessor& p, const char* id, float v)
 {
@@ -1018,6 +1019,198 @@ static int runMidiTests()
         }
         check (glides > 0 && ! crosses, "Glide-Schutz: 20 gewuerfelte Basslines mit 100 % Glide-Anteil – Glides vorhanden, keiner ueber den Kick-Platz");
     }
+    // ===== MELODIE (Intelligent Melody Engine, Phase 1): Eingabemodi, Note-On/Off, Polyphonie, Umschalten, Akkordwechsel, Live = Export =====
+    {
+        auto onV = [] (int n, int v) { return juce::MidiMessage::noteOn (1, n, (juce::uint8) v); };
+        auto melProc = [&] (FractalKeysProcessor& q, int inMode)
+        {
+            fresh (q);
+            q.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+            q.setParamIndex ("meInMode", inMode);
+            q.setProgression ({});
+        };
+        psy::Key fsPhryg; fsPhryg.root = 6; fsPhryg.scale = 0;
+        {
+            FractalKeysProcessor q; fresh (q);
+            fsPhryg.scale = q.param ("scale");
+            check (! q.melodyActive() && q.activeModule() == FractalKeysProcessor::ModGenerator, "Melodie: neue Instanz – Modul ist aus (Generator aktiv)");
+        }
+        {   // ORIGINAL: unverändert, gleiche Velocity, genau ein Note-Off
+            FractalKeysProcessor q; melProc (q, 0);
+            MidiRun r (q);
+            r.block ({ on (61), on (66) }); r.run (4);
+            std::multiset<int> ons (r.onNotes.begin(), r.onNotes.end());
+            check (r.ons == 2 && ons.count (61) == 1 && ons.count (66) == 1 && r.onVels[0] == 100 && r.onVels[1] == 100,
+                   "Melodie ORIGINAL: beide Tasten unveraendert (auch Ton ausserhalb der Skala), Velocity unveraendert");
+            r.block ({ off (61), off (66) }); r.run (4);
+            check (r.offs == 2 && r.sounding.empty(), "Melodie ORIGINAL: genau zwei Note-Offs, nichts haengt");
+        }
+        {   // INTERPRETATION: Original nie hörbar, genau eine neue Note pro Taste, in der Skala
+            FractalKeysProcessor q; melProc (q, 1);
+            MidiRun r (q);
+            r.block ({ on (60) }); r.run (4);
+            const int g = r.onNotes.empty() ? -1 : r.onNotes[0];
+            check (r.ons == 1 && g != 60 && fsPhryg.isInScale (g) && std::abs (g - 60) <= 2,
+                   "Melodie INTERPRETATION: C (nicht in F# Phrygisch) -> genau eine Note, nicht das Original, in der Skala, nah dran");
+            r.block ({ off (60) }); r.run (4);
+            check (r.offs == 1 && r.sounding.empty(), "Melodie INTERPRETATION: Note-Off der Taste beendet genau die erzeugte Note");
+        }
+        {   // KOMBINATION: Original (Velocity x 0,8) + zweite Stimme (nie gleich, keine Sekunde)
+            FractalKeysProcessor q; melProc (q, 2);
+            MidiRun r (q);
+            r.block ({ on (66) }); r.run (4);
+            int orig = -1, gen = -1, vo = 0, vg = 0;
+            for (size_t i = 0; i < r.onNotes.size(); ++i) { if (r.onNotes[i] == 66) { orig = 66; vo = r.onVels[i]; } else { gen = r.onNotes[i]; vg = r.onVels[i]; } }
+            check (r.ons == 2 && orig == 66 && gen >= 0 && std::abs (gen - 66) > 2 && fsPhryg.isInScale (gen),
+                   "Melodie KOMBINATION: Original + zweite Stimme (nicht gleich, keine Sekunde, in der Skala)");
+            check (vo == 80 && vg == 100, "Melodie KOMBINATION: Anteil Original 0,8 -> Velocity 80, Anteil Melodie 1,0 -> 100");
+            r.block ({ off (66) }); r.run (4);
+            check (r.offs == 2 && r.sounding.empty(), "Melodie KOMBINATION: Taste los -> beide Noten aus");
+            setFloat (q, "meOrigVel", 0.0f);
+            r.reset();
+            r.block ({ on (66) }); r.run (4);
+            check (r.ons == 1 && r.onNotes[0] != 66, "Melodie KOMBINATION: Anteil Original 0 -> Original wird gar nicht gesendet");
+            r.block ({ off (66) }); r.run (4);
+            check (r.sounding.empty(), "Melodie KOMBINATION: danach nichts haengend");
+        }
+        {   // Gleichzeitige Tasten: 5 Tasten -> 5 verschiedene Noten, Loslassen in anderer Reihenfolge
+            for (int mode : { 1, 2 })
+            {
+                FractalKeysProcessor q; melProc (q, mode);
+                MidiRun r (q);
+                r.block ({ on (54), on (57), on (61), on (64), on (66) }); r.run (4);
+                std::set<int> uniq (r.onNotes.begin(), r.onNotes.end());
+                check ((int) uniq.size() == r.ons && (mode == 1 ? r.ons == 5 : r.ons >= 5),
+                       mode == 1 ? "Melodie INTERPRETATION: 5 Tasten -> 5 verschiedene Noten" : "Melodie KOMBINATION: 5 Tasten -> keine Tonhoehe doppelt angeschlagen");
+                r.block ({ off (61) }); r.block ({ off (54), off (66) }); r.block ({ off (57) }); r.block ({ off (64) }); r.run (4);
+                check (r.sounding.empty() && r.offs == r.ons, mode == 1 ? "Melodie INTERPRETATION: jede Note genau ein Note-Off" : "Melodie KOMBINATION: jede Note genau ein Note-Off");
+            }
+        }
+        {   // gleiche Taste ohne Note-Off erneut
+            FractalKeysProcessor q; melProc (q, 2);
+            MidiRun r (q);
+            r.block ({ on (61) }); r.block ({ on (61) }); r.run (4);
+            r.block ({ off (61) }); r.run (4);
+            check (r.sounding.empty() && r.offs == r.ons, "Melodie: gleiche Taste zweimal ohne Note-Off -> altes Paar beendet, nichts haengt");
+        }
+        {   // Umschalten bei gehaltenen Tasten: Eingabemodus, Modulwechsel, PANIC, Preset laden
+            for (int what = 0; what < 4; ++what)
+            {
+                FractalKeysProcessor q; melProc (q, 2);
+                MidiRun r (q);
+                r.block ({ on (57), on (61) }); r.run (4);
+                const int onsBefore = r.ons;
+                if (what == 0) q.setParamIndex ("meInMode", 1);
+                if (what == 1) q.setParamIndex ("module", FractalKeysProcessor::ModDialog);
+                if (what == 2) q.panic();
+                if (what == 3) { juce::MemoryBlock mb; q.getStateInformation (mb); q.setStateInformation (mb.getData(), (int) mb.getSize()); }
+                r.run (4);
+                const bool silent = r.sounding.empty() && r.ons == onsBefore;
+                const int offsAfterSwitch = r.offs;
+                r.block ({ off (57), off (61) }); r.run (8);
+                static const char* names[] = { "Eingabemodus gewechselt", "Modul gewechselt", "PANIC", "Preset/Projekt geladen" };
+                check (silent && r.offs == offsAfterSwitch && r.sounding.empty(),
+                       (juce::String ("Melodie: ") + names[what] + " bei gehaltenen Tasten -> alles sofort aus, danach kein ungewolltes Note-Off").toRawUTF8());
+            }
+        }
+        {   // Akkordwechsel: klingende Note bleibt; der nächste Anschlag nutzt den neuen Akkord (Song-Position aus dem Host)
+            FractalKeysProcessor q; melProc (q, 1);
+            q.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });   // F#m D E C#
+            TestPlayHead ph; q.setPlayHead (&ph);
+            MidiRun r (q);
+            auto beatNow = [&] { return (double) ph.samples / ph.sr * ph.bpm / 60.0; };
+            auto step = [&] (std::vector<juce::MidiMessage> in = {}) { r.block (in); ph.samples += 512; };
+            step ({ on (62) });
+            const int c1 = q.melUiChord.load();
+            const int root1 = q.progRootAtBeat (beatNow() - 512.0 / ph.sr * ph.bpm / 60.0);
+            const int onsHeld = r.ons;
+            // bis über den nächsten Akkordwechsel weiterlaufen, Taste gehalten
+            int guard = 0;
+            while (q.progRootAtBeat (beatNow()) == root1 && guard++ < 4000) step();
+            for (int b = 0; b < 20; ++b) step();
+            check (r.ons == onsHeld && r.offs == 0 && ! r.sounding.empty(), "Melodie: Akkordwechsel bei gehaltener Taste -> klingende Note bleibt unveraendert");
+            step ({ off (62) });
+            const double bOn = beatNow();
+            step ({ on (62) });
+            const int c2 = q.melUiChord.load();
+            check (c1 >= 0 && c2 >= 0 && psy::Chord::unpack (c1).root == root1 && psy::Chord::unpack (c2).root == q.progRootAtBeat (bOn) && c1 != c2,
+                   "Melodie: naechster Anschlag nutzt den neuen Akkord (gleiche Zeitachse wie die Akkordfolge)");
+            step ({ off (62) }); for (int b = 0; b < 4; ++b) step();
+            check (r.sounding.empty(), "Melodie: nach dem Akkordwechsel-Test nichts haengend");
+            q.setPlayHead (nullptr);
+        }
+        {   // Live = Export und Reproduzierbarkeit: gleiche Darbietung zweimal, Mitschnitt der gesendeten Noten == Export
+            struct Ev { double beat; int note, vel; bool on; };
+            auto perform = [&] (int mode, std::vector<Ev>& sent, std::vector<FractalKeysProcessor::MelodyCapNote>& cap)
+            {
+                FractalKeysProcessor q; melProc (q, mode);
+                q.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
+                setFloat (q, "meSeed", 42.0f);
+                TestPlayHead ph; ph.bpm = 147.0; q.setPlayHead (&ph);
+                std::mt19937 rng (2024);
+                std::vector<int> down;
+                for (int b = 0; b < 700; ++b)
+                {
+                    std::vector<juce::MidiMessage> in;
+                    if (b % 7 == 3 && down.size() < 3) { const int n = 52 + (int) (rng() % 24); if (std::find (down.begin(), down.end(), n) == down.end()) { in.push_back (onV (n, 60 + (int) (rng() % 60))); down.push_back (n); } }
+                    if (b % 11 == 5 && ! down.empty()) { in.push_back (off (down.front())); down.erase (down.begin()); }
+                    juce::AudioBuffer<float> buf (2, 512);
+                    juce::MidiBuffer midi;
+                    for (auto& m : in) midi.addEvent (m, 0);
+                    q.processBlock (buf, midi);
+                    for (const auto meta : midi)
+                    {
+                        const auto m = meta.getMessage();
+                        const double at = (double) (ph.samples + meta.samplePosition) / ph.sr * ph.bpm / 60.0;
+                        if (m.isNoteOn()) sent.push_back ({ at, m.getNoteNumber(), m.getVelocity(), true });
+                        else if (m.isNoteOff()) sent.push_back ({ at, m.getNoteNumber(), 0, false });
+                    }
+                    ph.samples += 512;
+                }
+                for (int n : down)
+                {
+                    juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; midi.addEvent (off (n), 0);
+                    q.processBlock (buf, midi);
+                    for (const auto meta : midi) { const auto m = meta.getMessage(); if (m.isNoteOff()) sent.push_back ({ (double) ph.samples / ph.sr * ph.bpm / 60.0, m.getNoteNumber(), 0, false }); }
+                    ph.samples += 512;
+                }
+                cap = q.melodyCaptureNotes();
+                q.setPlayHead (nullptr);
+            };
+            for (int mode : { 0, 1, 2 })
+            {
+                std::vector<Ev> s1, s2; std::vector<FractalKeysProcessor::MelodyCapNote> c1, c2;
+                perform (mode, s1, c1);
+                perform (mode, s2, c2);
+                bool same = s1.size() == s2.size();
+                for (size_t i = 0; same && i < s1.size(); ++i) same = s1[i].note == s2[i].note && s1[i].on == s2[i].on && s1[i].vel == s2[i].vel && std::abs (s1[i].beat - s2[i].beat) < 1e-9;
+                static const char* mn[] = { "ORIGINAL", "INTERPRETATION", "KOMBINATION" };
+                check (same && ! s1.empty(), (juce::String ("Melodie ") + mn[mode] + ": gleiche Darbietung + gleicher Seed -> identische Ausgabe").toRawUTF8());
+                // gesendete Noten paaren
+                std::vector<FractalKeysProcessor::MelodyCapNote> live;
+                std::array<int, 128> openAt; openAt.fill (-1);
+                for (size_t i = 0; i < s1.size(); ++i)
+                {
+                    const auto& e = s1[i];
+                    if (e.on) openAt[(size_t) e.note] = (int) i;
+                    else if (openAt[(size_t) e.note] >= 0) { const auto& o = s1[(size_t) openAt[(size_t) e.note]]; live.push_back ({ o.beat, e.beat - o.beat, e.note, (float) o.vel / 127.0f, false }); openAt[(size_t) e.note] = -1; }
+                }
+                std::sort (live.begin(), live.end(), [] (const auto& a, const auto& b) { return a.start != b.start ? a.start < b.start : a.note < b.note; });
+                bool match = ! live.empty() && live.size() == c1.size();
+                const double shift = match ? live.front().start - c1.front().start : 0.0;
+                int genCount = 0;
+                for (size_t i = 0; match && i < live.size(); ++i)
+                {
+                    match = live[i].note == c1[i].note && std::abs (live[i].start - shift - c1[i].start) < 1e-6 && std::abs (live[i].length - c1[i].length) < 1e-6
+                            && juce::roundToInt (live[i].vel * 127.0f) == juce::roundToInt (c1[i].vel * 127.0f);
+                    if (c1[i].generated) ++genCount;
+                }
+                match = match && std::abs (shift - std::floor (shift / 4.0 + 1e-9) * 4.0) < 1e-6;   // Export beginnt am Taktanfang
+                check (match, (juce::String ("Melodie ") + mn[mode] + ": Export = exakt die gesendeten Noten (Tonhoehe, Start, Laenge, Velocity)").toRawUTF8());
+                check (mode == 0 ? genCount == 0 : genCount > 0, (juce::String ("Melodie ") + mn[mode] + ": Export trennt Original und erzeugte Noten").toRawUTF8());
+            }
+        }
+    }
     return fails;
 }
 
@@ -1328,6 +1521,26 @@ int main (int argc, char** argv)
         lb.setSize (1120, 836);
         auto img = lb.createComponentSnapshot (lb.getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_25.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {   // MELODIE-Seite (Phase 1): Kombination, Akkordfolge, einige Anschläge
+        FractalKeysProcessor proc;
+        const std::vector<psy::Chord> pr { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+        proc.setProgression (pr);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        proc.setParamIndex ("meInMode", 2);
+        proc.melUiChord = pr[0].pack(); proc.melUiNext = pr[1].pack(); proc.melUiToNext = 3.0f;
+        const int pairs[][3] = { { 54, 54, 57 }, { 56, 56, 61 }, { 57, 57, 61 }, { 59, 59, 62 }, { 61, 61, 66 } };
+        int k = 0;
+        for (auto& pa : pairs) proc.melUiPairs[(size_t) k++].store ((pa[0] + 1) | ((pa[1] + 1) << 8) | ((pa[2] + 1) << 16));
+        proc.melUiPairCount = k;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_29.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

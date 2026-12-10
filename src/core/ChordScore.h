@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace psy::chordscore
@@ -174,5 +175,67 @@ inline size_t pick (const std::vector<Candidate>& c, uint32_t seed, float spread
     for (auto& x : c) wts.push_back (std::exp ((x.score - c.front().score) / t));
     std::discrete_distribution<size_t> d (wts.begin(), wts.end());
     return d (rng);
+}
+
+// ---------------------------------------------------------------- Folge erklären (Roadmap #24)
+// Stufe relativ zur Tonart als römische Zahl (Moll klein, vermindert mit °), z. B. „i“, „bVII“, „V“.
+inline std::string roman (const Chord& c, int tonic)
+{
+    static const char* up[12] = { "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII" };
+    static const char* lo[12] = { "i", "bii", "ii", "biii", "iii", "iv", "#iv", "v", "bvi", "vi", "bvii", "vii" };
+    const int d = posMod (c.root - tonic, 12);
+    std::string r = (c.minor || c.kind == 1) ? lo[d] : up[d];
+    if (c.kind == 1) r += "°";
+    return r;
+}
+inline const char* functionName (Function f)
+{
+    static const char* n[] = { "Tonika", "Subdominante", "Dominante", "chromatisch" };
+    return n[(int) f];
+}
+
+struct Explanation
+{
+    std::vector<std::string> lines;   // eine Zeile je Akkord, dann Zusammenfassung
+    int avgLeading10 = 0;             // mittlere Stimmführung ×10 (Halbtöne) über alle Übergänge inkl. Schleife
+    int avgCommon10 = 0;              // mittlere gemeinsame Töne ×10
+    bool hasDominant = false, cadenceToTonic = false;
+    int outOfKey = 0;                 // Akkorde mit leitfremden Tönen
+};
+
+inline Explanation explain (const std::vector<Chord>& prog, int scaleMask, int tonic)
+{
+    Explanation e;
+    const int n = (int) prog.size();
+    if (n == 0) return e;
+    int sumL = 0, sumC = 0, transitions = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& c = prog[(size_t) i];
+        const auto f = function (c, tonic);
+        const bool fits = scaleFit (c, scaleMask) > 0.999f;
+        e.hasDominant |= f == Dominant;
+        e.outOfKey += fits ? 0 : 1;
+        std::string line = std::to_string (i + 1) + ". " + chordName (c) + "  " + roman (c, tonic) + "  " + functionName (f);
+        if (! fits) line += "  (leitfremd)";
+        if (n > 1)
+        {
+            const auto& nx = prog[(size_t) ((i + 1) % n)];
+            const int ct = commonTones (c, nx), vl = voiceLeading (c, nx);
+            sumL += vl; sumC += ct; ++transitions;
+            line += "  -> " + std::to_string (ct) + " gem. Töne, " + std::to_string (vl) + " HT";
+            if (f == Dominant && function (nx, tonic) == Tonic && posMod (nx.root - tonic, 12) == 0) e.cadenceToTonic = true;
+        }
+        e.lines.push_back (line);
+    }
+    if (transitions > 0) { e.avgLeading10 = (sumL * 10 + transitions / 2) / transitions; e.avgCommon10 = (sumC * 10 + transitions / 2) / transitions; }
+    std::string sum = "Stimmführung im Mittel " + std::to_string (e.avgLeading10 / 10) + "," + std::to_string (e.avgLeading10 % 10)
+                      + " HT, " + std::to_string (e.avgCommon10 / 10) + "," + std::to_string (e.avgCommon10 % 10) + " gemeinsame Töne";
+    e.lines.push_back (sum);
+    if (e.cadenceToTonic) e.lines.push_back ("Kadenz: Dominante löst zur Tonika auf");
+    else if (! e.hasDominant) e.lines.push_back ("Ohne Dominante: schwebend, modal (typisch für Trance/Deep)");
+    else e.lines.push_back ("Dominante vorhanden, löst aber nicht direkt zur Tonika auf");
+    if (e.outOfKey > 0) e.lines.push_back (std::to_string (e.outOfKey) + " Akkord(e) mit leitfremden Tönen (Farbe/Spannung)");
+    return e;
 }
 }

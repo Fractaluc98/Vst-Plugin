@@ -1229,6 +1229,16 @@ private:
                 im.addItem (200 + (int) i, t);
             }
             m.addSubMenu (juce::String::fromUTF8 ("Akkord dahinter einfügen"), im, ! ins.empty() && (int) prog.size() < 16);
+            // Analyse der ganzen Folge (nur Anzeige)
+            {
+                const auto key = proc.currentKey();
+                int scaleMask = 0;
+                for (int st : key.steps()) scaleMask |= 1 << psy::posMod (key.root + st, 12);
+                juce::PopupMenu em;
+                for (const auto& l : psy::chordscore::explain (prog, scaleMask, key.root).lines)
+                    em.addItem (juce::String::fromUTF8 (l.c_str()), false, false, nullptr);
+                m.addSubMenu (juce::String::fromUTF8 ("Folge erklären"), em);
+            }
         }
         for (int l : { 0, 5, 1, 6, 2, 7, 3, 4 })   // der Länge nach sortiert (Codes 5..7 sind neu)
             len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);

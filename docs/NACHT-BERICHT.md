@@ -20,6 +20,7 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/dialog-motiv-antwort` | dev/engine `32d0d79` | DIALOG: Motiv-Antwort (C3) | in dev/engine übernommen (`e45ccee`) |
 | `feature/motiv-live` | dev/engine `54cb718` | Motiv-Gedächtnis live (Anzeige) | in dev/engine übernommen (`7edfb92`) |
 | `feature/b4-stimme` | dev/engine `105a442` | B4: Stimme durch die Melodie-Engine | in dev/engine übernommen (`07f606b`) |
+| `feature/smart-voicing-kern` | dev/engine `3a2c402` | Kern intelligentes Voicing (nicht eingebunden) | in dev/engine übernommen (`030b73a`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -100,6 +101,9 @@ Beim Spielen auf der Melodie-Seite werden Motive an Pausen (≥ ½ Schlag) abgeg
 ## Paket 17 – Phase B4: Stimme durch die Melodie-Engine
 Stimme-Bereich: Knopf **„Durch Melodie-Engine → MIDI …“** (Speichern-Dialog): erkannte Stimme mit den aktuellen Einstellungen verarbeiten, Spuren „Original“ + „FractalKeys <Profil>“. Gemeinsamer Teil mit B4-Datei (`interpretPhraseToTracks`). Test: gesummte Melodie C D E G E → 2 Spuren à 5 Töne. REGDUMP identisch. Damit sind MIDI-Datei und Stimme als Offline-Quellen da; „letzte Aufnahme“ entspricht ohnehin dem bestehenden Export (Live = Offline ist getestet).
 
+## Paket 18 – Etappe 2 vorbereitet: Kern „Intelligentes Voicing“ (Roadmap 3.4, nicht eingebunden)
+`src/core/SmartVoicing.h`: plant die Lagen der ganzen Folge (Viterbi über die Schleife) mit Farbe (Register), Breite, Glätte und Mulm-Schutz. Test (Bm7–Amaj7–Dmaj7–Gmaj7): Bewegung 57 → 24 HT, Farbe verschiebt die Mitte 52 → 76, Breite 8 → 15 HT, keine Terz unter E3. Einbindung (als neue Voicing-Art, Planung außerhalb des Audio-Threads) ist ein eigener Schritt mit Hörtest.
+
 ## Prozess-Hinweis CI
 Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push` ohne Filter) und verdrängt den Test-Build von `dev/engine` in der Warteschlange. Ab 03:40 werden Feature-Branches nicht mehr einzeln gepusht; überflüssige Läufe wurden abgebrochen (nur Läufe, keine Branches oder Daten). Vorschlag für später: Workflow-Trigger auf `main`/`dev/**` beschränken (erst nach deiner Zustimmung, ändert die CI).
 
@@ -110,7 +114,8 @@ Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push
 - Test-Build `37688d8` (Stimmführung, Hörtest, Strum): **grün** auf Windows und Mac, Mac-REGDUMP identisch mit der Referenz, MIDI-Tests alle bestanden, `test-engine` erneuert. Messbank CI: Akkorde+ARP Mac 0,54 Alloc/Block (Max 29,9 µs), Windows 0,60; STIMMEN Mac 2,08, Windows 2,60.
 - danach: Build `b72d2fa` in Warteschlange durch `048ac0a`+ ersetzt.
 - Test-Build `bdc0d77` (inkl. Alternativen, Motiv-Kern, Stimmführung, Strum, Tempo, Akkord ziehen, B4): **grün**, Mac-REGDUMP identisch, MIDI-Tests alle bestanden, `test-engine` erneuert.
-- 03:41 Test-Build `7edfb92`+ (Einfügen, Folge erklären, C2, Motiv-Antwort, Motiv-Gedächtnis) gestartet.
+- Test-Build `7edfb92` (Einfügen, Folge erklären, C2, Motiv-Antwort, Motiv-Gedächtnis): **grün**, Mac-REGDUMP identisch, MIDI-Tests alle bestanden, `test-engine` erneuert.
+- 03:58 Test-Build `030b73a` (B4 Stimme, Voicing-Kern) gestartet.
 
 ## Offen
 - KOSMOS: ~15 kleine Anforderungen pro Block (`musterSequence` liefert pro Schritt einen neuen Vektor). CPU unkritisch (4,8 µs). Behebung erfordert Signaturänderung im Muster-Kern → später, eigener Branch.

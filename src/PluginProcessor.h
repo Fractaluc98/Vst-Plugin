@@ -360,6 +360,9 @@ public:
     // Phase B4: MIDI-Datei -> höchste Linie -> Melodie-Engine (aktuelle Einstellungen, Akkordfolge, Tonart) -> neue Datei
     // neben der Quelle („<Name> (FractalKeys).mid“, Original + Ergebnis als zwei Spuren). GUI-Thread. Liefert eine Meldung.
     juce::String interpretMidiFile (const juce::File& in, juce::File* written = nullptr);
+    juce::String interpretVoiceToFile (const juce::File& target);   // B4: erkannte Stimme durch die Melodie-Engine -> Datei (GUI-Thread)
+    bool interpretPhraseToTracks (const psy::phrase::Phrase& src, std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks,
+                                  juce::String& how, int& changed);
     int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
     juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
     float noteLengthFactor() const;

@@ -1282,6 +1282,24 @@ static int runMidiTests()
             if (ok) for (auto* e : *file.getTrack (0)) if (e->message.isNoteOn()) { ok = ok && cnt < (int) tune.size() && e->message.getNoteNumber() == tune[(size_t) cnt].first; ++cnt; }
             check (ok && cnt == (int) tune.size(), "Stimme: MIDI-Export enthaelt genau die erkannten Noten");
         }
+        // Phase B4: erkannte Stimme durch die Melodie-Engine (zwei Spuren: Original + Ergebnis)
+        {
+            setFloat (p, "meIntel", 1.0f);
+            const auto target = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fk_b4_stimme.mid");
+            target.deleteFile();
+            const auto msg = p.interpretVoiceToFile (target);
+            juce::MidiFile file; int tracks = 0, ons0 = 0, ons1 = 0;
+            if (juce::FileInputStream in (target); in.openedOk() && file.readFrom (in))
+            {
+                tracks = file.getNumTracks();
+                for (int t = 0; t < tracks; ++t) for (auto* e : *file.getTrack (t)) if (e->message.isNoteOn()) (t == tracks - 2 ? ons0 : ons1) += 1;
+            }
+            std::printf ("      B4 Stimme: %s\n", msg.toRawUTF8());
+            check (target.existsAsFile() && tracks >= 2 && ons0 == (int) tune.size() && ons1 == (int) tune.size(),
+                   "B4 Stimme: Original und Ergebnis als zwei Spuren, gleiche Tonzahl");
+            target.deleteFile();
+            setFloat (p, "meIntel", 0.0f);
+        }
         // Speichern und Laden (Projekt schließen / öffnen)
         const auto st = stateOf (p);
         std::printf ("INFO  Stimme: Projektzustand mit Original (3,4 s) = %d KB\n", (int) (st.getSize() / 1024));

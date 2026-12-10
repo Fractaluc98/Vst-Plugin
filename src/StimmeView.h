@@ -13,6 +13,22 @@ public:
         for (auto* b : { &loadBtn, &reBtn, &delBtn })
             addAndMakeVisible (*b);
         addAndMakeVisible (keepBtn);
+        addAndMakeVisible (engBtn);
+        engBtn.setTooltip (juce::String::fromUTF8 ("Erkannte Stimme mit den aktuellen Einstellungen der Melodie-Engine (Intelligent, Profil, Akkordfolge, Tonart) "
+                                                   "verarbeiten und als MIDI speichern – Original und Ergebnis als zwei Spuren."));
+        engBtn.onClick = [this]
+        {
+            chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Stimme durch die Melodie-Engine – speichern als"),
+                                                           juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile ("Stimme FractalKeys.mid"), "*.mid");
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this] (const juce::FileChooser& fc)
+                                  {
+                                      const auto f = fc.getResult();
+                                      if (f == juce::File()) return;
+                                      engMsg = proc.interpretVoiceToFile (f.withFileExtension ("mid"));
+                                      repaint();
+                                  });
+        };
         loadBtn.setTooltip (juce::String::fromUTF8 ("Gesummte Aufnahme laden (WAV, AIFF, FLAC; max. 2 Minuten). Du kannst die Datei auch aufs Plugin ziehen."));
         reBtn.setTooltip (juce::String::fromUTF8 ("Original erneut analysieren – ersetzt die erkannte Melodie."));
         delBtn.setTooltip (juce::String::fromUTF8 ("Original-Aufnahme löschen. Die erkannte Melodie bleibt erhalten."));
@@ -39,7 +55,12 @@ public:
         reBtn.setBounds (top.removeFromLeft (118)); top.removeFromLeft (4);
         delBtn.setBounds (top.removeFromLeft (110));
         r.removeFromTop (4);
-        keepBtn.setBounds (r.removeFromTop (22).withWidth (260));
+        {
+            auto row = r.removeFromTop (22);
+            keepBtn.setBounds (row.removeFromLeft (260));
+            row.removeFromLeft (8);
+            engBtn.setBounds (row.removeFromLeft (std::min (row.getWidth(), 230)));
+        }
         infoRect = r.removeFromTop (18);
         r.removeFromTop (4);
         viewRect = r;
@@ -68,6 +89,7 @@ public:
             if (std::abs (v.tuningCents) >= 1.0f) info << juce::String::fromUTF8 ("  ·  Stimmung ") << (v.tuningCents > 0 ? "+" : "") << juce::roundToInt (v.tuningCents) << " Cent";
             if (v.hasAudio && v.keepAudio && v.storedBytes > 0) info << juce::String::fromUTF8 ("  ·  im Projekt ") << juce::String ((int) (v.storedBytes / 1024)) << " KB";
             if (v.message.isNotEmpty()) info << juce::String::fromUTF8 ("  ·  ") << v.message;
+            if (engMsg.isNotEmpty()) info << juce::String::fromUTF8 ("  ·  ") << engMsg;
             g.setColour (v.busy ? mc : C::textDim);
             g.setFont (juce::FontOptions (11.5f));
             g.drawText (info, infoRect, juce::Justification::centredLeft, true);
@@ -181,6 +203,8 @@ private:
     bool dragging = false;
     juce::TextButton loadBtn { juce::String::fromUTF8 ("WAV laden …") }, reBtn { juce::String::fromUTF8 ("Neu analysieren") }, delBtn { juce::String::fromUTF8 ("Original löschen") };
     juce::ToggleButton keepBtn { juce::String::fromUTF8 ("Original im Projekt speichern") };
+    juce::TextButton engBtn { juce::String::fromUTF8 ("Durch Melodie-Engine → MIDI …") };
+    juce::String engMsg;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> dragRect, infoRect, viewRect;
 };

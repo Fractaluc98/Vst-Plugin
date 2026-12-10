@@ -6219,11 +6219,26 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         };
         const double strumStep = 0.0625 * (double) value ("progStrum");   // bis 1/64 pro Ton (≈ 27 ms bei 140 BPM)
         const int strumDir = param ("progStrumDir");
+        bool gatedPedal = false;
+        if (! melInstead && rhythm != psy::harmony::Pad)
+        {
+            const auto hs = psy::harmony::hits (rhythm, L, (int) play.size(), (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u);
+            gatedPedal = ! hs.empty() && std::all_of (hs.begin(), hs.end(), [] (const psy::harmony::Hit& h) { return h.voice < 0; });
+        }
         if (! melInstead)
         {
             const uint32_t rseed = (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u;
             int hitNo = -1;   // Nummer des Anschlags im Akkord (Strum „Wechselnd“: wie im Export)
-            for (const auto& h : psy::harmony::varyHits (psy::harmony::hits (rhythm, L, (int) play.size(), rseed), value ("progRhyVar"), cycle, idx))
+            const auto hitList = psy::harmony::varyHits (psy::harmony::hits (rhythm, L, (int) play.size(), rseed), value ("progRhyVar"), cycle, idx);
+            // Orgelpunkt bei zerhackten Rhythmen (Trance-Gate, Stabs, Pumpen …): der Bass folgt dem Gate statt durchzuklingen
+            const int gatePedalPc = gatedPedal ? psy::harmony::pedalBass (param ("progPedal"), c, currentKey(), idx) : -1;
+            int gatePedalNote = -1;
+            if (gatePedalPc >= 0 && ! progVoicing.empty())
+            {
+                gatePedalNote = progVoicing.front() - 12;
+                gatePedalNote = gatePedalNote - posMod (gatePedalNote - gatePedalPc, 12);
+            }
+            for (const auto& h : hitList)
             {
                 ++hitNo;
                 const double off = h.start - rel;
@@ -6249,6 +6264,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 }
                 else if (h.voice < 0) for (int n : play) playAt (n, v, len, off);
                 else if (h.voice < (int) play.size()) playAt (play[(size_t) h.voice], v, len, off);
+                if (gatePedalNote >= 0 && h.voice < 0) playAt (gatePedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f), len, off);
             }
         }
         // Melodie aus den Akkorden (über bzw. statt der Akkorde)
@@ -6270,7 +6286,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         }
         // Orgelpunkt / Bass unter dem Akkord, einmal pro Akkord (nicht bei „nur Melodie“)
         const int pedalPc = psy::harmony::pedalBass (param ("progPedal"), c, currentKey(), idx);   // „Wie Folge“ = c.bass
-        if (! melInstead && std::abs (rel) < 1e-6 && pedalPc >= 0 && ! progVoicing.empty())
+        if (! melInstead && ! gatedPedal && std::abs (rel) < 1e-6 && pedalPc >= 0 && ! progVoicing.empty())
         {
             int b = progVoicing.front() - 12;
             b = b - posMod (b - pedalPc, 12);

@@ -19,6 +19,7 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/melody2-c2` | dev/engine `3e55c21` | Melody 2.0 C2: Motiv-Umformungen | in dev/engine übernommen (`32d0d79`) |
 | `feature/dialog-motiv-antwort` | dev/engine `32d0d79` | DIALOG: Motiv-Antwort (C3) | in dev/engine übernommen (`e45ccee`) |
 | `feature/motiv-live` | dev/engine `54cb718` | Motiv-Gedächtnis live (Anzeige) | in dev/engine übernommen (`7edfb92`) |
+| `feature/b4-stimme` | dev/engine `105a442` | B4: Stimme durch die Melodie-Engine | in dev/engine übernommen (`07f606b`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -95,6 +96,9 @@ Call & Response existiert schon im Modul DIALOG, daher kein Doppelbau: neue Antw
 
 ## Paket 16 – Melodie: Motiv-Gedächtnis live (C1 angebunden, nur Anzeige)
 Beim Spielen auf der Melodie-Seite werden Motive an Pausen (≥ ½ Schlag) abgegrenzt und wiedererkannt – auch transponiert, umgekehrt, rückwärts. LIVE-Bereich: „MOTIV-GEDÄCHTNIS · Motiv 1 · als Umkehrung erkannt (87 %) · 3× gespielt“. Audio-Thread ohne Speicheranforderung, keine Wirkung auf Noten. MIDI-Test (a-Moll: Motiv, +12, diatonisch umgekehrt → eine id, 3×). REGDUMP identisch; Melodie-Bench unverändert 0,5 Alloc/Block (wie Phase 1). Hinweis: Die Erkennung arbeitet in der eingestellten Tonart.
+
+## Paket 17 – Phase B4: Stimme durch die Melodie-Engine
+Stimme-Bereich: Knopf **„Durch Melodie-Engine → MIDI …“** (Speichern-Dialog): erkannte Stimme mit den aktuellen Einstellungen verarbeiten, Spuren „Original“ + „FractalKeys <Profil>“. Gemeinsamer Teil mit B4-Datei (`interpretPhraseToTracks`). Test: gesummte Melodie C D E G E → 2 Spuren à 5 Töne. REGDUMP identisch. Damit sind MIDI-Datei und Stimme als Offline-Quellen da; „letzte Aufnahme“ entspricht ohnehin dem bestehenden Export (Live = Offline ist getestet).
 
 ## Prozess-Hinweis CI
 Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push` ohne Filter) und verdrängt den Test-Build von `dev/engine` in der Warteschlange. Ab 03:40 werden Feature-Branches nicht mehr einzeln gepusht; überflüssige Läufe wurden abgebrochen (nur Läufe, keine Branches oder Daten). Vorschlag für später: Workflow-Trigger auf `main`/`dev/**` beschränken (erst nach deiner Zustimmung, ändert die CI).

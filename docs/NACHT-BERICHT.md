@@ -13,6 +13,7 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/akkord-strum` | dev/engine `960c76b` | Akkordfolge: Strum | in dev/engine übernommen (`37688d8`) |
 | `feature/akkord-tempo` | dev/engine `5b7a299` | Folge halb/doppelt so schnell | in dev/engine übernommen (`14c55b1`) |
 | `feature/akkord-ziehen` | dev/engine `14c55b1` | Einzelnen Akkord in die DAW ziehen | in dev/engine übernommen (`ef984a9`) |
+| `feature/b4-midi-interpretieren` | dev/engine `b72d2fa` | Phase B4: MIDI-Datei interpretieren | in dev/engine übernommen (`048ac0a`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -71,11 +72,16 @@ Menü „Transformieren“ → „Halbe Geschwindigkeit“ / „Doppelte Geschwi
 ## Paket 10 – Einzelnen Akkord in die DAW ziehen (Etappe 1, Idee #16)
 Akkord in der Folge anfassen und ziehen → MIDI-Datei nur mit diesem Akkord (Töne/Lage wie im Export, Akkordlänge, Strum). Sperren per Klick passiert jetzt beim Loslassen statt beim Drücken (nötig fürs Ziehen). MIDI-Test: Datei enthält genau die Exporttöne. REGDUMP identisch. Drag-and-Drop selbst ist nur im Host prüfbar.
 
+## Paket 11 – Phase B4, erste Ausbaustufe: MIDI-Datei interpretieren
+Melodie-Seite, Bereich Export: **„MIDI-Datei interpretieren …“** → Datei wählen → höchste Linie wird zur Melodie (Kern `phrase::skylineMelody`, Begleitung bleibt draußen) → Melodie-Engine mit den aktuellen Einstellungen → neue Datei **neben der Quelle**: „<Name> (FractalKeys <Profil>).mid“ mit zwei Spuren (Original, Ergebnis). Es wird nichts überschrieben. Tests: `skyline_test`, MIDI-Test (16/16 Töne, Begleitung draußen, Linie mit 4 leiterfremden Tönen → 4 verändert, zweiter Lauf = neuer Name). REGDUMP identisch.
+Noch offen (B4 Rest): Aufnahme/Stimme als Quelle, Vorhören im Plugin, Ansicht Original ↔ Ergebnis.
+
 ## CI / Test-Download
 - 02:05 Test-Build `5440083` (Stabilität + Stern-Reise): **grün** – Windows, Mac, Windows-Prüfung, Design/MIDI-Tests; Mac-REGDUMP identisch mit der (angepassten) Referenz, MIDI-Tests alle bestanden. `test-engine` erneuert.
 - 02:28 Test-Build `fa529dc` gestartet (Alternativen + Motiv-Kern) – wegen Warteschlange durch den nächsten ersetzt.
 - 02:52 Test-Build `a155e6b` gestartet – in der Warteschlange durch neueren ersetzt; ebenso `960c76b`.
-- 02:48 (Serverzeit) Test-Build `37688d8` (alles inkl. Stimmführung, Hörtest, Strum) gestartet.
+- Test-Build `37688d8` (Stimmführung, Hörtest, Strum): **grün** auf Windows und Mac, Mac-REGDUMP identisch mit der Referenz, MIDI-Tests alle bestanden, `test-engine` erneuert. Messbank CI: Akkorde+ARP Mac 0,54 Alloc/Block (Max 29,9 µs), Windows 0,60; STIMMEN Mac 2,08, Windows 2,60.
+- danach: Build `b72d2fa` in Warteschlange durch `048ac0a`+ ersetzt.
 
 ## Offen
 - KOSMOS: ~15 kleine Anforderungen pro Block (`musterSequence` liefert pro Schritt einen neuen Vektor). CPU unkritisch (4,8 µs). Behebung erfordert Signaturänderung im Muster-Kern → später, eigener Branch.

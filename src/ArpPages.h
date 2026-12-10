@@ -1216,6 +1216,19 @@ private:
                 am.addItem (100 + (int) i, t);
             }
             m.addSubMenu (juce::String::fromUTF8 ("Passende Alternativen"), am, ! alts.empty());
+            // Fortsetzung / Einfügen: Kandidaten zwischen diesem und dem nächsten Akkord (Folge als Schleife)
+            const auto ins = insertCandidates (prog, k);
+            juce::PopupMenu im;
+            for (size_t i = 0; i < ins.size(); ++i)
+            {
+                const auto& w = ins[i].why;
+                juce::String t = juce::String::fromUTF8 (psy::chordName (ins[i].chord).c_str()) + "   ";
+                t << w.common << juce::String::fromUTF8 (" gemeinsame Töne · Stimmführung ") << w.leading
+                  << juce::String::fromUTF8 (" HT · ") << juce::String::fromUTF8 (fn[(int) w.func]);
+                if (w.fit < 0.999f) t << juce::String::fromUTF8 (" · leitfremd");
+                im.addItem (200 + (int) i, t);
+            }
+            m.addSubMenu (juce::String::fromUTF8 ("Akkord dahinter einfügen"), im, ! ins.empty() && (int) prog.size() < 16);
         }
         for (int l : { 0, 5, 1, 6, 2, 7, 3, 4 })   // der Länge nach sortiert (Codes 5..7 sind neu)
             len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);
@@ -1240,6 +1253,18 @@ private:
                 c = one[0];
             }
             else if (r == 3) p.erase (p.begin() + k);
+            else if (r >= 200)
+            {
+                const auto ins = insertCandidates (p, k);   // gleiche Berechnung wie im Menü
+                const size_t i = (size_t) (r - 200);
+                if (i < ins.size() && p.size() < 16)
+                {
+                    auto nc = ins[i].chord; nc.locked = false; nc.len = c.len;
+                    p.insert (p.begin() + k + 1, nc);
+                    if (onInfo) onInfo (juce::String::fromUTF8 ("Eingefügt: ") + juce::String::fromUTF8 (psy::chordName (nc).c_str())
+                                        + juce::String::fromUTF8 (" nach Akkord ") + juce::String (k + 1));
+                }
+            }
             else if (r >= 100)
             {
                 const auto alts = alternativesFor (p, k);   // gleiche Berechnung wie im Menü (deterministisch)
@@ -1262,6 +1287,25 @@ private:
             repaint();
         });
     }
+    // Kandidaten für einen neuen Akkord zwischen Stelle k und k+1 (am Ende: zwischen letztem und erstem)
+    std::vector<psy::chordscore::Candidate> insertCandidates (const std::vector<psy::Chord>& prog, int k) const
+    {
+        if (k < 0 || k >= (int) prog.size()) return {};
+        const auto key = proc.currentKey();
+        int scaleMask = 0;
+        for (int st : key.steps()) scaleMask |= 1 << psy::posMod (key.root + st, 12);
+        psy::chordscore::Weights w;
+        w.surprise = proc.value ("progSurprise"); w.colour = proc.value ("progColor"); w.courage = proc.value ("progCourage");
+        const int n = (int) prog.size();
+        const psy::Chord& prev = prog[(size_t) k];
+        const psy::Chord* next = n > 1 ? &prog[(size_t) ((k + 1) % n)] : nullptr;
+        // „current“ = vorheriger Akkord: so wird er selbst nicht vorgeschlagen (kein bloßes Wiederholen)
+        auto out = psy::chordscore::alternatives (&prev, prev, next, scaleMask, key.root, w, 9);
+        if (next != nullptr) out.erase (std::remove_if (out.begin(), out.end(), [&] (const psy::chordscore::Candidate& c) { return c.chord.sameHarmony (*next); }), out.end());
+        if (out.size() > 8) out.resize (8);
+        return out;
+    }
+
     std::vector<psy::chordscore::Candidate> alternativesFor (const std::vector<psy::Chord>& prog, int k) const
     {
         if (k < 0 || k >= (int) prog.size()) return {};

@@ -1,7 +1,12 @@
 name: Plugin bauen
 
 on:
+  # Volle Builds nur fuer main und Entwicklungszweige (dev/...). Feature-Branches (feature/...) bauen nicht bei jedem Push;
+  # sie werden ueber dev/engine (Push oder workflow_dispatch) bzw. einen Pull Request geprueft.
   push:
+    branches: [ main, 'dev/**' ]
+  pull_request:
+    branches: [ main, 'dev/**' ]
   workflow_dispatch:
 
 permissions:

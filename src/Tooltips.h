@@ -107,6 +107,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "journeyArc",   "Spannungsverlauf über alle Kapitel der Reise." },
         { "journeyVar",   "Wie unterschiedlich die Kapitel untereinander sind." },
         { "journeyMotif", "Ein wiederkehrendes Motiv verbindet die Kapitel." },
+        { "journeyEndless", "Jede Runde entwickelt sich weiter: Reihenfolge und Material ändern sich, die Reise wiederholt sich nie." },
         { "helixMode",    "Spirale: Tonleiter für den ARP. Pitch: neuer Ton pro Schritt; Rhythmic: Ton bleibt, Rhythmus wandert; Dual: zwei gespiegelte Stimmen." },
         { "helixDir",     "Ob die Helix aufwärts, abwärts, pendelnd oder zufällig läuft." },
         { "helixInt",     "Größter Schritt in Skalenstufen: 1 nur Nachbartöne, 7 bis zur Oktave." },

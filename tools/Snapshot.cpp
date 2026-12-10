@@ -1979,6 +1979,74 @@ static int runMidiTests()
         // Live = Export: Akkord 2 der zweiten Runde wie im Export-Weg (smartChordNotes)
         check (smart.size() > 5 && smart[5] == exp1, "Voicing Intelligent: live (2. Runde) = Export/Ziehen");
     }
+    // ---------------- Akkordfolge wie in Ableton: Transport steht, Taste E3 drücken/loslassen, Blockgrößen 64..1024 ----------------
+    {
+        const int nr = (int) psy::harmony::rhythmNames().size();
+        int bad = 0;
+        for (int variant = 0; variant < 5; ++variant)
+        for (int bs : { 64, 128, 256, 512, 1024 })
+            for (int rh = 0; rh < nr; ++rh)
+                for (int playing = 0; playing < 2; ++playing)
+                {
+                    FractalKeysProcessor p; p.prepareToPlay (48000.0, bs);
+                    juce::Random::getSystemRandom().setSeed (20261210);
+                    TestPlayHead ph; ph.bpm = 180.0; ph.sr = 48000.0; ph.playing = playing == 1; ph.samples = 4704000; p.setPlayHead (&ph);
+                    p.setParamIndex ("root", 0); p.setParamIndex ("scale", 14);   // C Ungarisch Moll
+                    p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+                    p.setProgression ({ { 0, true }, { 2, false }, { 3, false }, { 10, false } });
+                    p.setParamIndex ("progRhythm", rh);
+                    setFloat (p, "progThru", 0.0f);
+                    if (variant == 1)   // Einstellungen aus den Aufnahmen von Lucas
+                    {
+                        setFloat (p, "progTension", 0.3f); setFloat (p, "progChaos", 0.1f);
+                        p.setParamIndex ("progVoicing", psy::chordplus::VSmart);
+                        p.setParamIndex ("progLenMode", 2); setFloat (p, "progLenRand", 0.0f); setFloat (p, "progLenVary", 1.0f);
+                        setFloat (p, "progColor", 0.1f); setFloat (p, "progCourage", 0.25f);
+                    }
+                    if (variant == 2) setFloat (p, "progStrum", 0.5f);
+                    if (variant == 4) { setFloat (p, "progTension", 0.3f); setFloat (p, "progChaos", 0.1f); p.setParamIndex ("progVoicing", psy::chordplus::VSmart); setFloat (p, "progStrum", 0.5f); }
+                    juce::AudioBuffer<float> buf (2, bs);
+                    std::map<int, int> snd; int ons = 0;
+                    const int blocks = 48000 * 6 / bs;
+                    for (int b = 0; b < blocks; ++b)
+                    {
+                        juce::MidiBuffer midi;
+                        if (variant < 3)
+                        {
+                            if (b == blocks / 10) midi.addEvent (on (52), bs / 3);
+                            if (b == blocks / 2) midi.addEvent (off (52), bs / 2);
+                        }
+                        else
+                        {
+                            // Tippen wie auf der Computer-Tastatur: überlappende Tasten, schnelle Wiederholung, Loslassen in anderer Reihenfolge
+                            const int t = b * bs;   // Samples
+                            auto at = [&] (int smp, const juce::MidiMessage& m) { if (smp >= t && smp < t + bs) midi.addEvent (m, smp - t); };
+                            const int u = 48000 / 8;
+                            at (2 * u, on (52)); at (3 * u, on (53)); at (4 * u, off (52)); at (5 * u, on (55)); at (6 * u, off (53));
+                            at (6 * u + 10, on (52)); at (6 * u + 200, off (52)); at (7 * u, on (52)); at (9 * u, off (55)); at (10 * u, off (52));
+                            at (12 * u, on (57)); at (12 * u + 1, on (52)); at (13 * u, off (57)); at (13 * u + 1, off (52));
+                            at (20 * u, on (52)); at (20 * u + 64, off (52)); at (21 * u, on (52)); at (27 * u, off (52));
+                        }
+                        p.processBlock (buf, midi);
+                        for (const auto meta : midi)
+                        {
+                            const auto m = meta.getMessage();
+                            if (m.isNoteOn()) { ++snd[m.getNoteNumber()]; ++ons; }
+                            else if (m.isNoteOff() && snd[m.getNoteNumber()] > 0) --snd[m.getNoteNumber()];
+                        }
+                        if (playing == 1) ph.samples += bs;   // steht der Transport, bleibt die Position stehen (wie Live)
+                    }
+                    int hanging = 0; for (auto& kv : snd) hanging += kv.second;
+                    if (hanging != 0 || ons == 0)
+                    {
+                        ++bad;
+                        if (bad <= 12) std::printf ("      Variante %d Block %4d Rhythmus %2d %-26s Transport %s: %d Noten, %d haengend\n", variant, bs, rh,
+                                                    psy::harmony::rhythmNames()[(size_t) rh], playing ? "laeuft" : "steht", ons, hanging);
+                    }
+                    p.setPlayHead (nullptr);
+                }
+        check (bad == 0, "Akkordfolge wie in Ableton (Transport steht/laeuft, Bloecke 64..1024, alle Rhythmen): jede Note hat ein Note-Off");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -2186,6 +2254,16 @@ static int runBench()
         { "Bassline Preset Hi-Tech 1 (Pattern)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); }, held (54) },
         { "Lead gewuerfelt (Pattern)", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.dice(); }, held (54) },
         { "KOSMOS", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); }, held (54) },
+        { "KOSMOS Stern-Reise 1/16, Chaos 1", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
+              p.setParamIndex ("arpMuster", 6); p.setParamIndex ("journeyRate", 3); setFloat (p, "journeyChaos", 1.0f); }, held (52) },
+        { "KOSMOS Torus 1/16, Chaos/Entw./Dichte 1, Laenge 8", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
+              p.setParamIndex ("arpMuster", 2); p.setParamIndex ("mzRate", 3); setFloat (p, "mzChaos", 1.0f); setFloat (p, "mzEvo", 1.0f); setFloat (p, "mzDens", 1.0f);
+              setFloat (p, "mzLen", 8.0f); setFloat (p, "mzOct", 2.0f); }, held (52) },
+        { "KOSMOS Messiaen 1/16, Chaos/Entw./Dichte 1, Laenge 8", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
+              p.setParamIndex ("arpMuster", 5); p.setParamIndex ("mzRate", 3); setFloat (p, "mzChaos", 1.0f); setFloat (p, "mzEvo", 1.0f); setFloat (p, "mzDens", 1.0f);
+              setFloat (p, "mzLen", 8.0f); setFloat (p, "mzOct", 2.0f); }, held (52) },
+        { "KOSMOS Geometrie Rose 1/16, Chaos 1", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
+              p.setParamIndex ("arpMuster", 8); p.setParamIndex ("mzRate", 3); setFloat (p, "mzChaos", 1.0f); setFloat (p, "geoEvo", 0.92f); setFloat (p, "geoCplx", 1.0f); }, held (52) },
         { "AKKORDE mit Folge + ARP", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression (prog); setFloat (p, "arpOn", 1.0f); }, held (54) },
         { "DIALOG Gegenstimme", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModDialog); p.setParamIndex ("dlgMode", 2); }, held (54) },
         { "STIMMEN (5 Stimmen)", [] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModVoices); for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 1.0f); }, held (54) },
@@ -2570,6 +2648,21 @@ int main (int argc, char** argv)
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_29.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {   // KOSMOS Stern-Reise mit Reise 2.0 (Vielfalt, Bogen, Leitmotiv, Endlos)
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
+        setFloat (proc, "kosmosOn", 1.0f);
+        proc.setParamIndex ("arpMuster", 6);
+        setFloat (proc, "journeyVar", 0.6f); setFloat (proc, "journeyEndless", 1.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_32.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

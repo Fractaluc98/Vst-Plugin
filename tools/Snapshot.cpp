@@ -2715,6 +2715,30 @@ int main (int argc, char** argv)
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
+    {   // Generator-Infozeile mit typischen Werten (Breite der Felder prüfen)
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("mode", 2);
+        proc.dice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        NoteInfoBar* bar = nullptr;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        { for (auto* k : c.getChildren()) { if (auto* b = dynamic_cast<NoteInfoBar*> (k)) bar = b; else find (*k); } };
+        find (*ed);
+        if (bar != nullptr)
+        {
+            const char* v[] = { "14.00", "16.01", "0.0.3.119", "C#5", "127", "100 %", "100 %" };
+            for (int i = 0; i < NoteInfoBar::NumFields; ++i) bar->setValue (i, v[i]);
+            bar->setVisible (true);
+            auto area = bar->getBounds().expanded (0, 12).withX (0).withWidth (ed->getWidth());
+            auto img = ed->createComponentSnapshot (area, true, 2.0f);
+            auto f = outDir.getChildFile ("ui_34.png");
+            f.deleteFile();
+            if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+            std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+        }
+    }
     {   // MELODIE · IDEEN: 4 Ideen zu Am F C G
         FractalKeysProcessor proc;
         proc.setParamIndex ("root", 9); proc.setParamIndex ("scale", 1);

@@ -6142,15 +6142,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     auto side = rollRow.removeFromRight (150);
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
-    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (200, rollRow.getWidth() - 380), 18);
+    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (200, rollRow.getWidth() - 336), 18);
     {
         // Velocity Min / Max / Random – rechts unter der Pianoroll (wie im Cubase Drum Rack)
-        auto vr = juce::Rectangle<int> (rollRow.getRight() - 372, rollRow.getBottom() + 1, 372, 18);
-        velMinSlider.setBounds (vr.removeFromLeft (78));
+        auto vr = juce::Rectangle<int> (rollRow.getRight() - 328, rollRow.getBottom() + 1, 328, 18);
+        velMinSlider.setBounds (vr.removeFromLeft (68));
         vr.removeFromLeft (4);
-        velMaxSlider.setBounds (vr.removeFromLeft (78));
+        velMaxSlider.setBounds (vr.removeFromLeft (68));
         vr.removeFromLeft (4);
-        velRandomButton.setBounds (vr.removeFromLeft (70));
+        velRandomButton.setBounds (vr.removeFromLeft (62));
         vr.removeFromLeft (6);
         velAccentToggle.setBounds (vr);
     }
@@ -6867,7 +6867,19 @@ void FractalKeysEditor::wheelNoteEdit (int field, int segment, int steps, bool s
     psy::noteedit::adoptPlayed (p, proc.outputPattern (p), sel, field == NoteInfoBar::FVelocity, field == NoteInfoBar::FLength);   // vom angezeigten Wert aus
     int changed = 0;
     juce::String what;
-    if (field == NoteInfoBar::FLength)
+    if (field == NoteInfoBar::FStart)
+    {
+        // wie eingetippt: erste gewählte Note auf neuen Step, Auswahl gemeinsam verschieben
+        applyNoteInfo (NoteInfoBar::FStart, juce::String (sel.front() + 1 + steps));
+        return;
+    }
+    if (field == NoteInfoBar::FEnd)
+    {
+        const double sb = proc.stepLengthBeats ("patRate");
+        changed = psy::noteedit::changeLength (p, sel, steps * sb * (shift ? 0.25 : 1.0), sb);
+        what = U ("Ende ") + (steps > 0 ? "+" : "") + (shift ? juce::String (steps * 0.25, 2) : juce::String (steps)) + U (" Step");
+    }
+    else if (field == NoteInfoBar::FLength)
     {
         static const char* segNames[] = { "Takt", "Beat", "16tel", "Tick" };
         changed = psy::noteedit::changeLength (p, sel, steps * psy::noteedit::segmentBeats (segment), proc.stepLengthBeats ("patRate"));

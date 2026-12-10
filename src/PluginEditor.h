@@ -123,7 +123,7 @@ public:
         for (int i = 0; i < NumFields; ++i)
         {
             if (! val[i].getBounds().contains (pos) || val[i].isBeingEdited()) continue;
-            if (i != FLength && i != FPitch && i != FVelocity) return;   // nur Länge, Tonhöhe, Velocity
+            if (i != FStart && i != FEnd && i != FLength && i != FPitch && i != FVelocity) return;
             // eine Raste = ein Schritt; Trackpads liefern kleine Werte -> sammeln
             int steps = 0;
             const float dy = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX;
@@ -145,9 +145,9 @@ public:
         lockBtn.setTooltip (juce::String::fromUTF8 ("Skalenbindung für die Tonhöhe: an = Mausrad springt von Skalenton zu Skalenton, aus = in Halbtönen (auch Töne außerhalb der Skala). Ändert keine vorhandenen Noten."));
         lockBtn.onClick = [this] { if (onScaleLock) onScaleLock (lockBtn.getToggleState()); };
         addAndMakeVisible (lockBtn);
-        const char* names[] = { "Start", "Ende", "Länge", "Tonhöhe", "Velocity", "Wahrsch.", "Vel.-Streuung" };
-        const char* tips[] = { "Start-Step der Auswahl (verschiebt alle gewählten Noten gemeinsam)",
-                               "Ende in Steps (ändert die Länge)",
+        const char* names[] = { "Start", "Ende", "Länge", "Ton", "Vel.", "Chance", "Streu." };
+        const char* tips[] = { "Start-Step: Mausrad oder hoch/runter ziehen verschiebt die Auswahl um je einen Step. Doppelklick = eintippen.",
+                               "Ende in Steps: Mausrad oder ziehen ändert die Länge um je einen Step (Shift = Viertel-Step). Doppelklick = eintippen.",
                                "Länge wie in Cubase: Takt.Beat.16tel.Tick. Auf eine Stelle zeigen und nach oben/unten ziehen oder Mausrad (Shift = feiner). Doppelklick = eintippen.",
                                "Tonhöhe: ziehen oder Mausrad (Shift = Oktave beim Rad), Doppelklick = eintippen, z. B. F#3",
                                "Velocity 1–127: ziehen oder Mausrad (Shift = 10er-Schritte beim Rad), Doppelklick = eintippen",
@@ -161,7 +161,7 @@ public:
             name[i].setJustificationType (juce::Justification::centredRight);
             addAndMakeVisible (name[i]);
             // wie Cubase: Länge/Tonhöhe/Velocity per Ziehen (hoch = mehr) oder Mausrad, Doppelklick = eintippen
-            const bool draggable = i == FLength || i == FPitch || i == FVelocity;
+            const bool draggable = i == FStart || i == FEnd || i == FLength || i == FPitch || i == FVelocity;
             val[i].setEditable (! draggable, true, false);
             if (draggable)
             {
@@ -173,6 +173,8 @@ public:
             val[i].setColour (juce::Label::backgroundColourId, juce::Colour (0xff0d1527));
             val[i].setColour (juce::Label::outlineColourId, Design::C::borderStrong);
             val[i].setJustificationType (juce::Justification::centred);
+            val[i].setMinimumHorizontalScale (0.8f);
+            val[i].setBorderSize (juce::BorderSize<int> (0, 2, 0, 2));
             val[i].setTooltip (juce::String::fromUTF8 (tips[i]));
             val[i].onTextChange = [this, i] { if (onEdit && ! updating) onEdit (i, val[i].getText()); };
             addAndMakeVisible (val[i]);
@@ -181,7 +183,7 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         dragField = -1;
-        for (int i : { (int) FLength, (int) FPitch, (int) FVelocity })
+        for (int i : { (int) FStart, (int) FEnd, (int) FLength, (int) FPitch, (int) FVelocity })
             if (e.eventComponent == &val[i] && ! val[i].isBeingEdited())
             {
                 dragField = i;
@@ -197,11 +199,11 @@ public:
         const float y = e.getEventRelativeTo (this).position.y;
         dragAccum += dragLastY - y;            // nach oben ziehen = größer (wie Cubase)
         dragLastY = y;
-        const float px = e.mods.isShiftDown() ? 14.0f : 6.0f;   // Shift = feiner
+        const float px = (dragField == FStart || dragField == FEnd ? 12.0f : 6.0f) * (e.mods.isShiftDown() ? 2.5f : 1.0f);   // Shift = feiner
         int steps = 0;
         while (dragAccum >= px) { ++steps; dragAccum -= px; }
         while (dragAccum <= -px) { --steps; dragAccum += px; }
-        if (steps != 0) onWheel (dragField, dragSeg, steps, false);
+        if (steps != 0) onWheel (dragField, dragSeg, steps, dragField == FEnd && e.mods.isShiftDown());
     }
     void mouseUp (const juce::MouseEvent&) override
     {
@@ -216,16 +218,26 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        lockBtn.setBounds (r.removeFromLeft (52).reduced (1, 0));
+        lockBtn.setBounds (r.removeFromLeft (48).reduced (1, 0));
         r.removeFromLeft (4);
-        const int w = r.getWidth() / NumFields;
+        // Länge bekommt am meisten Platz (Takt.Beat.16tel.Tick soll ganz lesbar und gut greifbar sein)
+        static const float weight[NumFields] = { 0.95f, 0.95f, 1.9f, 0.8f, 0.7f, 1.1f, 1.1f };
+        float total = 0.0f;
+        int nameW[NumFields], namesTotal = 0;
         for (int i = 0; i < NumFields; ++i)
         {
-            auto c = r.removeFromLeft (w).reduced (2, 0);
-            const int nw = i == FVelVar ? 70 : 46;
-            name[i].setBounds (c.removeFromLeft (std::min (nw, c.getWidth() / 2)));
+            total += weight[i];
+            nameW[i] = juce::roundToInt (juce::GlyphArrangement::getStringWidth (name[i].getFont(), name[i].getText())) + 12;
+            namesTotal += nameW[i] + 3;
+        }
+        const int valSpace = std::max (0, r.getWidth() - namesTotal - NumFields * 4);
+        for (int i = 0; i < NumFields; ++i)
+        {
+            const int vw = juce::roundToInt ((float) valSpace * weight[i] / total);
+            auto c = r.removeFromLeft (nameW[i] + 3 + vw + 4);
+            name[i].setBounds (c.removeFromLeft (nameW[i]));
             c.removeFromLeft (3);
-            val[i].setBounds (c);
+            val[i].setBounds (c.withTrimmedRight (4));
         }
     }
 private:

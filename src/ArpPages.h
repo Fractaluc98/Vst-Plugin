@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "FractalArt.h"
 #include "Design.h"
+#include "core/ChordScore.h"
 #include <cmath>
 
 namespace ArpLook
@@ -1179,6 +1180,23 @@ private:
         m.addSectionHeader (juce::String::fromUTF8 (psy::chordName (prog[(size_t) k]).c_str()));
         m.addItem (1, prog[(size_t) k].locked ? juce::String::fromUTF8 ("Entsperren") : juce::String::fromUTF8 ("Sperren (LOCK)"));
         m.addItem (2, juce::String::fromUTF8 ("Durch verwandten Akkord ersetzen"));
+        // Passende Alternativen (ChordScore): beste Ersatzakkorde zwischen Vorgänger und Nachfolger, mit Begründung.
+        // Die Folge läuft in Schleife, daher ist der Vorgänger des ersten Akkords der letzte (und umgekehrt).
+        const auto alts = alternativesFor (prog, k);
+        {
+            juce::PopupMenu am;
+            static const char* fn[] = { "Tonika", "Subdominante", "Dominante", "chromatisch" };
+            for (size_t i = 0; i < alts.size(); ++i)
+            {
+                const auto& w = alts[i].why;
+                juce::String t = juce::String::fromUTF8 (psy::chordName (alts[i].chord).c_str()) + "   ";
+                t << w.common << juce::String::fromUTF8 (" gemeinsame Töne · Stimmführung ") << w.leading
+                  << juce::String::fromUTF8 (" HT · ") << juce::String::fromUTF8 (fn[(int) w.func]);
+                if (w.fit < 0.999f) t << juce::String::fromUTF8 (" · leitfremd");
+                am.addItem (100 + (int) i, t);
+            }
+            m.addSubMenu (juce::String::fromUTF8 ("Passende Alternativen"), am, ! alts.empty());
+        }
         for (int l : { 0, 5, 1, 6, 2, 7, 3, 4 })   // der Länge nach sortiert (Codes 5..7 sind neu)
             len.addItem (10 + l, juce::String::fromUTF8 (psy::harmony::lenNames()[(size_t) l]), true, prog[(size_t) k].len == l);
         m.addSubMenu (juce::String::fromUTF8 ("Länge"), len);
@@ -1202,6 +1220,18 @@ private:
                 c = one[0];
             }
             else if (r == 3) p.erase (p.begin() + k);
+            else if (r >= 100)
+            {
+                const auto alts = alternativesFor (p, k);   // gleiche Berechnung wie im Menü (deterministisch)
+                const size_t i = (size_t) (r - 100);
+                if (i < alts.size())
+                {
+                    const bool lk = c.locked; const int ln = c.len;
+                    c = alts[i].chord; c.locked = lk; c.len = ln;
+                    if (onInfo) onInfo (juce::String::fromUTF8 ("Ersetzt durch ") + juce::String::fromUTF8 (psy::chordName (c).c_str())
+                                        + juce::String::fromUTF8 (" (beste Bewertung an dieser Stelle: ") + juce::String (i + 1) + ")");
+                }
+            }
             else if (r >= 10 && r < 20) c.len = r - 10;
             else if (r >= 20)
             {
@@ -1211,6 +1241,19 @@ private:
             proc.setProgression (p);
             repaint();
         });
+    }
+    std::vector<psy::chordscore::Candidate> alternativesFor (const std::vector<psy::Chord>& prog, int k) const
+    {
+        if (k < 0 || k >= (int) prog.size()) return {};
+        const auto key = proc.currentKey();
+        int scaleMask = 0;
+        for (int st : key.steps()) scaleMask |= 1 << psy::posMod (key.root + st, 12);
+        psy::chordscore::Weights w;
+        w.surprise = proc.value ("progSurprise"); w.colour = proc.value ("progColor"); w.courage = proc.value ("progCourage");
+        const int n = (int) prog.size();
+        const psy::Chord* prev = n > 1 ? &prog[(size_t) ((k + n - 1) % n)] : nullptr;
+        const psy::Chord* next = n > 1 ? &prog[(size_t) ((k + 1) % n)] : nullptr;
+        return psy::chordscore::alternatives (prev, prog[(size_t) k], next, scaleMask, key.root, w, 8);
     }
 public:
 

@@ -26,6 +26,7 @@
 #include "core/EngineApi.h"
 #include "core/Motif.h"
 #include "core/SmartVoicing.h"
+#include "core/MelodyIdeas.h"
 #include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
@@ -342,6 +343,21 @@ public:
     std::vector<int> smartChordNotes (int idx, int transpose) const;      // Voicing „Intelligent“ ohne laufende Wiedergabe
     psy::smartvoicing::Settings smartVoicingSettings() const;
     static int smartPcs (const std::vector<int>& notes, int rootPc, int* pcs);
+    // ---- Melodie-Seite IDEEN (GUI-Thread) ----
+    std::vector<psy::ideas::Idea> ideas;             // 4 Plätze
+    std::array<bool, 4> ideaFav {};
+    int ideaSel = 0;
+    uint32_t ideaSeedCounter = 0;
+    std::atomic<int> ideaUiVersion { 0 };
+    void ideasGenerate();
+    void ideasVary();
+    void ideasSelect (int i);
+    void ideasToggleFav (int i);
+    void ideasPublish();
+    void ideasRestore();
+    juce::File ideasWriteMidi (int i, bool withChords);
+    void ideaInputs (std::vector<psy::Chord>& prog, std::vector<double>& lens) const;
+    psy::ideas::Settings ideaSettings (uint32_t seed) const;
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();
@@ -645,6 +661,14 @@ private:
     std::array<VoicePtrs, 5> voicePtr {};
     // Modus „Akkorde“ mit Stimmführung: zuletzt gespielte Lage (Audio-Thread, feste Größe)
     std::array<int, 8> chordLeadPrev {};
+    // IDEEN vorhören (Audio-Thread): feste Puffer
+    struct IdeaNoteRt { double start = 0.0, len = 0.5; int pitch = 60; float vel = 0.8f; };
+    struct IdeaChordRt { double start = 0.0, len = 4.0; std::array<int, 6> pitch {}; int count = 0; };
+    struct IdeaRt { std::array<IdeaNoteRt, 256> notes {}; int n = 0; std::array<IdeaChordRt, 64> chords {}; int nc = 0; double lengthBeats = 0.0; int version = 0; };
+    psy::Exchange<IdeaRt> ideaToAudio;
+    int ideaPubVersion = 0;
+    bool ideaRunning = false, ideaRestart = false; int ideaVersion = -1, ideaNoteNext = 0, ideaChordNext = 0; double ideaLoopStart = 0.0;
+    void runIdeas (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
     // Melody 2.0 C1 live: Motiv-Gedächtnis aus dem Spiel (nur Anzeige, Audio-Thread, feste Größe)
     psy::motif::Memory motMem;
     std::array<int64_t, psy::motif::kMaxNotes> motStart {};

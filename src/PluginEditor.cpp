@@ -1723,6 +1723,23 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     melodyPageBtn.onClick = [this] { setPage (10); };
     addAndMakeVisible (melodyPageBtn);
     stimmeView = std::make_unique<StimmeView> (proc);
+    ideasView = std::make_unique<IdeasView> (proc);
+    addChildComponent (*ideasView);
+    melShowIdeas = (bool) proc.apvts.state.getProperty ("melIdeasView", false);
+    for (auto* b : { &melViewPlay, &melViewIdeas })
+    {
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb48cff));
+        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        addChildComponent (*b);
+    }
+    melViewPlay.setButtonText (U ("SPIELEN"));
+    melViewIdeas.setButtonText (U ("IDEEN"));
+    melViewPlay.setTooltip (U ("Melodie live spielen: Eingabe, Intelligenz, Kombination, Stimme."));
+    melViewIdeas.setTooltip (U ("4 Melodie-Ideen zur Akkordfolge erzeugen, vorhören, variieren und in die DAW ziehen."));
+    auto setView = [this] (bool ideas) { melShowIdeas = ideas; proc.apvts.state.setProperty ("melIdeasView", ideas, nullptr); resized(); pageBg.repaint(); repaint(); };
+    melViewPlay.onClick = [setView] { setView (false); };
+    melViewIdeas.onClick = [setView] { setView (true); };
     addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
@@ -3697,6 +3714,8 @@ void FractalKeysEditor::layoutDock()
     for (auto& r : melPanels) r = {};
     if (stimmeView != nullptr) stimmeView->setVisible (false);
     melInterpretBtn.setVisible (false);
+    if (ideasView != nullptr) ideasView->setVisible (false);
+    melViewPlay.setVisible (false); melViewIdeas.setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -3999,7 +4018,28 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
     }
     else if (which == 6)
     {
-        // MELODIE: Eingabe · Kombination/Ausgabe · Export · Live
+        // MELODIE: Umschalter SPIELEN | IDEEN, darunter Eingabe · Kombination/Ausgabe · Export · Live (bzw. die Ideen)
+        {
+            auto sw = area.removeFromTop (28);
+            melViewPlay.setBounds (sw.removeFromLeft (130));
+            sw.removeFromLeft (6);
+            melViewIdeas.setBounds (sw.removeFromLeft (130));
+            melViewPlay.setToggleState (! melShowIdeas, juce::dontSendNotification);
+            melViewIdeas.setToggleState (melShowIdeas, juce::dontSendNotification);
+            for (auto* b : { &melViewPlay, &melViewIdeas }) { b->setVisible (true); front (b); }
+            area.removeFromTop (6);
+        }
+        if (melShowIdeas)
+        {
+            for (auto& mp : melPanels) mp = {};
+            ideasView->setBounds (area);
+            ideasView->setVisible (true);
+            front (ideasView.get());
+            if (stimmeView != nullptr) stimmeView->setVisible (false);
+            for (auto* id : { "meInMode", "meIntel", "meProfile", "meStrength", "meCourage", "meOrigVel", "meGenVel", "meGenOct", "meSeed" }) showCtrl (id, false);
+            dragBox.setVisible (false); saveButton.setVisible (false); melInterpretBtn.setVisible (false);
+            return;
+        }
         auto top = area.removeFromTop (196);
         melPanels[0] = top.removeFromLeft (360); top.removeFromLeft (6);
         melPanels[1] = top.removeFromLeft (440); top.removeFromLeft (6);

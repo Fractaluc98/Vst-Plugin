@@ -2047,6 +2047,69 @@ static int runMidiTests()
                 }
         check (bad == 0, "Akkordfolge wie in Ableton (Transport steht/laeuft, Bloecke 64..1024, alle Rhythmen): jede Note hat ein Note-Off");
     }
+    // ---------------- MELODIE · IDEEN: Vorhören = genau die gewählte Idee (+ Akkorde), Loslassen beendet ----------------
+    {
+        FractalKeysProcessor p; fresh (p);
+        TestPlayHead ph; ph.bpm = 120.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+        p.setParamIndex ("root", 9); p.setParamIndex ("scale", 1);
+        p.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
+        p.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        p.ideasGenerate();
+        p.ideasSelect (2);
+        setFloat (p, "ideaPlay", 1.0f); setFloat (p, "ideaChords", 0.0f);
+        juce::AudioBuffer<float> buf (2, 512);
+        const double bpb = 512.0 / 48000.0 * 120.0 / 60.0;
+        const auto& idea = p.ideas[2];
+        std::vector<std::pair<double, int>> got; std::map<int, int> snd; double startBeat = -1.0;
+        const int blocks = (int) std::ceil (idea.lengthBeats / bpb) + 40;
+        for (int b = 0; b < blocks + 200; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 10) { midi.addEvent (on (57), 0); startBeat = b * bpb; }
+            if (b == blocks) midi.addEvent (off (57), 0);
+            p.processBlock (buf, midi);
+            for (const auto meta : midi)
+            {
+                const auto m = meta.getMessage();
+                if (m.isNoteOn()) { got.push_back ({ b * bpb + meta.samplePosition / 512.0 * bpb - startBeat, m.getNoteNumber() }); ++snd[m.getNoteNumber()]; }
+                else if (m.isNoteOff() && snd[m.getNoteNumber()] > 0) --snd[m.getNoteNumber()];
+            }
+            ph.samples += 512;
+        }
+        p.setPlayHead (nullptr);
+        bool same = got.size() >= idea.notes.size();
+        for (size_t i = 0; same && i < idea.notes.size(); ++i)
+            same = got[i].second == idea.notes[i].pitch && std::abs (got[i].first - idea.notes[i].start) < 0.03;
+        int hanging = 0; for (auto& kv : snd) hanging += kv.second;
+        bool keyHeard = false; for (auto& gnt : got) keyHeard |= gnt.second == 57 && false;
+        std::printf ("      Ideen-Vorhoeren: %zu Noten der Idee, %zu gespielt bis Loslassen, haengend %d\n", idea.notes.size(), got.size(), hanging);
+        check (same, "Ideen vorhoeren: gehaltene Taste spielt genau die gewaehlte Idee (Ton und Zeit)");
+        check (hanging == 0, "Ideen vorhoeren: nach dem Loslassen klingt nichts nach");
+        (void) keyHeard;
+        // mit Akkorden: zusätzliche Akkordtöne am Anfang jedes Akkords
+        FractalKeysProcessor q; fresh (q);
+        TestPlayHead qh; qh.bpm = 120.0; qh.sr = 48000.0; q.setPlayHead (&qh);
+        q.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
+        q.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        q.ideasGenerate();
+        setFloat (q, "ideaPlay", 1.0f); setFloat (q, "ideaChords", 1.0f);
+        int onsQ = 0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 10) midi.addEvent (on (57), 0);
+            q.processBlock (buf, midi);
+            for (const auto meta : midi) onsQ += meta.getMessage().isNoteOn() ? 1 : 0;
+            qh.samples += 512;
+        }
+        q.setPlayHead (nullptr);
+        check (onsQ >= (int) q.ideas[0].notes.size() + 4 * 3, "Ideen vorhoeren mit Akkorden: Melodie + Akkorde (je Akkord mind. 3 Toene)");
+        // ziehen: MIDI-Datei mit Melodie (und Akkorden)
+        const auto f = q.ideasWriteMidi (0, true);
+        juce::MidiFile mf; int tracks = 0;
+        if (juce::FileInputStream in (f); in.openedOk() && mf.readFrom (in)) tracks = mf.getNumTracks();
+        check (f.existsAsFile() && tracks >= 2, "Idee in die DAW ziehen: MIDI-Datei mit Melodie- und Akkord-Spur");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -2648,6 +2711,23 @@ int main (int argc, char** argv)
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_29.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {   // MELODIE · IDEEN: 4 Ideen zu Am F C G
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("root", 9); proc.setParamIndex ("scale", 1);
+        proc.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
+        proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        proc.apvts.state.setProperty ("melIdeasView", true, nullptr);
+        proc.ideasGenerate();
+        proc.ideasToggleFav (1);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_33.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

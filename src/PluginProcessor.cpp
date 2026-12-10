@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "core/VoiceLead.h"
 #include "core/SmartVoicing.h"
+#include "core/MelodyIdeas.h"
 #include "core/PhraseConvert.h"
 #include <juce_audio_formats/juce_audio_formats.h>   // Voice-to-Melody: WAV/AIFF/FLAC lesen, FLAC fürs Projekt
 #include "PluginEditor.h"
@@ -560,6 +561,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("progVColor", "Akkorde: Voicing-Farbe", 0.0f, 1.0f, 0.5f);
     real ("progVWidth", "Akkorde: Voicing-Breite", 0.0f, 1.0f, 0.3f);
     real ("progVSmooth", "Akkorde: Voicing-Glätte", 0.0f, 1.0f, 0.7f);
+    // ---- Melodie-Seite „IDEEN“ (4 Ideen zur Akkordfolge), hinten angehängt; Vorhören standardmäßig aus ----
+    choice ("ideaStyle", "Ideen: Stil", toSA (psy::ideas::styleNames()), 1);
+    real ("ideaTension", "Ideen: Spannung", 0.0f, 1.0f, 0.3f);
+    integer ("ideaOct", "Ideen: Oktave", -2, 2, 0);
+    boolean ("ideaChords", "Ideen: Akkorde mithören", true);
+    boolean ("ideaPlay", "Ideen: Vorhören (Taste halten)", false);
 
     return l;
 }
@@ -5111,6 +5118,12 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
+    if (melodyActive() && flag ("ideaPlay"))
+    {
+        // IDEEN vorhören: die Taste startet nur die gewählte Idee (keine eigene Note, keine Live-Melodie)
+        if (wasEmpty) ideaRestart = true;
+        return;
+    }
     if (melodyActive())
     {
         // MELODIE: eigene Verarbeitung – Original durchlassen, unterdrücken oder ergänzen (je nach Eingabemodus)
@@ -5230,12 +5243,186 @@ void FractalKeysProcessor::updateDetectedChord()
     chordQuality = r.quality; chordBass = r.bass; chordInv = r.inversion; chordRoot = r.root;
 }
 
+// ---------------------------------------------------------------- Melodie-Seite IDEEN
+// Audio-Thread: gewählte Idee (und auf Wunsch die Akkorde) in Schleife spielen, solange eine Taste gehalten wird.
+// Nur feste Puffer (IdeaRt über Exchange), Noten mit fester Länge über seqNoteOn.
+void FractalKeysProcessor::runIdeas (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& I = ideaToAudio.read();
+    if (held.empty() || I.n == 0 || I.lengthBeats <= 0.0) { ideaRunning = false; return; }
+    if (! ideaRunning || ideaRestart || I.version != ideaVersion)
+    {
+        if (! ideaRunning || ideaRestart) ideaLoopStart = beatFrom;   // neu: ab jetzt; Wechsel der Idee: Position bleibt
+        ideaRunning = true; ideaRestart = false; ideaVersion = I.version;
+        // Zeiger an die aktuelle Stelle der Schleife setzen
+        const double rel = std::fmod (std::max (0.0, beatFrom - ideaLoopStart), I.lengthBeats);
+        ideaLoopStart = beatFrom - rel;
+        ideaNoteNext = 0; while (ideaNoteNext < I.n && I.notes[(size_t) ideaNoteNext].start < rel - 1e-9) ++ideaNoteNext;
+        ideaChordNext = 0; while (ideaChordNext < I.nc && I.chords[(size_t) ideaChordNext].start < rel - 1e-9) ++ideaChordNext;
+    }
+    const int oct = 12 * juce::jlimit (-2, 2, param ("ideaOct"));
+    const bool chords = flag ("ideaChords");
+    auto sampleAt = [&] (double at) { return juce::jlimit (sampleFrom, sampleFrom + (int) std::ceil ((beatTo - beatFrom) * spb) - 1,
+                                                           sampleFrom + (int) std::lround ((at - beatFrom) * spb)); };
+    for (int guard = 0; guard < 512; ++guard)
+    {
+        if (ideaNoteNext >= I.n && (! chords || ideaChordNext >= I.nc)) { ideaLoopStart += I.lengthBeats; ideaNoteNext = 0; ideaChordNext = 0; }
+        const double tn = ideaNoteNext < I.n ? ideaLoopStart + I.notes[(size_t) ideaNoteNext].start : 1e18;
+        const double tc = (chords && ideaChordNext < I.nc) ? ideaLoopStart + I.chords[(size_t) ideaChordNext].start : 1e18;
+        const double at = std::min (tn, tc);
+        if (at >= beatTo) break;
+        if (tc <= tn)
+        {
+            const auto& c = I.chords[(size_t) ideaChordNext++];
+            if (at >= beatFrom - 1e-9)
+                for (int k = 0; k < c.count; ++k) seqNoteOn (c.pitch[(size_t) k], 0.55f, c.len * spb * 0.98, sampleAt (at), channel);
+        }
+        else
+        {
+            const auto& n = I.notes[(size_t) ideaNoteNext++];
+            if (at >= beatFrom - 1e-9) seqNoteOn (juce::jlimit (0, 127, n.pitch + oct), n.vel, n.len * spb, sampleAt (at), channel);
+        }
+    }
+}
+
+void FractalKeysProcessor::ideaInputs (std::vector<psy::Chord>& prog, std::vector<double>& lens) const
+{
+    prog = getProgression();
+    lens.clear();
+    if (prog.empty()) return;
+    std::array<double, maxProg> l {};
+    const int m = psy::chordplus::computeLens (prog, lenSettings(), 0, l);
+    for (int i = 0; i < (int) prog.size(); ++i) lens.push_back (i < m && l[(size_t) i] > 0.0 ? l[(size_t) i] : 4.0);
+}
+
+psy::ideas::Settings FractalKeysProcessor::ideaSettings (uint32_t seed) const
+{
+    psy::ideas::Settings s;
+    s.style = param ("ideaStyle");
+    s.tension = value ("ideaTension");
+    s.seed = seed;
+    return s;
+}
+
+void FractalKeysProcessor::ideasGenerate()
+{
+    std::vector<psy::Chord> prog; std::vector<double> lens;
+    ideaInputs (prog, lens);
+    const auto key = currentKey();
+    ideaSeedCounter += 7;
+    auto set = psy::ideas::generateSet (prog, lens, key, ideaSettings (ideaSeedCounter), 4);
+    if (ideas.size() < 4) { ideas.resize (4); ideaFav = {}; }
+    size_t k = 0;
+    for (int i = 0; i < 4; ++i)
+        if (! ideaFav[(size_t) i] && k < set.size()) ideas[(size_t) i] = set[k++];   // gemerkte Ideen (Stern) bleiben
+    if (ideaSel < 0 || ideaSel > 3) ideaSel = 0;
+    ideasPublish();
+}
+
+void FractalKeysProcessor::ideasVary()
+{
+    if (ideaSel < 0 || ideaSel >= (int) ideas.size() || ideas[(size_t) ideaSel].notes.empty()) return;
+    std::vector<psy::Chord> prog; std::vector<double> lens;
+    ideaInputs (prog, lens);
+    ideas[(size_t) ideaSel] = psy::ideas::vary (ideas[(size_t) ideaSel], prog, lens, currentKey(), 0.35f, ++ideaSeedCounter);
+    ideasPublish();
+}
+
+void FractalKeysProcessor::ideasSelect (int i) { if (i >= 0 && i < (int) ideas.size()) { ideaSel = i; ideasPublish(); } }
+void FractalKeysProcessor::ideasToggleFav (int i) { if (i >= 0 && i < 4) { ideaFav[(size_t) i] = ! ideaFav[(size_t) i]; ideasPublish(); } }
+
+// gewählte Idee + Akkorde (Grundstellung wie im Export) an den Audio-Thread und in den Projekt-Zustand
+void FractalKeysProcessor::ideasPublish()
+{
+    IdeaRt rt;
+    if (ideaSel >= 0 && ideaSel < (int) ideas.size())
+    {
+        const auto& idea = ideas[(size_t) ideaSel];
+        for (const auto& n : idea.notes)
+            if (rt.n < (int) rt.notes.size()) rt.notes[(size_t) rt.n++] = { n.start, n.len, n.pitch, n.vel };
+        rt.lengthBeats = idea.lengthBeats;
+        std::vector<psy::Chord> prog; std::vector<double> lens;
+        ideaInputs (prog, lens);
+        double t = 0.0;
+        const int transpose = (baseOctave() - 3) * 12;
+        while (! prog.empty() && t < rt.lengthBeats - 1e-9 && rt.nc < (int) rt.chords.size())
+            for (size_t i = 0; i < prog.size() && t < rt.lengthBeats - 1e-9 && rt.nc < (int) rt.chords.size(); ++i)
+            {
+                auto& c = rt.chords[(size_t) rt.nc++];
+                c.start = t; c.len = std::min (lens[i], rt.lengthBeats - t);
+                const auto notes = psy::harmony::voiceLead (prog[i], {}, 57 + transpose - 12);
+                c.count = 0;
+                for (int x : notes) if (c.count < (int) c.pitch.size()) c.pitch[(size_t) c.count++] = juce::jlimit (0, 127, x);
+                t += lens[i];
+            }
+    }
+    rt.version = ++ideaPubVersion;
+    ideaToAudio.publish (rt);
+    // Zustand speichern: je Idee „Stil;Seed;Länge;fav|start,len,pitch,vel …“
+    juce::StringArray slots;
+    for (size_t i = 0; i < ideas.size(); ++i)
+    {
+        juce::String sl; sl << ideas[i].style << ";" << (juce::int64) ideas[i].seed << ";" << ideas[i].lengthBeats << ";" << (ideaFav[i] ? 1 : 0) << "|";
+        for (auto& n : ideas[i].notes) sl << n.start << "," << n.len << "," << n.pitch << "," << n.vel << " ";
+        slots.add (sl.trim());
+    }
+    apvts.state.setProperty ("ideas", slots.joinIntoString ("#"), nullptr);
+    apvts.state.setProperty ("ideaSel", ideaSel, nullptr);
+    apvts.state.setProperty ("ideaSeed", (juce::int64) ideaSeedCounter, nullptr);
+    ++ideaUiVersion;
+}
+
+void FractalKeysProcessor::ideasRestore()
+{
+    ideas.clear(); ideaFav = {};
+    const auto all = apvts.state.getProperty ("ideas").toString();
+    if (all.isNotEmpty())
+    {
+        auto slots = juce::StringArray::fromTokens (all, "#", "");
+        for (int i = 0; i < slots.size() && i < 4; ++i)
+        {
+            psy::ideas::Idea idea;
+            const auto head = juce::StringArray::fromTokens (slots[i].upToFirstOccurrenceOf ("|", false, false), ";", "");
+            if (head.size() >= 4) { idea.style = head[0].getIntValue(); idea.seed = (uint32_t) head[1].getLargeIntValue(); idea.lengthBeats = head[2].getDoubleValue(); ideaFav[(size_t) i] = head[3].getIntValue() != 0; }
+            for (auto& tok : juce::StringArray::fromTokens (slots[i].fromFirstOccurrenceOf ("|", false, false), " ", ""))
+            {
+                const auto f = juce::StringArray::fromTokens (tok, ",", "");
+                if (f.size() >= 4) idea.notes.push_back ({ f[0].getDoubleValue(), f[1].getDoubleValue(), f[2].getIntValue(), (float) f[3].getDoubleValue() });
+            }
+            ideas.push_back (idea);
+        }
+    }
+    ideaSel = (int) apvts.state.getProperty ("ideaSel", 0);
+    ideaSeedCounter = (uint32_t) (juce::int64) apvts.state.getProperty ("ideaSeed", 0);
+    ideasPublish();
+}
+
+juce::File FractalKeysProcessor::ideasWriteMidi (int i, bool withChords)
+{
+    if (i < 0 || i >= (int) ideas.size() || ideas[(size_t) i].notes.empty()) return {};
+    const int oct = 12 * juce::jlimit (-2, 2, param ("ideaOct"));
+    std::vector<NoteEvent> mel, ch;
+    for (auto& n : ideas[(size_t) i].notes) mel.push_back ({ n.start, n.len, juce::jlimit (0, 127, n.pitch + oct), n.vel });
+    if (withChords)
+    {
+        const auto& rt = ideaToAudio.read();   // gleiche Akkorde wie beim Vorhören (nur für die gewählte Idee aktuell)
+        if (i == ideaSel)
+            for (int k = 0; k < rt.nc; ++k)
+                for (int j = 0; j < rt.chords[(size_t) k].count; ++j)
+                    ch.push_back ({ rt.chords[(size_t) k].start, rt.chords[(size_t) k].len * 0.98, rt.chords[(size_t) k].pitch[(size_t) j], 0.6f });
+    }
+    std::vector<std::pair<juce::String, std::vector<NoteEvent>>> tracks { { "Idee " + juce::String (i + 1), mel } };
+    if (! ch.empty()) tracks.push_back ({ "Akkorde", ch });
+    return writeTracksFile (tracks, "FractalKeys Idee " + juce::String (i + 1), { param ("channel"), param ("channel") });
+}
+
 void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
                                      bool hostPlaying, int mode, int channel)
 {
     if (beatTo <= beatFrom) return;
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
+    if (melodyActive() && flag ("ideaPlay")) { runIdeas (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (melodyActive())   // MELODIE: alles passiert beim Anschlag (keine zeitgesteuerten Noten, keine Latenz)
     {
         // Motiv-Anzeige: nach 1/2 Schlag Pause ohne Taste gilt das Motiv als fertig (nur Anzeige, keine Noten)
@@ -6353,6 +6540,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         {
             setProgression (progressionFromString (state.getProperty ("prog").toString()));
         }
+        ideasRestore();   // Melodie-Ideen (falls im Projekt gespeichert)
         Pattern p;
         if (Pattern::deserialise (pat, p))
         {

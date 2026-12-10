@@ -148,9 +148,9 @@ public:
         const char* names[] = { "Start", "Ende", "Länge", "Tonhöhe", "Velocity", "Wahrsch.", "Vel.-Streuung" };
         const char* tips[] = { "Start-Step der Auswahl (verschiebt alle gewählten Noten gemeinsam)",
                                "Ende in Steps (ändert die Länge)",
-                               "Länge in Steps",
-                               "Tonhöhe, z. B. F#3 (rastet auf die Skala ein)",
-                               "Velocity 1–127",
+                               "Länge wie in Cubase: Takt.Beat.16tel.Tick. Auf eine Stelle zeigen und nach oben/unten ziehen oder Mausrad (Shift = feiner). Doppelklick = eintippen.",
+                               "Tonhöhe: ziehen oder Mausrad (Shift = Oktave beim Rad), Doppelklick = eintippen, z. B. F#3",
+                               "Velocity 1–127: ziehen oder Mausrad (Shift = 10er-Schritte beim Rad), Doppelklick = eintippen",
                                "Play Probability: wie oft die Note spielt (100 % = immer). Beim MIDI-Export einmal ausgewürfelt.",
                                "Velocity Variance: zufällige Lautstärke-Streuung um den Wert (0 % = fest)" };
         for (int i = 0; i < NumFields; ++i)
@@ -160,7 +160,14 @@ public:
             name[i].setColour (juce::Label::textColourId, Design::C::textDim);
             name[i].setJustificationType (juce::Justification::centredRight);
             addAndMakeVisible (name[i]);
-            val[i].setEditable (true, true, false);
+            // wie Cubase: Länge/Tonhöhe/Velocity per Ziehen (hoch = mehr) oder Mausrad, Doppelklick = eintippen
+            const bool draggable = i == FLength || i == FPitch || i == FVelocity;
+            val[i].setEditable (! draggable, true, false);
+            if (draggable)
+            {
+                val[i].addMouseListener (this, false);
+                val[i].setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+            }
             val[i].setFont (juce::FontOptions (11.5f, juce::Font::bold));
             val[i].setColour (juce::Label::textColourId, Design::C::text);
             val[i].setColour (juce::Label::backgroundColourId, juce::Colour (0xff0d1527));
@@ -170,6 +177,36 @@ public:
             val[i].onTextChange = [this, i] { if (onEdit && ! updating) onEdit (i, val[i].getText()); };
             addAndMakeVisible (val[i]);
         }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragField = -1;
+        for (int i : { (int) FLength, (int) FPitch, (int) FVelocity })
+            if (e.eventComponent == &val[i] && ! val[i].isBeingEdited())
+            {
+                dragField = i;
+                dragSeg = i == FLength ? segmentAt (val[i], e.getEventRelativeTo (&val[i]).getPosition().x) : 3;
+                dragLastY = e.getEventRelativeTo (this).position.y;
+                dragAccum = 0.0f;
+                if (onWheel) val[i].setColour (juce::Label::outlineColourId, Design::C::accent);
+            }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragField < 0 || ! onWheel) return;
+        const float y = e.getEventRelativeTo (this).position.y;
+        dragAccum += dragLastY - y;            // nach oben ziehen = größer (wie Cubase)
+        dragLastY = y;
+        const float px = e.mods.isShiftDown() ? 14.0f : 6.0f;   // Shift = feiner
+        int steps = 0;
+        while (dragAccum >= px) { ++steps; dragAccum -= px; }
+        while (dragAccum <= -px) { --steps; dragAccum += px; }
+        if (steps != 0) onWheel (dragField, dragSeg, steps, false);
+    }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (dragField >= 0) val[dragField].setColour (juce::Label::outlineColourId, Design::C::borderStrong);
+        dragField = -1;
     }
     void setValue (int i, const juce::String& t)
     {
@@ -213,6 +250,8 @@ private:
     juce::TextButton lockBtn;
     float wheelAccum = 0.0f;
     bool updating = false;
+    int dragField = -1, dragSeg = 3;
+    float dragLastY = 0.0f, dragAccum = 0.0f;
 };
 
 // ---------------------------------------------------------------------------

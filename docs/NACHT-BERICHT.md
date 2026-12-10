@@ -14,6 +14,10 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 | `feature/akkord-tempo` | dev/engine `5b7a299` | Folge halb/doppelt so schnell | in dev/engine übernommen (`14c55b1`) |
 | `feature/akkord-ziehen` | dev/engine `14c55b1` | Einzelnen Akkord in die DAW ziehen | in dev/engine übernommen (`ef984a9`) |
 | `feature/b4-midi-interpretieren` | dev/engine `b72d2fa` | Phase B4: MIDI-Datei interpretieren | in dev/engine übernommen (`048ac0a`) |
+| `feature/akkord-einfuegen` | dev/engine `bdc0d77` | Akkord dahinter einfügen | in dev/engine übernommen (`0ac0a50`) |
+| `feature/folge-erklaeren` | dev/engine `0ac0a50` | Folge erklären | in dev/engine übernommen (`3e55c21`) |
+| `feature/melody2-c2` | dev/engine `3e55c21` | Melody 2.0 C2: Motiv-Umformungen | in dev/engine übernommen (`32d0d79`) |
+| `feature/dialog-motiv-antwort` | dev/engine `32d0d79` | DIALOG: Motiv-Antwort (C3) | in dev/engine übernommen (`e45ccee`) |
 | `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
@@ -75,6 +79,18 @@ Akkord in der Folge anfassen und ziehen → MIDI-Datei nur mit diesem Akkord (T�
 ## Paket 11 – Phase B4, erste Ausbaustufe: MIDI-Datei interpretieren
 Melodie-Seite, Bereich Export: **„MIDI-Datei interpretieren …“** → Datei wählen → höchste Linie wird zur Melodie (Kern `phrase::skylineMelody`, Begleitung bleibt draußen) → Melodie-Engine mit den aktuellen Einstellungen → neue Datei **neben der Quelle**: „<Name> (FractalKeys <Profil>).mid“ mit zwei Spuren (Original, Ergebnis). Es wird nichts überschrieben. Tests: `skyline_test`, MIDI-Test (16/16 Töne, Begleitung draußen, Linie mit 4 leiterfremden Tönen → 4 verändert, zweiter Lauf = neuer Name). REGDUMP identisch.
 Noch offen (B4 Rest): Aufnahme/Stimme als Quelle, Vorhören im Plugin, Ansicht Original ↔ Ergebnis.
+
+## Paket 12 – Akkord dahinter einfügen (Etappe 2, Idee #10)
+Rechtsklick auf einen Akkord → „Akkord dahinter einfügen“: die 8 besten Akkorde zwischen diesem und dem nächsten (ChordScore, Regler-Gewichte; Nachbarn werden nicht vorgeschlagen), höchstens 16 Akkorde. Deckt „Fortsetzung vorschlagen“ (am letzten Akkord) und „Einfügen an beliebiger Stelle“ ab. Stichprobe h-Moll: D→?→G: F#m, Em7, F#sus4 …; G→?→Bm: Em7, Em …
+
+## Paket 13 – Folge erklären (Idee #24)
+Rechtsklick → „Folge erklären“: je Akkord Stufe (römisch), Funktion, leitfremd, Übergang (gemeinsame Töne, HT); Mittelwerte und Kadenz-Hinweis. Kern `chordscore::roman/explain` + `explain_test`. Beispiel Bm–A–D–G: i · bVII · bIII · bVI, „Ohne Dominante: schwebend, modal“.
+
+## Paket 14 – Melody 2.0 C2: Motiv-Umformungen (Kern, getestet)
+`src/core/MotifTransform.h`: Sequenz, Umkehrung, Krebs, Augmentation/Diminution, Fragment, Antwort – diatonisch, deterministisch. Mit dem C1-Kern geprüft: Sequenz 934, Umkehrung 874, Krebs 920, Augmentation 1000 (Tempo 2000), Antwort 700 mit Schluss auf dem Tonika-Dreiklang.
+
+## Paket 15 – DIALOG: „Motiv-Antwort“ (Melody 2.0 C3 auf vorhandenem Call & Response)
+Call & Response existiert schon im Modul DIALOG, daher kein Doppelbau: neue Antwort-Art (hinten angehängt) „Motiv-Antwort (dein Motiv, endet stabil)“. Erste Hälfte wie gespielt, zweite Hälfte in Gegenbewegung, Schluss auf dem Tonika-Dreiklang. Beispiel f#-Moll: 66 69 68 66 61 62 64 68 → 66 69 68 66 61 59 57 54 (Ähnlichkeit 679). „Zufall“ wählt weiter nur unter den alten Arten. dialog-Tests, REGDUMP, MIDI-Tests bestanden.
 
 ## CI / Test-Download
 - 02:05 Test-Build `5440083` (Stabilität + Stern-Reise): **grün** – Windows, Mac, Windows-Prüfung, Design/MIDI-Tests; Mac-REGDUMP identisch mit der (angepassten) Referenz, MIDI-Tests alle bestanden. `test-engine` erneuert.

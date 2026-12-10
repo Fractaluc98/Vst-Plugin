@@ -1740,6 +1740,24 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     auto setView = [this] (bool ideas) { melShowIdeas = ideas; proc.apvts.state.setProperty ("melIdeasView", ideas, nullptr); resized(); pageBg.repaint(); repaint(); };
     melViewPlay.onClick = [setView] { setView (false); };
     melViewIdeas.onClick = [setView] { setView (true); };
+    // KOSMOS: Umschalter MUSTER | GEOMETRIE
+    geometryView = std::make_unique<GeometryView> (proc);
+    addChildComponent (*geometryView);
+    kosShowGeo = (bool) proc.apvts.state.getProperty ("kosGeoView", false);
+    for (auto* b : { &kosViewMuster, &kosViewGeo })
+    {
+        b->setClickingTogglesState (false);
+        b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd9b25a));
+        b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        addChildComponent (*b);
+    }
+    kosViewMuster.setButtonText (U ("MUSTER"));
+    kosViewGeo.setButtonText (U ("GEOMETRIE"));
+    kosViewMuster.setTooltip (U ("Die KOSMOS-Muster (Stern, Torus, Helix, Stern-Reise …)."));
+    kosViewGeo.setTooltip (U ("Geometrie-Engine: Stern der chromatischen Tonleiter und Blume des Lebens – Linien anklicken, hören, kombinieren, in die DAW ziehen."));
+    auto setKos = [this] (bool geo) { kosShowGeo = geo; proc.apvts.state.setProperty ("kosGeoView", geo, nullptr); resized(); pageBg.repaint(); repaint(); };
+    kosViewMuster.onClick = [setKos] { setKos (false); };
+    kosViewGeo.onClick = [setKos] { setKos (true); };
     addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
@@ -5482,6 +5500,9 @@ void FractalKeysEditor::diceVoiceParams()
 void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 {
     if (page != 0) { showCtrl ("bassDiceFree", false); leadVaryButton.setVisible (false); }   // nur im Generator
+    // KOSMOS · GEOMETRIE: zuerst ausblenden, die KOSMOS-Seite blendet sie wieder ein
+    if (geometryView != nullptr) geometryView->setVisible (false);
+    kosViewMuster.setVisible (false); kosViewGeo.setVisible (false);
     // KOSMOS-Spieler gehört nur auf die KOSMOS-Seite: beim Seitenwechsel immer zuerst ausblenden (die KOSMOS-Seite blendet ihn wieder ein)
     if (page != 1)
     {
@@ -5871,6 +5892,31 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 
         if (page == 1)
         {
+            // Umschalter MUSTER | GEOMETRIE über dem KOSMOS-Bereich
+            {
+                auto full = panelGen.reduced (12).withTrimmedTop (28);
+                auto sw = full.removeFromTop (26);
+                kosViewMuster.setBounds (sw.removeFromLeft (120));
+                sw.removeFromLeft (6);
+                kosViewGeo.setBounds (sw.removeFromLeft (120));
+                kosViewMuster.setToggleState (! kosShowGeo, juce::dontSendNotification);
+                kosViewGeo.setToggleState (kosShowGeo, juce::dontSendNotification);
+                kosViewMuster.setVisible (true); kosViewGeo.setVisible (true);
+                kosViewMuster.toFront (false); kosViewGeo.toFront (false);
+                full.removeFromTop (6);
+                if (kosShowGeo)
+                {
+                    for (auto* id : { "arpMuster", "musterRay", "musterMessiaen", "musterPole", "musterMode", "expLoops" }) showCtrl (id, false);
+                    musterView.setVisible (false);
+                    dragBox.setVisible (false); saveButton.setVisible (false);
+                    geometryView->setBounds (full);
+                    geometryView->setVisible (true);
+                    geometryView->toFront (false);
+                    return;
+                }
+                a.removeFromTop (32);
+            }
+            dragBox.setVisible (true); saveButton.setVisible (true);
             const bool reise = proc.journeyActive();
             const int mu = proc.param ("arpMuster");
             const bool helix = mu == (int) psy::Muster::Helix;

@@ -27,6 +27,7 @@
 #include "core/Motif.h"
 #include "core/SmartVoicing.h"
 #include "core/MelodyIdeas.h"
+#include "core/StarGeometry.h"
 #include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
@@ -358,6 +359,24 @@ public:
     juce::File ideasWriteMidi (int i, bool withChords);
     void ideaInputs (std::vector<psy::Chord>& prog, std::vector<double>& lens) const;
     psy::ideas::Settings ideaSettings (uint32_t seed) const;
+    // KOSMOS · GEOMETRIE (Stern/Blume nach Carreño): Linien, Startzelle, Ergebnis (GUI-Thread), Vorhören, Export
+    std::vector<psy::stargeo::Line> gsLines;
+    psy::stargeo::Hex gsStart {};
+    uint32_t gsSeedCounter = 0;
+    std::vector<psy::stargeo::Note> gsNotes;       // fertige Phrase (absolute Tonhöhen), für Anzeige und Export
+    double gsLength = 0.0;
+    juce::String gsInfo;                           // kurze Beschreibung für die Anzeige
+    std::atomic<int> gsUiVersion { 0 };
+    void gsRebuild();                              // Phrase neu berechnen, an den Audio-Thread geben, im Projekt speichern
+    void gsRestore();
+    void gsToggleLine (int dir);                   // Mutter-Sequenz (Richtung) an/aus, höchstens 3 Linien
+    void gsSetStart (psy::stargeo::Hex h);
+    void gsVary();
+    void gsClear();
+    void gsAudition (const std::vector<psy::stargeo::Note>& notes);   // einmal über MIDI-Ausgang und Vorhören
+    void gsAuditionPhrase() { gsAudition (gsNotes); }
+    juce::File gsWriteMidi();
+    psy::stargeo::Settings gsSettings() const;
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();
@@ -669,6 +688,13 @@ private:
     int ideaPubVersion = 0;
     bool ideaRunning = false, ideaRestart = false; int ideaVersion = -1, ideaNoteNext = 0, ideaChordNext = 0; double ideaLoopStart = 0.0;
     void runIdeas (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    // GEOMETRIE: Phrase in Schleife, solange eine Taste gehalten wird (Taste = Grundton), feste Puffer
+    struct GsRt { std::array<IdeaNoteRt, 512> notes {}; int n = 0; double lengthBeats = 0.0; int rootMidi = 60; int version = 0; };
+    psy::Exchange<GsRt> gsToAudio;
+    int gsPubVersion = 0;
+    bool gsRunning = false, gsRestartReq = false; int gsVersion = -1, gsNext = 0, gsOffset = 0; double gsLoopStart = 0.0;
+    void runGeometry (double beatFrom, double beatTo, int sampleFrom, double spb, int channel);
+    bool gsActive() const { return activeModule() == ModKosmos && flag ("gsPlay"); }
     // Melody 2.0 C1 live: Motiv-Gedächtnis aus dem Spiel (nur Anzeige, Audio-Thread, feste Größe)
     psy::motif::Memory motMem;
     std::array<int64_t, psy::motif::kMaxNotes> motStart {};

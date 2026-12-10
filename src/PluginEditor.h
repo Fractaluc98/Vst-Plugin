@@ -1,6 +1,7 @@
 #pragma once
 #include "StimmeView.h"
 #include "IdeasView.h"
+#include "GeometryView.h"
 #include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -733,6 +734,9 @@ private:
     juce::Rectangle<int> melPanels[5];               // Eingabe · Kombination/Ausgabe · Export · Live · Stimme → MIDI
     std::unique_ptr<StimmeView> stimmeView;          // Voice-to-Melody (A0 + B)
     std::unique_ptr<IdeasView> ideasView;            // MELODIE · IDEEN (4 Ideen zur Akkordfolge)
+    std::unique_ptr<GeometryView> geometryView;      // KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
+    juce::TextButton kosViewMuster, kosViewGeo;      // Umschalter MUSTER | GEOMETRIE
+    bool kosShowGeo = false;
     juce::TextButton melViewPlay, melViewIdeas;      // Umschalter SPIELEN | IDEEN
     bool melShowIdeas = false;
     int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;

@@ -567,6 +567,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("ideaOct", "Ideen: Oktave", -2, 2, 0);
     boolean ("ideaChords", "Ideen: Akkorde mithören", true);
     boolean ("ideaPlay", "Ideen: Vorhören (Taste halten)", false);
+    // ---- KOSMOS · GEOMETRIE (Stern/Blume nach Carreño), hinten angehängt; Spielen standardmäßig aus ----
+    boolean ("gsPlay", "Geometrie: Taste halten spielt", false);
+    choice ("gsRoot", "Geometrie: Startton", StringArray { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0);
+    integer ("gsSteps", "Geometrie: Töne je Linie", 3, 24, 12);
+    choice ("gsRate", "Geometrie: Tempo", StringArray { "1/32", "1/16", "1/8", "1/4" }, 1);
+    real ("gsGate", "Geometrie: Notenlänge", 0.1f, 1.0f, 0.6f);
+    integer ("gsOct", "Geometrie: Oktave", -2, 2, 0);
+    choice ("gsCombine", "Geometrie: Linien kombinieren", StringArray { "Nacheinander (Frage/Antwort)", "Gleichzeitig (mehrstimmig)", "Verzahnt (Arpeggio)" }, 0);
+    choice ("gsRhythm", "Geometrie: Rhythmus", StringArray { "Gerade", "Psy-Rollen (K-B-B-B)", "Punktiert (3-3-2)" }, 0);
+    boolean ("gsMirror", "Geometrie: Spiegeln", false);
+    boolean ("gsSnap", "Geometrie: In Tonart einrasten", false);
+    boolean ("gsMelEng", "Geometrie: Melodie-Engine", false);
 
     return l;
 }
@@ -646,6 +658,7 @@ FractalKeysProcessor::FractalKeysProcessor()
     history.push (pattern);
     patternVersion++;
     apvts.addParameterListener ("chordLen", this);
+    gsRestore();   // KOSMOS · GEOMETRIE: Grundzustand (Quinten ab dem Zentrum), damit „Taste halten“ sofort etwas spielt
 }
 
 FractalKeysProcessor::~FractalKeysProcessor() { apvts.removeParameterListener ("chordLen", this); }
@@ -5118,6 +5131,12 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         }
         return;
     }
+    if (gsActive())
+    {
+        // GEOMETRIE: die Taste ist nur Grundton – sie startet die Geometrie-Phrase (keine eigene Note)
+        if (wasEmpty) { gsRestartReq = true; gsOffset = note - gsToAudio.read().rootMidi; }
+        return;
+    }
     if (melodyActive() && flag ("ideaPlay"))
     {
         // IDEEN vorhören: die Taste startet nur die gewählte Idee (keine eigene Note, keine Live-Melodie)
@@ -5416,6 +5435,167 @@ juce::File FractalKeysProcessor::ideasWriteMidi (int i, bool withChords)
     return writeTracksFile (tracks, "FractalKeys Idee " + juce::String (i + 1), { param ("channel"), param ("channel") });
 }
 
+// ---------------------------------------------------------------- KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
+psy::stargeo::Settings FractalKeysProcessor::gsSettings() const
+{
+    psy::stargeo::Settings s;
+    s.root = param ("gsRoot");
+    s.steps = param ("gsSteps");
+    static const double rates[] = { 0.125, 0.25, 0.5, 1.0 };
+    s.stepBeats = rates[juce::jlimit (0, 3, param ("gsRate"))];
+    s.gate = value ("gsGate");
+    const int oct = 12 * juce::jlimit (-2, 2, param ("gsOct"));
+    s.lo = 48 + oct; s.hi = 72 + oct;
+    s.combine = param ("gsCombine");
+    s.rhythm = param ("gsRhythm");
+    s.mirror = flag ("gsMirror");
+    return s;
+}
+
+void FractalKeysProcessor::gsRebuild()
+{
+    const auto s = gsSettings();
+    auto res = psy::stargeo::compose (gsLines, s);
+    // In Tonart einrasten (optional): jeder Ton auf die nächste Stufe der aktuellen Tonart
+    if (flag ("gsSnap"))
+    {
+        const auto key = currentKey();
+        for (auto& n : res.notes) n.pitch = juce::jlimit (0, 127, key.degreeToNote (key.nearestDegree (n.pitch)));
+    }
+    gsInfo = {};
+    // Melodie-Engine (optional): die Geometrie-Phrase wird wie gespielt interpretiert (Akkordfolge, Profil, Intelligenz)
+    if (flag ("gsMelEng") && ! res.notes.empty())
+    {
+        psy::phrase::Phrase ph;
+        ph.length = (int64_t) std::llround (res.lengthBeats * psy::phrase::kPPQ);
+        for (auto& n : res.notes)
+        {
+            psy::phrase::Note pn;
+            pn.start = (int64_t) std::llround (n.start * psy::phrase::kPPQ);
+            pn.length = (int32_t) std::max<int64_t> (1, std::llround (n.len * psy::phrase::kPPQ));
+            pn.pitch = (uint8_t) juce::jlimit (0, 127, n.pitch);
+            pn.velocity = (uint8_t) juce::jlimit (1, 127, (int) std::lround (n.vel * 127.0f));
+            ph.notes.push_back (pn);
+        }
+        ph.sort();
+        std::vector<std::pair<juce::String, std::vector<NoteEvent>>> tracks;
+        juce::String how; int changed = 0;
+        if (interpretPhraseToTracks (ph, tracks, how, changed) && tracks.size() > 1)
+        {
+            std::vector<psy::stargeo::Note> out;
+            for (auto& e : tracks[1].second) out.push_back ({ e.startSteps, e.lengthSteps, e.note, e.velocity, 0 });
+            res.notes = out;
+            gsInfo = juce::String::fromUTF8 ("Melodie-Engine (") + how + "): " + juce::String (changed) + juce::String::fromUTF8 (" Töne verändert");
+        }
+    }
+    gsNotes = res.notes;
+    gsLength = res.lengthBeats;
+    GsRt rt;
+    for (auto& n : gsNotes)
+        if (rt.n < (int) rt.notes.size()) rt.notes[(size_t) rt.n++] = { n.start, n.len, n.pitch, n.vel };
+    std::sort (rt.notes.begin(), rt.notes.begin() + rt.n, [] (const IdeaNoteRt& a, const IdeaNoteRt& b) { return a.start < b.start; });
+    rt.lengthBeats = gsLength;
+    rt.rootMidi = 60 + param ("gsRoot") + 12 * juce::jlimit (-2, 2, param ("gsOct"));
+    rt.version = ++gsPubVersion;
+    gsToAudio.publish (rt);
+    // Zustand: Linien „q,r,e;…“, Startzelle, Seed
+    juce::StringArray ls;
+    for (auto& l : gsLines) ls.add (juce::String (l.start.q) + "," + juce::String (l.start.r) + "," + juce::String (l.dir));
+    apvts.state.setProperty ("gsLines", ls.joinIntoString (";"), nullptr);
+    apvts.state.setProperty ("gsStart", juce::String (gsStart.q) + "," + juce::String (gsStart.r), nullptr);
+    apvts.state.setProperty ("gsSeed", (juce::int64) gsSeedCounter, nullptr);
+    ++gsUiVersion;
+}
+
+void FractalKeysProcessor::gsRestore()
+{
+    gsLines.clear();
+    const auto ls = apvts.state.getProperty ("gsLines").toString();
+    for (auto& t : juce::StringArray::fromTokens (ls, ";", ""))
+    {
+        const auto f = juce::StringArray::fromTokens (t, ",", "");
+        if (f.size() >= 3 && gsLines.size() < 3) gsLines.push_back ({ { f[0].getIntValue(), f[1].getIntValue() }, juce::jlimit (0, 11, f[2].getIntValue()) });
+    }
+    const auto st = juce::StringArray::fromTokens (apvts.state.getProperty ("gsStart").toString(), ",", "");
+    gsStart = st.size() >= 2 ? psy::stargeo::Hex { st[0].getIntValue(), st[1].getIntValue() } : psy::stargeo::Hex {};
+    if (! psy::stargeo::locate (gsStart).valid) gsStart = {};
+    gsSeedCounter = (uint32_t) (juce::int64) apvts.state.getProperty ("gsSeed", 0);
+    if (gsLines.empty() && ! apvts.state.hasProperty ("gsLines")) gsLines.push_back ({ {}, 7 });   // Start: Quinten ab dem Zentrum
+    gsRebuild();
+}
+
+void FractalKeysProcessor::gsToggleLine (int dir)
+{
+    for (size_t i = 0; i < gsLines.size(); ++i)
+        if (gsLines[i].dir == dir && gsLines[i].start == gsStart) { gsLines.erase (gsLines.begin() + (long) i); gsRebuild(); return; }
+    if (gsLines.size() >= 3) gsLines.erase (gsLines.begin());
+    gsLines.push_back ({ gsStart, dir });
+    gsRebuild();
+}
+
+void FractalKeysProcessor::gsSetStart (psy::stargeo::Hex h)
+{
+    if (! psy::stargeo::locate (h).valid) return;
+    gsStart = h;
+    for (auto& l : gsLines) l.start = h;    // alle Linien beginnen an der gewählten Zelle
+    gsRebuild();
+}
+
+void FractalKeysProcessor::gsVary()
+{
+    gsLines = psy::stargeo::variation (++gsSeedCounter);
+    if (! gsLines.empty()) gsStart = gsLines.front().start;
+    gsRebuild();
+}
+
+void FractalKeysProcessor::gsClear() { gsLines.clear(); gsRebuild(); }
+
+void FractalKeysProcessor::gsAudition (const std::vector<psy::stargeo::Note>& notes)
+{
+    std::vector<LibPrevNote> v;
+    for (auto& n : notes) v.push_back ({ n.start, n.len, juce::jlimit (0, 127, n.pitch), n.vel });
+    std::sort (v.begin(), v.end(), [] (const LibPrevNote& a, const LibPrevNote& b) { return a.start < b.start; });
+    {
+        const juce::SpinLock::ScopedLockType sl (libPrevLock);
+        libPrevPending = std::move (v);
+    }
+    libPrevNew = true;
+}
+
+juce::File FractalKeysProcessor::gsWriteMidi()
+{
+    if (gsNotes.empty()) return {};
+    std::vector<NoteEvent> ev;
+    for (auto& n : gsNotes) ev.push_back ({ n.start, n.len, juce::jlimit (0, 127, n.pitch), n.vel });
+    return writeTracksFile ({ { juce::String::fromUTF8 ("Geometrie"), ev } }, "FractalKeys Geometrie", { param ("channel"), param ("channel") });
+}
+
+// Audio-Thread: Geometrie-Phrase in Schleife; die erste gehaltene Taste setzt den Grundton (Transposition).
+void FractalKeysProcessor::runGeometry (double beatFrom, double beatTo, int sampleFrom, double spb, int channel)
+{
+    const auto& G = gsToAudio.read();
+    if (held.empty() || G.n == 0 || G.lengthBeats <= 0.0) { gsRunning = false; return; }
+    if (! gsRunning || gsRestartReq || G.version != gsVersion)
+    {
+        if (! gsRunning || gsRestartReq) gsLoopStart = beatFrom;
+        gsRunning = true; gsRestartReq = false; gsVersion = G.version;
+        const double rel = std::fmod (std::max (0.0, beatFrom - gsLoopStart), G.lengthBeats);
+        gsLoopStart = beatFrom - rel;
+        gsNext = 0; while (gsNext < G.n && G.notes[(size_t) gsNext].start < rel - 1e-9) ++gsNext;
+    }
+    auto sampleAt = [&] (double at) { return juce::jlimit (sampleFrom, sampleFrom + (int) std::ceil ((beatTo - beatFrom) * spb) - 1,
+                                                           sampleFrom + (int) std::lround ((at - beatFrom) * spb)); };
+    for (int guard = 0; guard < 1024; ++guard)
+    {
+        if (gsNext >= G.n) { gsLoopStart += G.lengthBeats; gsNext = 0; }
+        const auto& n = G.notes[(size_t) gsNext];
+        const double at = gsLoopStart + n.start;
+        if (at >= beatTo) break;
+        ++gsNext;
+        if (at >= beatFrom - 1e-9) seqNoteOn (juce::jlimit (0, 127, n.pitch + gsOffset), n.vel, n.len * spb, sampleAt (at), channel);
+    }
+}
+
 void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sampleFrom, double samplesPerBeat,
                                      bool hostPlaying, int mode, int channel)
 {
@@ -5423,6 +5603,7 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (melodyActive() && flag ("ideaPlay")) { runIdeas (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
+    if (gsActive()) { runGeometry (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (melodyActive())   // MELODIE: alles passiert beim Anschlag (keine zeitgesteuerten Noten, keine Latenz)
     {
         // Motiv-Anzeige: nach 1/2 Schlag Pause ohne Taste gilt das Motiv als fertig (nur Anzeige, keine Noten)
@@ -6541,6 +6722,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
             setProgression (progressionFromString (state.getProperty ("prog").toString()));
         }
         ideasRestore();   // Melodie-Ideen (falls im Projekt gespeichert)
+        gsRestore();      // KOSMOS · GEOMETRIE (Linien, Startzelle)
         Pattern p;
         if (Pattern::deserialise (pat, p))
         {

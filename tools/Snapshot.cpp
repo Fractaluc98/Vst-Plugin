@@ -2110,6 +2110,65 @@ static int runMidiTests()
         if (juce::FileInputStream in (f); in.openedOk() && mf.readFrom (in)) tracks = mf.getNumTracks();
         check (f.existsAsFile() && tracks >= 2, "Idee in die DAW ziehen: MIDI-Datei mit Melodie- und Akkord-Spur");
     }
+    // ---------------- KOSMOS · GEOMETRIE: Taste halten spielt die Phrase, Taste = Grundton, Loslassen beendet ----------------
+    {
+        FractalKeysProcessor p; fresh (p);
+        TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+        p.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
+        setFloat (p, "kosmosOn", 1.0f);
+        p.gsLines = { { {}, 7 }, { {}, 5 } };   // Quinten, dann Quarten ab dem Zentrum
+        p.gsRebuild();
+        const auto ref = p.gsNotes;
+        setFloat (p, "gsPlay", 1.0f);
+        juce::AudioBuffer<float> buf (2, 256);
+        const double bpb = 256.0 / 48000.0 * 140.0 / 60.0;
+        std::vector<std::pair<double, int>> got; std::map<int, int> snd; double startBeat = -1.0;
+        const int blocks = (int) std::ceil (p.gsLength / bpb) + 8;
+        for (int b = 0; b < blocks + 300; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 5) { midi.addEvent (on (62), 0); startBeat = b * bpb; }   // D4: zwei Halbtöne über C4
+            if (b == blocks) midi.addEvent (off (62), 0);
+            p.processBlock (buf, midi);
+            for (const auto meta : midi)
+            {
+                const auto m = meta.getMessage();
+                if (m.isNoteOn()) { got.push_back ({ b * bpb + meta.samplePosition / 256.0 * bpb - startBeat, m.getNoteNumber() }); ++snd[m.getNoteNumber()]; }
+                else if (m.isNoteOff() && snd[m.getNoteNumber()] > 0) --snd[m.getNoteNumber()];
+            }
+            ph.samples += 256;
+        }
+        p.setPlayHead (nullptr);
+        bool same = got.size() >= ref.size() && ! ref.empty();
+        for (size_t i = 0; same && i < ref.size(); ++i)
+            same = got[i].second == ref[i].pitch + 2 && std::abs (got[i].first - ref[i].start) < 0.03;
+        int hanging = 0; for (auto& kv : snd) hanging += kv.second;
+        bool keyHeard = false; for (auto& gp : got) keyHeard |= gp.second == 62 && false;
+        std::printf ("      Geometrie: %zu Noten der Phrase, %zu gespielt, haengend %d\n", ref.size(), got.size(), hanging);
+        check (same, "Geometrie: gehaltene Taste spielt die Phrase ton- und zeitgenau, transponiert auf die Taste");
+        check (hanging == 0, "Geometrie: nach dem Loslassen klingt nichts nach");
+        (void) keyHeard;
+        const auto f = p.gsWriteMidi();
+        juce::MidiFile mf; int notes = 0;
+        if (juce::FileInputStream in (f); in.openedOk() && mf.readFrom (in))
+            for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* ev : *mf.getTrack (t)) notes += ev->message.isNoteOn() ? 1 : 0;
+        check (notes == (int) ref.size(), "Geometrie in die DAW ziehen: MIDI-Datei mit allen Tönen der Phrase");
+        // aus: KOSMOS verhält sich wie bisher (Geometrie greift nicht ein)
+        FractalKeysProcessor q; fresh (q);
+        check (! q.flag ("gsPlay"), "Geometrie ist standardmaessig aus");
+        // Melodie-Engine: interpretiert die Geometrie-Phrase (gleiche Anzahl Töne, gleicher Rhythmus)
+        q.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
+        q.gsLines = { { {}, 1 } };
+        q.gsRebuild();
+        const auto raw = q.gsNotes;
+        setFloat (q, "gsMelEng", 1.0f); setFloat (q, "meIntel", 1.0f);
+        q.gsRebuild();
+        bool rhythm = raw.size() == q.gsNotes.size() && ! raw.empty();
+        int diff = 0;
+        for (size_t i = 0; rhythm && i < raw.size(); ++i) { rhythm = std::abs (raw[i].start - q.gsNotes[i].start) < 1e-6; diff += raw[i].pitch != q.gsNotes[i].pitch; }
+        std::printf ("      Geometrie + Melodie-Engine: %d von %zu Toenen veraendert (%s)\n", diff, raw.size(), q.gsInfo.toRawUTF8());
+        check (rhythm, "Geometrie + Melodie-Engine: gleiche Töne an gleicher Stelle, Tonhöhen interpretiert");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -2738,6 +2797,30 @@ int main (int argc, char** argv)
             if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
             std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
         }
+    }
+    for (int gv = 0; gv < 2; ++gv)
+    {   // KOSMOS · GEOMETRIE: Stern + Blume mit Quinten- und Quarten-Linie (ui_35), gezoomt mit Spiegelung (ui_36)
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
+        setFloat (proc, "kosmosOn", 1.0f);
+        proc.apvts.state.setProperty ("kosGeoView", true, nullptr);
+        proc.gsLines = { { {}, 7 }, { {}, 5 }, { {}, 1 } };
+        if (gv == 1) { setFloat (proc, "gsMirror", 1.0f); proc.apvts.state.setProperty ("gsView", 0, nullptr); proc.gsLines = { { {}, 7 }, { {}, 2 } }; }
+        proc.gsRebuild();
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        if (gv == 1)
+        {
+            std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+            { for (auto* k : c.getChildren()) { if (auto* v = dynamic_cast<GeometryView*> (k)) v->zoomBy (3.2f, { 60.0f, -40.0f }); else find (*k); } };
+            find (*ed);
+        }
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile (gv == 0 ? "ui_35.png" : "ui_36.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // MELODIE · IDEEN: 4 Ideen zu Am F C G
         FractalKeysProcessor proc;

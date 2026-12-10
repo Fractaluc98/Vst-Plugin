@@ -104,6 +104,22 @@ Stimme-Bereich: Knopf **„Durch Melodie-Engine → MIDI …“** (Speichern-Dia
 ## Paket 18 – Etappe 2 vorbereitet: Kern „Intelligentes Voicing“ (Roadmap 3.4, nicht eingebunden)
 `src/core/SmartVoicing.h`: plant die Lagen der ganzen Folge (Viterbi über die Schleife) mit Farbe (Register), Breite, Glätte und Mulm-Schutz. Test (Bm7–Amaj7–Dmaj7–Gmaj7): Bewegung 57 → 24 HT, Farbe verschiebt die Mitte 52 → 76, Breite 8 → 15 HT, keine Terz unter E3. Einbindung (als neue Voicing-Art, Planung außerhalb des Audio-Threads) ist ein eigener Schritt mit Hörtest.
 
+## Host-Testliste (Cubase / Ableton) für die Nacht-Version
+Je Punkt: Was tun → was erwartet wird. Alles Neue ist standardmäßig aus bzw. zusätzlich – alte Projekte müssen gleich klingen.
+1. **Altes Projekt laden** → klingt wie vorher (Bassline Hi-Tech 1, Akkorde, Kosmos).
+2. **Akkorde + ARP mit einem schweren Serum-Preset** (das, das vorher geknackt hat) → keine Aussetzer; CPU-Anzeige des Plugins niedrig.
+3. **Stern-Reise, Länge pro Kapitel „4 Takte“** → gleiches Tempo wie „Natürlich“, kein plötzliches Schnellerwerden; Kapitel dauern 4/8/12 Takte.
+4. **Akkordfolge, Rechtsklick auf einen Akkord** → „Passende Alternativen“ (übernehmen ändert nur diesen Akkord), „Akkord dahinter einfügen“, „Folge erklären“.
+5. **Tab „Harmonie & Stil“ → Strum 50 %, Richtung Auf/Ab/Wechselnd** → Akkordtöne nacheinander; Strum 0 = wie bisher.
+6. **„Transformieren“ → Halbe/Doppelte Geschwindigkeit** → Akkorde doppelt/halb so lang (Längen-Modus „Pro Akkord“).
+7. **Akkord in der Folge anfassen und in die DAW ziehen** → MIDI-Clip mit genau diesem Akkord. Kurzer Klick sperrt/entsperrt weiterhin.
+8. **Modus „Akkorde“ (eine Taste = Akkord), Expert: „Stimmführung“ an** → Akkorde springen nicht mehr, bleiben in einer Lage.
+9. **Melodie-Seite: eine kurze Phrase spielen, Pause, dieselbe Phrase höher/umgekehrt** → LIVE-Bereich „MOTIV-GEDÄCHTNIS … wiedererkannt / als Umkehrung erkannt, 2×“.
+10. **Melodie-Seite: „MIDI-Datei interpretieren …“** → neue Datei „<Name> (FractalKeys <Profil>).mid“ neben der Quelle, zwei Spuren.
+11. **Stimme: WAV laden → „Durch Melodie-Engine → MIDI …“** → gespeicherte Datei mit zwei Spuren.
+12. **DIALOG: Antwort-Art „Motiv-Antwort“** → Antwort beginnt wie dein Motiv und endet ruhig auf dem Grundton/Dreiklang.
+13. **Hörtest-Paket** (12 MIDI-Dateien) in die DAW ziehen → Unterschiede anhören, Eindruck zu Melodie-Profilen, Stimmführung, Strum notieren.
+
 ## Prozess-Hinweis CI
 Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push` ohne Filter) und verdrängt den Test-Build von `dev/engine` in der Warteschlange. Ab 03:40 werden Feature-Branches nicht mehr einzeln gepusht; überflüssige Läufe wurden abgebrochen (nur Läufe, keine Branches oder Daten). Vorschlag für später: Workflow-Trigger auf `main`/`dev/**` beschränken (erst nach deiner Zustimmung, ändert die CI).
 
@@ -115,7 +131,8 @@ Jeder Push eines Feature-Branches startet einen vollen Build (Workflow `on: push
 - danach: Build `b72d2fa` in Warteschlange durch `048ac0a`+ ersetzt.
 - Test-Build `bdc0d77` (inkl. Alternativen, Motiv-Kern, Stimmführung, Strum, Tempo, Akkord ziehen, B4): **grün**, Mac-REGDUMP identisch, MIDI-Tests alle bestanden, `test-engine` erneuert.
 - Test-Build `7edfb92` (Einfügen, Folge erklären, C2, Motiv-Antwort, Motiv-Gedächtnis): **grün**, Mac-REGDUMP identisch, MIDI-Tests alle bestanden, `test-engine` erneuert.
-- 03:58 Test-Build `030b73a` (B4 Stimme, Voicing-Kern) gestartet.
+- Test-Build `030b73a` (B4 Stimme, Voicing-Kern): **grün**, Mac-REGDUMP identisch mit der Referenz, MIDI-Tests alle bestanden, `test-engine` erneuert = **Stand aller Pakete dieser Nacht**.
+- 05:00: Absturzbericht weiterhin nicht im Ordner „Fractalkeys Project“.
 
 ## Offen
 - KOSMOS: ~15 kleine Anforderungen pro Block (`musterSequence` liefert pro Schritt einen neuen Vektor). CPU unkritisch (4,8 µs). Behebung erfordert Signaturänderung im Muster-Kern → später, eigener Branch.

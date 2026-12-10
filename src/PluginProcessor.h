@@ -24,6 +24,7 @@
 #include "core/MelodyEngine.h"
 #include "core/HarmonyContext.h"
 #include "core/EngineApi.h"
+#include "core/Motif.h"
 #include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
@@ -274,6 +275,8 @@ public:
     std::atomic<int> melUiChord { -1 }, melUiNext { -1 };      // Chord::pack(), -1 = keine Akkordfolge
     std::atomic<float> melUiToNext { 0.0f };
     std::atomic<int> melUiWhy { 0 };   // Phase B: letzte Entscheidung: Grund1 | Grund2 << 8 | behalten << 16 | gültig << 17                    // Viertel bis zum nächsten Akkord
+    // Motiv-Gedächtnis für die Anzeige: id (0 = noch keins), wie oft, Form (-1 = neu, 0 gleich, 1 Umkehrung, 2 Krebs, 3 Krebs-Umkehrung), Ähnlichkeit, belegte Plätze
+    std::atomic<int> motUiId { 0 }, motUiCount { 0 }, motUiForm { -1 }, motUiScore { 0 }, motUiUsed { 0 }, motUiSeq { 0 };
     // Aufnahme der letzten Darbietung = genau die gesendeten Noten (für den Export, Live = Export)
     struct MelodyCapNote { double start = 0.0, length = 0.0; int note = 60; float vel = 0.8f; bool generated = false; };
     std::vector<MelodyCapNote> melodyCaptureNotes() const;         // GUI-Thread: geschlossene Noten der letzten Aufnahme (ab Taktanfang)
@@ -635,6 +638,12 @@ private:
     std::array<VoicePtrs, 5> voicePtr {};
     // Modus „Akkorde“ mit Stimmführung: zuletzt gespielte Lage (Audio-Thread, feste Größe)
     std::array<int, 8> chordLeadPrev {};
+    // Melody 2.0 C1 live: Motiv-Gedächtnis aus dem Spiel (nur Anzeige, Audio-Thread, feste Größe)
+    psy::motif::Memory motMem;
+    std::array<int64_t, psy::motif::kMaxNotes> motStart {};
+    std::array<int, psy::motif::kMaxNotes> motPitch {};
+    int motN = 0;
+    void motifClose();
     static double strumDelay (const std::vector<int>& chord, size_t i, bool down, double step);
     int chordLeadPrevN = 0;
     std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};

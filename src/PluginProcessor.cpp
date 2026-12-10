@@ -5150,7 +5150,12 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
     if (beatTo <= beatFrom) return;
     if (generatorsActive()) { runGenerators (beatFrom, beatTo, sampleFrom, samplesPerBeat, hostPlaying); return; }
     if (dialogActive()) { runDialog (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
-    if (melodyActive()) return;   // MELODIE: alles passiert beim Anschlag (keine zeitgesteuerten Noten, keine Latenz)
+    if (melodyActive())   // MELODIE: alles passiert beim Anschlag (keine zeitgesteuerten Noten, keine Latenz)
+    {
+        // Motiv-Anzeige: nach 1/2 Schlag Pause ohne Taste gilt das Motiv als fertig (nur Anzeige, keine Noten)
+        if (motN > 0 && held.empty() && melLastReleaseBeat > -1.0e8 && beatTo - melLastReleaseBeat >= 0.5) motifClose();
+        return;
+    }
     if (voicesActive()) { runVoices (beatFrom, beatTo, sampleFrom, samplesPerBeat, channel); return; }
     if (mode < 2)
     {
@@ -6320,9 +6325,40 @@ void FractalKeysProcessor::melodyOut (int note, float vel, bool on, bool generat
     }
 }
 
+void FractalKeysProcessor::motifClose()
+{
+    if (motN >= psy::motif::kMinNotes)
+    {
+        const auto sig = psy::motif::fromNotes (motStart.data(), motPitch.data(), motN, currentKey());
+        const auto f = motMem.best (sig);
+        const bool known = f.id != 0 && f.match.score >= motMem.threshold;
+        const int id = motMem.observe (sig);
+        int count = 0;
+        for (auto& sl : motMem.slots) if (sl.id == id) count = sl.count;
+        motUiId = id; motUiCount = count;
+        motUiForm = known ? (int) f.match.form : -1;
+        motUiScore = known ? f.match.score : 0;
+        motUiUsed = motMem.used();
+        ++motUiSeq;
+    }
+    motN = 0;
+}
+
 void FractalKeysProcessor::melodyNoteOn (int key, int pitch, float vel, int sample, int channel, bool wasEmpty)
 {
     double beat = dlgNowBeat;
+    {
+        // Melody 2.0 C1: Motiv-Grenze bei einer Pause (>= 1/2 Schlag ohne Taste), neuer Aufnahme oder 16 Tönen – nur Anzeige
+        const bool rest = wasEmpty && beat - melLastReleaseBeat >= 0.5;
+        const bool jumpBack = beat < melLastEventBeat - 1e-6;
+        if (motN > 0 && (rest || jumpBack || motN >= psy::motif::kMaxNotes)) motifClose();
+        if (motN < psy::motif::kMaxNotes)
+        {
+            motStart[(size_t) motN] = (int64_t) std::llround (beat * psy::phrase::kPPQ);
+            motPitch[(size_t) motN] = pitch;
+            ++motN;
+        }
+    }
     // neue Aufnahme: nach einem Rücksetzpunkt, nach 2 Takten Pause oder wenn die Song-Position zurückspringt (Loop)
     const bool newTake = melNewTake || melCapCount.load (std::memory_order_relaxed) == 0
                          || (wasEmpty && beat - melLastReleaseBeat >= 8.0) || beat < melLastEventBeat - 1e-6;

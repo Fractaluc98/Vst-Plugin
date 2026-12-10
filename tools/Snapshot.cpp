@@ -1870,6 +1870,42 @@ static int runMidiTests()
         check (out2.existsAsFile() && out2 != out1, "B4: zweiter Lauf ueberschreibt nichts (neuer Name)");
         dir.deleteRecursively();
     }
+    // ---------------- Melody 2.0 C1 live: Motiv-Gedächtnis (nur Anzeige) ----------------
+    {
+        FractalKeysProcessor p; fresh (p);
+        TestPlayHead ph; ph.bpm = 120.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+        p.setParamIndex ("module", FractalKeysProcessor::ModMelody);
+        p.setParamIndex ("keymap", 0);
+        p.setParamIndex ("root", 9); p.setParamIndex ("scale", 1);   // a-Moll (die Erkennung arbeitet in der eingestellten Tonart)
+        juce::AudioBuffer<float> buf (2, 512);
+        const double bpb = 512.0 / 48000.0 * 120.0 / 60.0;
+        // Motiv a-Moll: A C B A E, dann transponiert (+12), dann umgekehrt; je 1/2 Schlag, dazwischen 2 Schläge Pause
+        std::vector<std::vector<int>> takes { { 69, 72, 71, 69, 64 }, { 81, 84, 83, 81, 76 }, { 69, 65, 67, 69, 74 } };   // 3. = diatonisch umgekehrt
+        std::vector<std::pair<double, juce::MidiMessage>> ev;
+        double t = 1.0;
+        for (auto& tk : takes)
+        {
+            for (int n : tk) { ev.push_back ({ t, juce::MidiMessage::noteOn (1, n, (juce::uint8) 100) }); ev.push_back ({ t + 0.4, juce::MidiMessage::noteOff (1, n) }); t += 0.5; }
+            t += 2.0;
+        }
+        std::sort (ev.begin(), ev.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+        size_t k = 0;
+        std::vector<int> ids, forms, counts; int lastSeq = 0;
+        for (int b = 0; b < 900; ++b)
+        {
+            juce::MidiBuffer midi;
+            while (k < ev.size() && ev[k].first < (b + 1) * bpb) { midi.addEvent (ev[k].second, juce::jlimit (0, 511, (int) ((ev[k].first - b * bpb) / bpb * 512.0))); ++k; }
+            p.processBlock (buf, midi);
+            if (p.motUiSeq.load() != lastSeq) { lastSeq = p.motUiSeq.load(); ids.push_back (p.motUiId.load()); forms.push_back (p.motUiForm.load()); counts.push_back (p.motUiCount.load()); }
+            ph.samples += 512;
+        }
+        p.setPlayHead (nullptr);
+        std::printf ("      Motiv-Gedaechtnis: %zu Motive erkannt", ids.size());
+        for (size_t i = 0; i < ids.size(); ++i) std::printf ("  [id %d, Form %d, %dx]", ids[i], forms[i], counts[i]);
+        std::printf ("\n");
+        check (ids.size() == 3 && ids[0] == ids[1] && ids[1] == ids[2] && forms[0] == -1 && forms[1] == 0 && forms[2] == 1 && counts[2] == 3,
+               "Motiv-Gedaechtnis live: Motiv, transponiert und umgekehrt = ein Motiv (neu, gleich, Umkehrung), 3x gezaehlt");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

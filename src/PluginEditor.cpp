@@ -4460,6 +4460,23 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
                 g.drawFittedText (U ("Die Akkorde kommen aus der Akkordfolge (Seite AKKORDE), auch wenn dort nichts spielt. Klingende Noten ändern sich beim Akkordwechsel nicht."),
                                   left.removeFromTop (70), juce::Justification::topLeft, 5);
 
+            // Melody 2.0: Motiv-Gedächtnis (erkennt wiederkehrende Motive im Spiel, auch transponiert, umgekehrt, rückwärts)
+            if (proc.motUiId.load() != 0)
+            {
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("MOTIV-GEDÄCHTNIS"), left.removeFromTop (16), juce::Justification::centredLeft);
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+                static const char* formTxt[] = { "wiedererkannt", "als Umkehrung erkannt", "rückwärts erkannt", "rückwärts + umgekehrt erkannt" };
+                const int fm = proc.motUiForm.load(), cnt = proc.motUiCount.load();
+                juce::String t = U ("Motiv ") + juce::String (proc.motUiId.load()) + U (" · ");
+                t += fm < 0 ? U ("neu") : U (formTxt[juce::jlimit (0, 3, fm)]) + U (" (") + juce::String (proc.motUiScore.load() / 10) + U (" %)");
+                if (cnt > 1) t += U (" · ") + juce::String (cnt) + U ("× gespielt");
+                t += U (" · ") + juce::String (proc.motUiUsed.load()) + U (" im Gedächtnis");
+                g.drawFittedText (t, left.removeFromTop (38), juce::Justification::topLeft, 2);
+            }
+
             // letzte Anschläge (neueste oben)
             auto nn = [] (int n) { return n < 0 ? juce::String (U ("–")) : juce::MidiMessage::getMidiNoteName (n, true, true, 3); };
             auto head = r.removeFromTop (18);

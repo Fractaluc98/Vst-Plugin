@@ -4363,12 +4363,22 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         const int mm = juce::jlimit (0, 2, proc.param ("meInMode"));
         {
             auto r = melPanels[0].reduced (12).withTrimmedTop (22 + 46 + 10);
-            g.setColour (Design::C::text);
-            g.setFont (juce::FontOptions (12.5f));
-            g.drawFittedText (U (desc[mm]), r.removeFromTop (70), juce::Justification::topLeft, 5);
-            g.setColour (dim);
-            g.setFont (juce::FontOptions (11.0f));
-            g.drawText (U ("Entscheidung beim Anschlag · keine Verzögerung"), r.removeFromTop (16), juce::Justification::centredLeft);
+            if (proc.flag ("meIntel"))
+            {
+                // Phase B: hier stehen Modus, Eingriff und Mut – nur eine Zeile unten
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("Intelligent: ändert nur, wenn es besser passt · keine Verzögerung"), r.removeFromBottom (16), juce::Justification::centredLeft);
+            }
+            else
+            {
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (12.5f));
+                g.drawFittedText (U (desc[mm]), r.removeFromTop (70), juce::Justification::topLeft, 5);
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("Entscheidung beim Anschlag · keine Verzögerung"), r.removeFromTop (16), juce::Justification::centredLeft);
+            }
         }
         {
             auto r = melPanels[1].reduced (12).withTrimmedTop (22 + 84 + 8);

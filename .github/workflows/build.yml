@@ -45,6 +45,8 @@ jobs:
 
   mac:
     name: Mac (VST3 + AU)
+    # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +118,7 @@ jobs:
 
   snapshot:
     name: Design-Screenshot
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -238,7 +241,7 @@ jobs:
   # Test-Downloads je Entwicklungszweig (dev/xyz -> Release test-xyz) – „neueste-version“ bleibt unberührt
   test-release:
     name: Test-Download (Entwicklungszweig)
-    needs: [windows, mac, snapshot]
+    needs: [windows, windows-checks]
     # dev/engine: Test-Download nur bei manuellem Start (workflow_dispatch) nach ausdrücklicher Freigabe, nie automatisch beim Push
     if: startsWith(github.ref, 'refs/heads/dev/') && (github.ref != 'refs/heads/dev/engine' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -246,10 +249,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: FractalKeys-Windows
-          path: dl
-      - uses: actions/download-artifact@v4
-        with:
-          name: FractalKeys-Mac
           path: dl
       - name: Test-Release erneuern
         env:
@@ -265,4 +264,4 @@ jobs:
           else
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_REF_NAME" --title "FractalKeys – TEST ${GITHUB_REF_NAME} (nicht main)" --notes "Testversion aus ${GITHUB_REF_NAME}. Nicht der Hauptstand." || true
           fi
-          gh release upload "$TAG" dl/FractalKeys-Windows.zip dl/FractalKeys-Mac.zip --clobber
+          gh release upload "$TAG" dl/FractalKeys-Windows.zip --clobber   # nur Windows; der Mac-Download bleibt auf dem letzten Stand

@@ -2850,6 +2850,21 @@ int main (int argc, char** argv)
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
+    {   // AKKORDE · FOLGE (Easy-Ansicht wie beim Nutzer) – ui_38
+        FractalKeysProcessor proc;
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.setProgression ({ { 6, true }, { 7, false }, { 4, true }, { 4, true } });
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_38.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
     {   // AKKORDE · IDEEN: 4 Folgen, F# phrygisch, Psytrance, Dunkelheit 0.6 (ui_37)
         FractalKeysProcessor proc;
         proc.setParamIndex ("root", 6);

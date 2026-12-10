@@ -44,6 +44,22 @@ int main()
     bool det = true; for (size_t i = 0; i < pl.size(); ++i) det &= pl[i].n == pl2[i].n;
     check (det, "deterministisch");
     check (plan ({}, s).empty() && plan ({ { 0, 4, 7 } }, s).size() == 1, "Randfaelle: leer, ein Akkord");
+    // Echtzeit-Variante: Kette ueber die Folge, weniger Bewegung als Grundstellung, Tonklassen erhalten, keine Speicheranforderung noetig
+    {
+        std::vector<Voicing> chain; Voicing prev; prev.count = 0;
+        for (int rep = 0; rep < 2; ++rep)
+            for (auto& c : prog)
+            {
+                const auto v = chooseNext (c.data(), (int) c.size(), prev.n.data(), prev.count, s);
+                if (rep == 1) chain.push_back (v);
+                prev = v;
+            }
+        bool pcsOk = true; for (size_t i = 0; i < prog.size(); ++i) pcsOk &= pcsOf (chain[i]) == std::set<int> (prog[i].begin(), prog[i].end());
+        std::printf ("      Echtzeit-Kette: Bewegung %d HT (geplant %d, Grundstellung %d)\n", totalMovement (chain), mPlan, mRoot);
+        check (pcsOk && totalMovement (chain) * 2 <= mRoot, "chooseNext: Tonklassen erhalten, Bewegung hoechstens halb so gross wie Grundstellung");
+        const auto first = chooseNext (prog[0].data(), 4, nullptr, 0, s);
+        check (first.count == 4, "chooseNext ohne Vorgaenger: Lage nach Farbe/Breite");
+    }
     std::printf ("smartvoicing: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }

@@ -1924,6 +1924,61 @@ static int runMidiTests()
         check (ids.size() == 3 && ids[0] == ids[1] && ids[1] == ids[2] && forms[0] == -1 && forms[1] == 0 && forms[2] == 1 && counts[2] == 3,
                "Motiv-Gedaechtnis live: Motiv, transponiert und umgekehrt = ein Motiv (neu, gleich, Umkehrung), 3x gezaehlt");
     }
+    // ---------------- Voicing „Intelligent“ (Farbe/Breite/Glätte) ----------------
+    {
+        auto playChords = [&] (int voicing, float colour, std::vector<std::vector<int>>& chords)
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            p.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });   // Bm A D G
+            setFloat (p, "progRhythm", 0.0f);
+            p.setParamIndex ("progVoicing", voicing);
+            setFloat (p, "progVColor", colour);
+            juce::AudioBuffer<float> buf (2, 512);
+            const double bpb = 512.0 / 48000.0 * 140.0 / 60.0;
+            std::vector<int> cur; double curBeat = -1.0;
+            for (int b = 0; b < 1700; ++b)
+            {
+                juce::MidiBuffer midi;
+                if (b == 2) midi.addEvent (on (59), 0);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (! m.isNoteOn()) continue;
+                    const double beat = b * bpb + meta.samplePosition / 512.0 * bpb;
+                    if (beat - curBeat > 0.05) { if (! cur.empty()) { std::sort (cur.begin(), cur.end()); chords.push_back (cur); } cur.clear(); curBeat = beat; }
+                    cur.push_back (m.getNoteNumber());
+                }
+                ph.samples += 512;
+            }
+            if (! cur.empty()) { std::sort (cur.begin(), cur.end()); chords.push_back (cur); }
+            p.setPlayHead (nullptr);
+            return p.smartChordNotes (1, 59 - (60 + p.currentKey().root));   // gleicher Weg wie Export/Ziehen, mit der Transposition der gedrückten Taste
+        };
+        auto movement = [] (const std::vector<std::vector<int>>& c) { int m = 0; for (size_t i = 1; i < c.size(); ++i) m += psy::voicelead::movement (c[i].data(), (int) c[i].size(), c[i - 1].data(), (int) c[i - 1].size()); return m; };
+        auto mean = [] (const std::vector<std::vector<int>>& c) { double t = 0; int n = 0; for (auto& x : c) for (int v : x) { t += v; ++n; } return n ? t / n : 0.0; };
+        std::vector<std::vector<int>> std0, smart, dark, bright;
+        playChords (0, 0.5f, std0);
+        const auto exp1 = playChords (psy::chordplus::VSmart, 0.5f, smart);
+        playChords (psy::chordplus::VSmart, 0.0f, dark);
+        playChords (psy::chordplus::VSmart, 1.0f, bright);
+        bool pcsSame = std0.size() == smart.size() && smart.size() >= 8;
+        for (size_t i = 0; pcsSame && i < smart.size(); ++i)
+        {
+            std::set<int> a, b; for (int n : std0[i]) a.insert (n % 12); for (int n : smart[i]) b.insert (n % 12);
+            pcsSame = a == b;
+        }
+        std::printf ("      Voicing Intelligent: %zu Akkorde, Bewegung %d HT (Standard %d), Mitte dunkel %.1f / hell %.1f\n",
+                     smart.size(), movement (smart), movement (std0), mean (dark), mean (bright));
+        if (std::getenv ("FK_DEBUG")) { for (auto* c : { &std0, &smart }) { for (auto& x : *c) { std::printf ("["); for (int v : x) std::printf ("%d ", v); std::printf ("] "); } std::printf ("\n"); } std::printf ("exp: "); for (int v : exp1) std::printf ("%d ", v); std::printf ("\n"); }
+        check (pcsSame, "Voicing Intelligent: gleiche Akkordtoene wie Standard");
+        check (movement (smart) <= movement (std0), "Voicing Intelligent: nicht mehr Bewegung als die Standard-Stimmfuehrung");
+        check (mean (bright) - mean (dark) >= 8.0, "Voicing Intelligent: Farbe hell liegt deutlich hoeher als dunkel");
+        // Live = Export: Akkord 2 der zweiten Runde wie im Export-Weg (smartChordNotes)
+        check (smart.size() > 5 && smart[5] == exp1, "Voicing Intelligent: live (2. Runde) = Export/Ziehen");
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -2515,6 +2570,20 @@ int main (int argc, char** argv)
         ed->resized();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile ("ui_29.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
+    {   // AKKORDE-Seite mit Voicing „Intelligent“ (Regler Farbe/Breite/Glätte statt Spread)
+        FractalKeysProcessor proc;
+        proc.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.setParamIndex ("progVoicing", psy::chordplus::VSmart);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile ("ui_31.png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;

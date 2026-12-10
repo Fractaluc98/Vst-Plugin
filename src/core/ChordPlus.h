@@ -144,6 +144,9 @@ inline int computeLens (const std::vector<Chord>& prog, const LenSettings& s, in
 // ---------------------------------------------------------------- Voicing
 // neue Voicing-Arten werden hinter den bisherigen angehängt (Index 6, 7, 8)
 enum ExtraVoicing { VClose = chordfx::NumVoicings, VRandom, VLeadTight, NumAllVoicings };
+// „Intelligent“ (SmartVoicing: Farbe/Breite/Glätte) hinter allen bisherigen – bewusst NICHT in NumAllVoicings,
+// damit die Würfel-Funktion (Zufall über NumAllVoicings) unverändert bleibt
+constexpr int VSmart = NumAllVoicings;
 inline const std::vector<const char*>& allVoicingNames()
 {
     static const std::vector<const char*> n = [] {
@@ -151,6 +154,7 @@ inline const std::vector<const char*>& allVoicingNames()
         v.push_back ("Eng (Close Voicing)");
         v.push_back ("Zufall (jeder Akkord anders)");
         v.push_back ("Voice Leading streng (kleinste Bewegung)");
+        v.push_back ("Intelligent (Farbe · Breite · Glätte)");
         return v;
     }();
     return n;

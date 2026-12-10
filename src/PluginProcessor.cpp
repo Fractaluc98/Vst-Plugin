@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "core/VoiceLead.h"
+#include "core/SmartVoicing.h"
 #include "core/PhraseConvert.h"
 #include <juce_audio_formats/juce_audio_formats.h>   // Voice-to-Melody: WAV/AIFF/FLAC lesen, FLAC fürs Projekt
 #include "PluginEditor.h"
@@ -555,6 +556,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // ---- Akkordfolge: Strum (versetzter Anschlag wie auf der Gitarre), Standard 0 = unverändert, hinten angehängt ----
     real ("progStrum", "Akkorde: Strum", 0.0f, 1.0f, 0.0f);
     choice ("progStrumDir", "Akkorde: Strum-Richtung", StringArray { "Auf", "Ab", "Wechselnd" }, 0);
+    // ---- Voicing „Intelligent“ (nur wirksam, wenn Voicing = Intelligent), hinten angehängt ----
+    real ("progVColor", "Akkorde: Voicing-Farbe", 0.0f, 1.0f, 0.5f);
+    real ("progVWidth", "Akkorde: Voicing-Breite", 0.0f, 1.0f, 0.3f);
+    real ("progVSmooth", "Akkorde: Voicing-Glätte", 0.0f, 1.0f, 0.7f);
 
     return l;
 }
@@ -2097,6 +2102,7 @@ std::vector<int> FractalKeysProcessor::voicingPreview (int idx, float spreadOver
     auto v = psy::harmony::voiceLead (prog[(size_t) i], prev, 57);
     psy::chordfx::Fx fx;
     const int vs = param ("progVoicing");
+    if (vs == psy::chordplus::VSmart) return smartChordNotes (i, 0);
     fx.tension = value ("progTension");
     fx.voicing = vs < psy::chordfx::NumVoicings ? vs : 0;
     auto out = psy::chordfx::apply (v, prog[(size_t) i].root, 0, currentKey(), fx, 0, i);
@@ -2965,6 +2971,56 @@ void FractalKeysProcessor::runJourney (double beatFrom, double beatTo, int sampl
 }
 
 // Töne eines Akkords der Folge, transponiert um die gespielte Taste (Grundton der Tonart in Oktave 3 = wie geschrieben)
+psy::smartvoicing::Settings FractalKeysProcessor::smartVoicingSettings() const
+{
+    psy::smartvoicing::Settings s;
+    s.colour = (int) std::lround (1000.0f * value ("progVColor"));
+    s.width  = (int) std::lround (1000.0f * value ("progVWidth"));
+    s.smooth = (int) std::lround (1000.0f * value ("progVSmooth"));
+    return s;
+}
+
+// Tonklassen eines Klangs, Grundton zuerst, dann aufsteigend nach Lage; höchstens kMaxTones (feste Felder)
+int FractalKeysProcessor::smartPcs (const std::vector<int>& notes, int rootPc, int* pcs)
+{
+    int n = 0;
+    auto add = [&] (int pc) { for (int i = 0; i < n; ++i) if (pcs[i] == pc) return; if (n < psy::smartvoicing::kMaxTones) pcs[n++] = pc; };
+    bool hasRoot = false;
+    for (int x : notes) hasRoot |= posMod (x, 12) == rootPc;
+    if (hasRoot) add (rootPc);
+    int sorted[16]; int m = 0;
+    for (int x : notes) if (m < 16) sorted[m++] = x;
+    std::sort (sorted, sorted + m);
+    for (int i = 0; i < m; ++i) add (posMod (sorted[i], 12));
+    return n;
+}
+
+// Voicing „Intelligent“ ohne laufende Wiedergabe (Export, Ziehen, ARP vor dem Start, Voicing-Ansicht): Kette über zwei
+// Runden der Folge, damit auch der erste Akkord vom letzten her geführt wird. Gleiche Kosten wie live (chooseNext).
+std::vector<int> FractalKeysProcessor::smartChordNotes (int idx, int transpose) const
+{
+    const auto prog = getProgression();
+    const int n = (int) prog.size();
+    if (n == 0) return {};
+    const auto st = smartVoicingSettings();
+    psy::smartvoicing::Voicing prev; prev.count = 0;
+    std::vector<int> out;
+    const int target = posMod (idx, n);
+    for (int t = 0; t < 2 * n; ++t)
+    {
+        const int i = t % n;
+        int pcs[psy::smartvoicing::kMaxTones];
+        const int k = smartPcs (psy::harmony::voiceLead (prog[(size_t) i], {}, 57), posMod (prog[(size_t) i].root, 12), pcs);
+        prev = psy::smartvoicing::chooseNext (pcs, k, prev.n.data(), prev.count, st);
+        if (t >= n && i == target)
+        {
+            for (int j = 0; j < prev.count; ++j) out.push_back (juce::jlimit (0, 127, prev.n[(size_t) j] + transpose));
+            break;
+        }
+    }
+    return out;
+}
+
 std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int transpose) const
 {
     const auto prog = getProgression();
@@ -2972,6 +3028,7 @@ std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int trans
     const auto& c = prog[(size_t) posMod (idx, (int) prog.size())];
     // gerade klingender Akkord – mit KREATIV (Spannung, Voicing, Evolution, Chaos), damit der ARP dieselben Akkorde spielt
     if (progRunning && posMod (idx, (int) prog.size()) == progLastIdx && ! progVoicing.empty()) return progPlay.empty() ? progVoicing : progPlay;
+    if (param ("progVoicing") == psy::chordplus::VSmart) return smartChordNotes (idx, transpose);
     return psy::harmony::voiceLead (c, {}, 57 + transpose);
 }
 
@@ -5614,7 +5671,23 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 spread = juce::jlimit (0.0f, 1.0f, spread + 0.15f * jr.curve);
             }
             progPlay = psy::chordfx::apply (progVoicing, posMod (c.root + transpose, 12), transpose, currentKey(), fx, cycle, idx);
-            if (voicingSel >= psy::chordfx::NumVoicings || std::abs (spread - 0.5f) >= 0.01f)
+            if (voicingSel == cp::VSmart)
+            {
+                // Voicing „Intelligent“: gleiche Töne (inkl. Spannung/Evolution), Lage nach Farbe/Breite/Glätte, geführt vom vorigen Klang
+                int pcs[psy::smartvoicing::kMaxTones], pv[psy::smartvoicing::kMaxTones];
+                for (auto& x : progPlay) x -= transpose;                       // in untransponierter Lage wählen (wie Export)
+                const int k = smartPcs (progPlay, posMod (c.root, 12), pcs);
+                for (auto& x : progPlay) x += transpose;
+                int pn = 0;
+                for (int x : progPrevPlayed) if (pn < psy::smartvoicing::kMaxTones) pv[pn++] = x - transpose;
+                const auto v = psy::smartvoicing::chooseNext (pcs, k, pv, pn, smartVoicingSettings());
+                if (v.count > 0)
+                {
+                    progPlay.clear();
+                    for (int j = 0; j < v.count; ++j) progPlay.push_back (juce::jlimit (0, 127, v.n[(size_t) j] + transpose));
+                }
+            }
+            else if (voicingSel >= psy::chordfx::NumVoicings || std::abs (spread - 0.5f) >= 0.01f)
                 progPlay = cp::postVoicing (progPlay, voicingSel, spread, progPrevPlayed.empty() ? progVoicing : progPrevPlayed, cycle, idx);
         }
         if (! hear) continue;

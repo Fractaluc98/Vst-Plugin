@@ -25,6 +25,7 @@
 #include "core/HarmonyContext.h"
 #include "core/EngineApi.h"
 #include "core/Motif.h"
+#include "core/SmartVoicing.h"
 #include "core/MelodyIntel.h"
 #include "core/Exchange.h"
 #include "core/VoiceTranscribe.h"
@@ -338,6 +339,9 @@ public:
     std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
+    std::vector<int> smartChordNotes (int idx, int transpose) const;      // Voicing „Intelligent“ ohne laufende Wiedergabe
+    psy::smartvoicing::Settings smartVoicingSettings() const;
+    static int smartPcs (const std::vector<int>& notes, int rootPc, int* pcs);
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();

@@ -1327,7 +1327,12 @@ private:
         const int n = (int) prog.size();
         const psy::Chord* prev = n > 1 ? &prog[(size_t) ((k + n - 1) % n)] : nullptr;
         const psy::Chord* next = n > 1 ? &prog[(size_t) ((k + 1) % n)] : nullptr;
-        return psy::chordscore::alternatives (prev, prog[(size_t) k], next, scaleMask, key.root, w, 8);
+        auto out = psy::chordscore::alternatives (prev, prog[(size_t) k], next, scaleMask, key.root, w, 12);
+        // Ein verminderter Akkord als Ersatz für eine Tonika klingt fast nie nach „Alternative“ – nach hinten (Reihenfolge sonst wie bewertet)
+        if (psy::chordscore::function (prog[(size_t) k], key.root) == psy::chordscore::Tonic)
+            std::stable_partition (out.begin(), out.end(), [] (const psy::chordscore::Candidate& c) { return c.chord.kind != 1; });
+        if (out.size() > 8) out.resize (8);
+        return out;
     }
 public:
 

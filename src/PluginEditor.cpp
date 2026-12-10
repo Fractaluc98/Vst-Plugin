@@ -2855,6 +2855,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addChildComponent (c);
     // ---- Akkord-Erweiterungen ----
     addKnob ("progSpread", U ("Spread"));
+    addKnob ("progVColor", U ("Farbe"));
+    addKnob ("progVWidth", U ("Breite"));
+    addKnob ("progVSmooth", U ("Glätte"));
     addCombo ("progJourney", U ("Harmonische Reise"));
     addCombo ("progTrans", U ("Übergänge"));
     addKnob ("progTransAmt", U ("Stärke"));
@@ -4106,10 +4109,24 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             left.removeFromBottom (8);
             auto r = voicingPanel.reduced (12, 8).withTrimmedTop (18);
             auto top = r.removeFromTop (72);
-            place ("progSpread", top.removeFromRight (70));
-            top.removeFromRight (6);
-            place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));
-            for (auto* id : { "progVoicing", "progSpread" }) { showCtrl (id, true); frontId (id); }
+            const bool smart = proc.param ("progVoicing") == psy::chordplus::VSmart;
+            for (auto* id : { "progVColor", "progVWidth", "progVSmooth" }) showCtrl (id, false);
+            if (smart)
+            {
+                // Voicing „Intelligent“: Farbe, Breite, Glätte statt Spread (Spread wirkt hier nicht)
+                showCtrl ("progSpread", false);
+                place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));   // Auswahl über die ganze Breite
+                showCtrl ("progVoicing", true); frontId ("progVoicing");
+                auto knobs = r.removeFromTop (72);                                     // darunter Farbe · Breite · Glätte
+                for (auto* id : { "progVColor", "progVWidth", "progVSmooth" }) { place (id, knobs.removeFromLeft (66)); showCtrl (id, true); frontId (id); }
+            }
+            else
+            {
+                place ("progSpread", top.removeFromRight (70));
+                top.removeFromRight (6);
+                place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));
+                for (auto* id : { "progVoicing", "progSpread" }) { showCtrl (id, true); frontId (id); }
+            }
             r.removeFromTop (4);
             voicingView.setBounds (r);
             voicingView.setVisible (true);
@@ -5445,7 +5462,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
     for (auto* id : chordIds) showCtrl (id, false);
     for (auto* id : { "progOn", "progThru", "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
-                      "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody",
+                      "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody", "progVColor", "progVWidth", "progVSmooth",
                       "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
@@ -6474,6 +6491,10 @@ void FractalKeysEditor::timerCallback()
     {
         lastMusterShown = musterNow;
         if (page >= 1) { resized(); repaint(); }
+    }
+    {   // Voicing „Intelligent“: Farbe/Breite/Glätte statt Spread zeigen
+        const int smartNow = proc.param ("progVoicing") == psy::chordplus::VSmart ? 1 : 0;
+        if (smartNow != lastSmartShown) { lastSmartShown = smartNow; resized(); pageBg.repaint(); repaint(); voicingView.repaint(); }
     }
     {   // Phase B: Regler der intelligenten Melodie-Engine nur zeigen, wenn sie an ist
         const int intelNow = proc.flag ("meIntel") ? 1 : 0;

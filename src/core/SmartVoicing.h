@@ -123,6 +123,40 @@ inline std::vector<Voicing> plan (const std::vector<std::vector<int>>& chords, c
     return result;
 }
 
+// Echtzeit-Variante (Audio-Thread, keine Speicheranforderung): nächste Lage zu einem gegebenen Vorgänger wählen.
+// pcs/n: Tonklassen (pcs[0] = Grundton), höchstens kMaxTones. prev/prevN: zuletzt gespielte Lage (prevN = 0: nur Lagekosten).
+// Gleiche Kosten wie plan(); ohne Vorausschau (der Akkord danach kann sich durch Spannung/Evolution noch ändern).
+inline Voicing chooseNext (const int* pcs, int n, const int* prev, int prevN, const Settings& s)
+{
+    Voicing best; best.count = 0;
+    n = std::min (n, kMaxTones);
+    if (n <= 0) return best;
+    Voicing pv; pv.count = std::min (prevN, kMaxTones);
+    for (int i = 0; i < pv.count; ++i) pv.n[(size_t) i] = prev[i];
+    std::sort (pv.n.begin(), pv.n.begin() + pv.count);
+    long bestCost = 1L << 50;
+    for (int inv = 0; inv < n; ++inv)
+        for (int base = 36; base <= 72; base += 12)
+            for (int drop = 0; drop < (n >= 4 ? 2 : 1); ++drop)
+            {
+                Voicing v; v.count = n;
+                int last = -1;
+                for (int k = 0; k < n; ++k)
+                {
+                    const int pc = ((pcs[(inv + k) % n] % 12) + 12) % 12;
+                    int x = base + ((pc - base % 12) % 12 + 12) % 12;
+                    while (x <= last) x += 12;
+                    v.n[(size_t) k] = x; last = x;
+                }
+                if (drop == 1) { v.n[(size_t) n - 2] -= 12; std::sort (v.n.begin(), v.n.begin() + n); }
+                if (v.n[0] < 28 || v.n[(size_t) n - 1] > 96) continue;
+                long c = detail::staticCost (v, pcs[0], s);
+                if (pv.count > 0) c += detail::transitionCost (pv, v, s);
+                if (c < bestCost) { bestCost = c; best = v; }
+            }
+    return best;
+}
+
 // Kennzahlen für Tests und Anzeige
 inline int totalMovement (const std::vector<Voicing>& v)
 {

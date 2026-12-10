@@ -1,5 +1,11 @@
 # Nachtbericht 10.12.2026 (dev/engine)
 
+## Abschluss 07:00 – Kurzfassung
+- 18 Pakete umgesetzt, je eigener Feature-Branch, nach grünen Tests in `dev/engine` übernommen (Stand `5009374`). `main` unverändert (`458d191`), offizielle Downloads unverändert.
+- Test-Download `test-engine` = Build von `030b73a` (alle Code-Pakete; danach nur Doku-Commits), CI grün auf Windows und Mac, Mac-REGDUMP identisch mit der Referenz, alle MIDI-Tests bestanden. 68 Kern-Tests lokal bestanden.
+- Bewusste Verhaltensänderung: nur Stern-Reise mit fester Kapitel-Länge (Paket 2). Alles andere ist neu und standardmäßig aus bzw. zusätzlich.
+- Nicht im Host getestet (Cubase/Ableton) → Host-Testliste unten. Ableton-Absturz ungeklärt (kein Bericht im Ordner).
+
 Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `main` und die offiziellen Downloads sind unberührt.
 
 ## Branches

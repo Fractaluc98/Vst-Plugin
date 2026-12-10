@@ -7,6 +7,8 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 |---|---|---|---|
 | `feature/stability` | dev/engine `0b79890` | Speicheranforderungen im Audio-Thread entfernt | in dev/engine übernommen (`cfcdc75`) |
 | `feature/reise-tempo` | feature/stability | Stern-Reise: Tempo halten, Kapitel verlängern | in dev/engine übernommen (`5440083`) |
+| `feature/melody2-motif` | dev/engine `bcc6d5b` | Melody 2.0 Grundlage C1: Motiv-Kern | in dev/engine übernommen (`21a03a0`) |
+| `feature/chord-alternativen` | dev/engine `bcc6d5b` | Akkorde: „Passende Alternativen“ im Rechtsklickmenü | in dev/engine übernommen (`84fb173`) |
 
 ## Paket 1 – Stabilität (abgeschlossen, lokal geprüft)
 
@@ -36,6 +38,16 @@ Laufender Bericht der autonomen Nachtarbeit. Nach jedem Paket aktualisiert. `mai
 - Bewusste Verhaltensänderung (freigegeben): REGDUMP `kosmos.reise` und `reise.chaos` neu (beide nutzen feste Kapitel-Länge). Alle anderen Zeilen identisch. Die Linux-Werte dieser beiden Zeilen waren bisher identisch mit Mac, daher wurden die neuen Linux-Werte in `tests/regression/referenz.txt` übernommen – CI prüft auf dem Mac.
 - Tests: `journey_test` angepasst (Kapitel = Vielfaches der Länge, Abstände wie Natürlich), neuer MIDI-Test (180 BPM, 1/8, Kapitel 1 und 4 Takte → 0,500 Schläge). Alle 60 Kern-Tests und alle MIDI-Tests bestanden.
 - Tooltip „Länge pro Kapitel“ beschreibt das neue Verhalten.
+
+## Paket 3 – Audit + Roadmap (abgeschlossen)
+`docs/MASTER-ROADMAP.md`: baut auf Entwicklungsplan/Phase B auf (keine Wiederholung). Inhalt: Stand, Musical Intelligence Core (aus vorhandenen Bausteinen), Intelligent Chord Engine (ChordGraph, Progression Mode, One Finger, Voicing mit 6 Reglern, Easy/Expert), Melody Engine 2.0 (C1–D4), Inspiration Engine, Probability/Smart Mutation, 24 bewertete Ideen, Referenz-Track nur als Eigenschaften, UI/UX, Risiken, Etappen 1–4.
+
+## Paket 4 – Melody 2.0 Grundlage C1: Motiv-Kern (abgeschlossen, getestet; noch ohne Wirkung)
+`src/core/Motif.h` + `tests/motif_test.cpp`: Signatur (Halbton- und Stufen-Intervalle, relativer Rhythmus), Ähnlichkeit 0..1000 mit Erkennung von Umkehrung und Krebs, Gedächtnis mit 16 Plätzen, Segmentierung an Pausen. Messwerte: Transposition/Augmentation 1000, diatonische Sequenz 945, Umkehrung 940, Krebs 920, ein Ton anders 693, 400 Zufallsmotive im Mittel 293 (keins über Schwelle 780). observe/compare ohne Speicheranforderung. Wird noch von keiner Plugin-Funktion benutzt.
+
+## Paket 5 – Akkorde: „Passende Alternativen“ (Etappe 1, Idee #1; gebaut, nicht im Host getestet)
+Rechtsklick auf einen Akkord der Folge → Untermenü mit den 8 besten Ersatzakkorden aus `ChordScore` (Vorgänger/Nachfolger, Folge als Schleife), je mit „gemeinsame Töne · Stimmführung HT · Funktion · leitfremd“. Gewichte = Regler Überraschung/Farbig/Mut. Übernahme behält Länge und Lock. Kein Audio-Thread-Code.
+Stichprobe h-Moll Bm–A–D–G (Standardregler): A → F#m, F#sus4, Esus2(7), F#m7, Em7 …, Gmaj7; Bm → C#°7, Em, Em7, C#°, F#m, Bm7. Gewichte sind ein erster Stand – nach Gehör nachstellen (der verminderte Akkord als Ersatz für die Tonika steht zu weit oben).
 
 ## CI / Test-Download
 - 02:05 Test-Build für `dev/engine` `5440083` gestartet (workflow_dispatch). Ergebnis: siehe nächster Eintrag.

@@ -1793,6 +1793,137 @@ static int runPlatformCheck()
     return ok ? 0 : 1;
 }
 
+// ---------------- Hörtest-Paket: FractalKeysSnapshot --hoertest <Ordner> ----------------
+// Schreibt MIDI-Dateien zum direkten Vergleich in der DAW (gleicher Eingang, verschiedene Einstellungen).
+// Nur Werkzeug: ändert nichts am Plugin. Alles bei 140 BPM, 960 Ticks pro Viertel, Kanal 1.
+namespace hoer
+{
+struct In { double beat; int note; bool on; };
+static void writeMid (const juce::File& f, const std::vector<std::pair<double, juce::MidiMessage>>& ev)
+{
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent (60000000 / 140), 0.0);
+    for (auto& e : ev) { auto m = e.second; m.setChannel (1); seq.addEvent (m, std::round (e.first * 960.0)); }
+    seq.updateMatchedPairs();
+    juce::MidiFile mf; mf.setTicksPerQuarterNote (960); mf.addTrack (seq);
+    f.deleteFile();
+    juce::FileOutputStream os (f);
+    if (os.openedOk()) mf.writeTo (os);
+}
+// Prozessor mit Einstellungen laufen lassen, Eingabe-Ereignisse in Schlägen, Ausgabe (Noten) in Schlägen aufzeichnen
+static std::vector<std::pair<double, juce::MidiMessage>> capture (const std::function<void (FractalKeysProcessor&)>& setup,
+                                                                  const std::vector<In>& input, double beats)
+{
+    FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+    TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
+    juce::Random::getSystemRandom().setSeed (20261210);
+    setup (p);
+    juce::AudioBuffer<float> buf (2, 512);
+    const double bpb = 512.0 / 48000.0 * 140.0 / 60.0;   // Schläge pro Block
+    std::vector<std::pair<double, juce::MidiMessage>> out;
+    size_t k = 0;
+    const int blocks = (int) std::ceil (beats / bpb) + 40;
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::MidiBuffer midi;
+        const double b0 = b * bpb, b1 = (b + 1) * bpb;
+        while (k < input.size() && input[k].beat < b1)
+        {
+            const int pos = juce::jlimit (0, 511, (int) std::floor ((input[k].beat - b0) / bpb * 512.0));
+            midi.addEvent (input[k].on ? juce::MidiMessage::noteOn (1, input[k].note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, input[k].note), pos);
+            ++k;
+        }
+        p.processBlock (buf, midi);
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            if (m.isNoteOnOrOff()) out.push_back ({ b0 + meta.samplePosition / 512.0 * bpb, m });
+        }
+        ph.samples += 512;
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+static std::vector<In> notes (const std::vector<std::pair<double, int>>& ns, double len)
+{
+    std::vector<In> v;
+    for (auto& n : ns) { v.push_back ({ n.first, n.second, true }); v.push_back ({ n.first + len, n.second, false }); }
+    std::stable_sort (v.begin(), v.end(), [] (const In& a, const In& b) { return a.beat < b.beat || (a.beat == b.beat && ! a.on && b.on); });
+    return v;
+}
+}
+
+static int runHoertest (const juce::String& dirName)
+{
+    using namespace hoer;
+    juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (dirName);
+    dir.createDirectory();
+    juce::String readme;
+    readme << "FractalKeys Hoertest-Paket (" << juce::Time::getCurrentTime().toString (true, true) << ")\n"
+           << "Alle Dateien 140 BPM. In die DAW ziehen, auf Spuren mit gleichem Klang legen und vergleichen.\n\n";
+    auto put = [&] (const char* name, const char* what, const std::vector<std::pair<double, juce::MidiMessage>>& ev)
+    {
+        writeMid (dir.getChildFile (name), ev);
+        int ons = 0; for (auto& e : ev) ons += e.second.isNoteOn() ? 1 : 0;
+        readme << name << "  (" << ons << " Noten)\n    " << juce::String::fromUTF8 (what) << "\n";
+        std::printf ("HOERTEST: %-44s %4d Noten\n", name, ons);
+    };
+
+    // 1) MELODIE: gleiche gespielte Linie (mit ein paar „falschen“ Tönen) über f#m – D – E – C#
+    {
+        const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
+        std::vector<std::pair<double, int>> line;
+        static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54, 66, 64, 61, 59, 55, 60, 63, 58, 54, 57, 61, 64, 66, 65, 61, 57, 59, 62, 64, 66, 65, 63, 61, 54 };
+        for (int i = 0; i < 32; ++i) line.push_back ({ 0.5 * i * 2.0, seq[i] });   // Viertel
+        const auto in = notes (line, 0.9);
+        {
+            std::vector<std::pair<double, juce::MidiMessage>> ev;
+            for (auto& e : in) ev.push_back ({ e.beat, e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, e.note) });
+            put ("01_Melodie_Eingabe.mid", "Die gespielte Linie selbst (enthaelt bewusst einige leiterfremde Toene).", ev);
+        }
+        auto mel = [&] (bool intel, int profile, float strength, float courage)
+        {
+            return [=] (FractalKeysProcessor& p)
+            {
+                p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setProgression (prog);
+                p.setParamIndex ("keymap", 0);
+                setFloat (p, "meIntel", intel ? 1.0f : 0.0f); p.setParamIndex ("meProfile", profile);
+                setFloat (p, "meStrength", strength); setFloat (p, "meCourage", courage);
+            };
+        };
+        put ("02_Melodie_Phase1_ohne_Intelligenz.mid", "Melodie-Seite wie bisher (Intelligent aus).", capture (mel (false, 1, 0.5f, 0.0f), in, 70));
+        put ("03_Melodie_Bewahren.mid", "Intelligent, Bewahren, Eingriff 50 %: nur klare Fehler werden korrigiert.", capture (mel (true, 0, 0.5f, 0.0f), in, 70));
+        put ("04_Melodie_Interpretieren.mid", "Intelligent, Interpretieren, Eingriff 50 %.", capture (mel (true, 1, 0.5f, 0.0f), in, 70));
+        put ("05_Melodie_Verwandeln.mid", "Intelligent, Verwandeln, Eingriff 75 %.", capture (mel (true, 2, 0.75f, 0.0f), in, 70));
+        put ("06_Melodie_Verwandeln_Mut.mid", "Intelligent, Verwandeln, Eingriff 75 %, Mut 60 %.", capture (mel (true, 2, 0.75f, 0.6f), in, 70));
+    }
+    // 2) AKKORDE (eine Taste = Akkord): gleiche Tastenfolge ohne/mit Stimmführung
+    {
+        std::vector<std::pair<double, int>> keys;
+        static const int ks[] = { 60, 69, 65, 67, 60, 64, 65, 67, 69, 65, 60, 67, 62, 65, 67, 60 };
+        for (int i = 0; i < 16; ++i) keys.push_back ({ 4.0 * i, ks[i] });
+        const auto in = notes (keys, 3.8);
+        auto ch = [] (bool lead) { return [=] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 1); setFloat (p, "arpOn", 0.0f); setFloat (p, "chordLead", lead ? 1.0f : 0.0f); }; };
+        put ("07_Akkorde_Taste_ohne_Stimmfuehrung.mid", "Modus Akkorde, 16 Akkorde (je 1 Takt), Lagen wie bisher.", capture (ch (false), in, 66));
+        put ("08_Akkorde_Taste_mit_Stimmfuehrung.mid", "Gleiche Tasten, Schalter Stimmfuehrung an: kleinste Bewegung zwischen den Akkorden.", capture (ch (true), in, 66));
+    }
+    // 3) STERN-REISE: Reise-Tempo 1/8, Kapitel „Natürlich“ und „1 Takt“ (seit dev/engine gleiches Tempo)
+    {
+        const auto in = notes ({ { 0.0, 53 } }, 120.0);
+        auto st = [] (int bars) { return [=] (FractalKeysProcessor& p)
+        {
+            p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f); setFloat (p, "arpOn", 0.0f);
+            p.setParamIndex ("arpMuster", 6); p.setParamIndex ("journeyRate", 1); p.setParamIndex ("journeyBars", bars);
+            setFloat (p, "journeyChaos", 0.0f);
+        }; };
+        put ("09_SternReise_Natuerlich.mid", "Stern-Reise 1/8, Kapitel-Laenge Natuerlich.", capture (st (0), in, 120));
+        put ("10_SternReise_4Takte.mid", "Stern-Reise 1/8, Kapitel-Laenge 4 Takte: gleiches Tempo wie Natuerlich, Kapitel auf 4/8/12 Takte aufgefuellt (frueher gestaucht). 1 Takt klingt jetzt wie Natuerlich.", capture (st (3), in, 120));
+    }
+    dir.getChildFile ("LIESMICH.txt").replaceWithText (readme);
+    std::printf ("HOERTEST: geschrieben nach %s\n", dir.getFullPathName().toRawUTF8());
+    return 0;
+}
+
 // ---------------- Messbank: FractalKeysSnapshot --bench (Phase 0.4) ----------------
 // CPU-Zeit pro processBlock je Szenario (Mittel, 99 %, Maximum) und Speicheranforderungen im Audio-Thread.
 // Nur Messung, ändert nichts am Plugin. Zählt Allokationen über einen globalen operator new (nur in diesem Werkzeug).
@@ -2006,6 +2137,7 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
     if (argc > 1 && juce::String (argv[1]) == "--bench") return runBench();
+    if (argc > 1 && juce::String (argv[1]) == "--hoertest") return runHoertest (argc > 2 ? juce::String (argv[2]) : juce::String ("hoertest"));
     if (argc > 1 && juce::String (argv[1]) == "--platform") return runPlatformCheck();
     if (argc > 1 && juce::String (argv[1]) == "--midi") return runMidiTests() == 0 ? 0 : 1;   // nur die MIDI-Tests (ohne Screenshots)
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());

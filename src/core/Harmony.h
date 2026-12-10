@@ -491,4 +491,22 @@ inline const std::vector<const char*>& lenNames()
     static const std::vector<const char*> n = { "Standard (Knob)", "½ Takt", "1 Takt", "2 Takte", "4 Takte", "¼ Takt", "¾ Takt", "1½ Takte" };
     return n;
 }
+// Ganze Folge halb (factor 0.5) oder doppelt (2.0) so lang: jeder Akkord bekommt den Längen-Code mit genau der
+// halben/doppelten Dauer. „Standard (Knob)“ wird über defaultBeats aufgelöst. Geht das nicht für alle Akkorde exakt
+// (z. B. ¼ Takt halbieren), bleibt die Folge unverändert und es wird false geliefert.
+inline bool scaleLens (std::vector<Chord>& prog, double factor, double defaultBeats)
+{
+    std::vector<int> codes;
+    for (const auto& c : prog)
+    {
+        const double want = lenToBeats (c.len, defaultBeats) * factor;
+        int found = -1;
+        for (int code = 1; code <= 7 && found < 0; ++code)
+            if (std::abs (lenToBeats (code, defaultBeats) - want) < 1e-9) found = code;
+        if (found < 0) return false;
+        codes.push_back (found);
+    }
+    for (size_t i = 0; i < prog.size(); ++i) prog[i].len = codes[i];
+    return true;
+}
 } // namespace psy::harmony

@@ -1,4 +1,5 @@
 #pragma once
+#include "StimmeView.h"
 #include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -677,7 +678,8 @@ private:
     juce::TextButton modeButtons[3];
     juce::TextButton pageButtons[7];                 // Seiten wie in Serum: GENERATOR | ARP & AKKORDE
     juce::TextButton melodyPageBtn { "MELODIE" };    // MELODIE (Ansicht 10): eigenes Modul, eigene Seite
-    juce::Rectangle<int> melPanels[4];               // Eingabe · Kombination/Ausgabe · Export · Live
+    juce::Rectangle<int> melPanels[5];               // Eingabe · Kombination/Ausgabe · Export · Live · Stimme → MIDI
+    std::unique_ptr<StimmeView> stimmeView;          // Voice-to-Melody (A0 + B)
     int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;
     int page = 0;
     juce::Rectangle<int> tabBar;
@@ -784,6 +786,8 @@ private:
     static const std::vector<juce::String>& genCtrlIds();
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> chapterAtts;
     int lastMusterShown = -1;
+    int lastIntelShown = -1;
+    int lastSmartShown = -1;   // Voicing „Intelligent“: Regler Farbe/Breite/Glätte   // Phase B: Regler der intelligenten Melodie-Engine ein/aus
     juce::TextButton flatButton { "FLAT" };
     juce::Slider velMinSlider, velMaxSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velMinAtt, velMaxAtt;
@@ -799,6 +803,7 @@ private:
     juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };
     juce::TextButton clearButton { juce::String::fromUTF8 ("Leeren") };
     juce::TextButton saveButton { "MIDI speichern..." };
+    juce::TextButton melInterpretBtn;   // Phase B4: MIDI-Datei durch die Melodie-Engine (Ergebnis neben der Datei)
     juce::TextButton varyButton { "Variieren" };
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };

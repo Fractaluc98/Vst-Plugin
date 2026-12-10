@@ -5,6 +5,7 @@
 //  - Wege: aus einer einzigen Note entstehen 4 verschiedene musikalische Wege, bewertet nach Skala,
 //    Akkordtönen, Schrittgröße, Entfernung und Auflösung. Regler "Intelligenz <-> Chaos".
 //  - Gegenstimme live: während du spielst, läuft eine zweite Stimme in Gegenbewegung (Terzen/Sexten/Quinten).
+#include "MotifTransform.h"
 #include "Theory.h"
 #include <algorithm>
 #include <cmath>
@@ -18,7 +19,7 @@ struct NoteOut { double beat = 0.0; double length = 0.25; int note = 60; float v
 
 // neue Antworttypen immer hinten anhängen (gespeicherte Projekte)
 enum Response { Variation = 0, Contrary, Mirror, Octave, Interval, RhythmAnswer, NewRelated, RandomType,
-                Retrograde, Complement, FractalDNA, Harmonic, QuestionAnswer, NumResponses };
+                Retrograde, Complement, FractalDNA, Harmonic, QuestionAnswer, MotifAnswer, NumResponses };
 
 inline const std::vector<const char*>& responseNames()
 {
@@ -26,7 +27,8 @@ inline const std::vector<const char*>& responseNames()
                                                 "Intervall-Antwort (Quarte/Quinte)", "Rhythmus-Antwort (neue Töne)",
                                                 "Neue verwandte Melodie", "Zufall (jedes Mal anders)",
                                                 "Krebs (Töne + Rhythmus rückwärts)", "Komplement (spielt in deine Lücken)",
-                                                "Fraktal-DNA (Motiv im Motiv)", "Harmonische Antwort (Terzen dazu)", "Frage & Antwort" };
+                                                "Fraktal-DNA (Motiv im Motiv)", "Harmonische Antwort (Terzen dazu)", "Frage & Antwort",
+                                                "Motiv-Antwort (dein Motiv, endet stabil)" };
     return n;
 }
 
@@ -205,6 +207,17 @@ inline std::vector<NoteOut> respond (std::vector<NoteIn> in, const Settings& s, 
                 pitches[i] = last ? start : nextNote (prev, start, toward, key, maxDist, false, chaos, rng);
                 prev = pitches[i];
             }
+            break;
+        }
+        case MotifAnswer:
+        {
+            // Melody 2.0 (C3): dein Motiv bleibt erkennbar – erste Hälfte wie gespielt, zweite Hälfte in Gegenbewegung,
+            // Schluss auf dem nächsten Ton des Tonika-Dreiklangs (motif::answer, diatonisch, deterministisch)
+            motif::Notes q;
+            for (size_t i = 0; i < pitches.size(); ++i) { phrase::Note n; n.start = (int64_t) i * phrase::kPPQ; n.pitch = (uint8_t) std::clamp (pitches[i], 0, 127); q.push_back (n); }
+            const int tonicMask = (1 << posMod (key.degreeToNote (0), 12)) | (1 << posMod (key.degreeToNote (2), 12)) | (1 << posMod (key.degreeToNote (4), 12));
+            const auto a = motif::answer (q, key, tonicMask);
+            for (size_t i = 0; i < pitches.size() && i < a.size(); ++i) pitches[i] = a[i].pitch;
             break;
         }
         case Retrograde:

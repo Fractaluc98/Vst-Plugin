@@ -40,7 +40,7 @@ helix.mode2        ons=   84 hash=ebd688d49075fa1e vel=44043ce0131a9c70
 helix.mode3        ons=  103 hash=e8164f1598404e1d vel=5dd3f64ed6814ad7
 kosmos.coltrane    ons=   83 hash=454ed251f227a65f vel=e87ff74307e4fd36
 kosmos.messiaen    ons=   83 hash=765a668e423de14f vel=e87ff74307e4fd36
-kosmos.reise       ons=  833 hash=cf1eee8caea142c2 vel=f69c35a98f71cb7d
+kosmos.reise       ons=  141 hash=87d18859a9927059 vel=78755f4b3d0c7444
 kosmos.kosmosreise ons=  183 hash=7e0d1cecdc9c2067 vel=daf1832172613b8e
 geo.form0          ons=   87 hash=0d2557a0ac09d843 vel=c80c45c5d71310fa
 geo.form1          ons=   72 hash=85d2540065850e6f vel=0b3f71a3b12fdb39
@@ -55,7 +55,7 @@ geo.form9          ons=   87 hash=84bd7d7cf5cab4cb vel=c75d9b8864bca188
 geo.form10         ons=  176 hash=b68072b8c57dad7b vel=bba4140c461e0a6f
 geo.form11         ons=   53 hash=44f35fc60ebb9e23 vel=e2a21d087a79b336
 geo.form12         ons=   56 hash=ab22e8bd6723bca7 vel=5ce032faca9bae2e
-reise.chaos        ons=  713 hash=f6cd7d368737ac88 vel=dfdb222e87e86802
+reise.chaos        ons=  138 hash=d5201a2902d9349d vel=896e8b348bd37872
 zentrale.s0.p0     events=  52 notes=   52 hash=b71509f9abceb09e
 zentrale.s1.p0     events=  44 notes=   44 hash=b54f9616a0b21f95
 zentrale.s2.p0     events=  93 notes=   93 hash=a3569f9daa4aea17

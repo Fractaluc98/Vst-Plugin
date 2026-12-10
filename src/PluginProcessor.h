@@ -22,6 +22,13 @@
 #include "core/Transform.h"
 #include "core/Dialog.h"
 #include "core/MelodyEngine.h"
+#include "core/HarmonyContext.h"
+#include "core/EngineApi.h"
+#include "core/Motif.h"
+#include "core/SmartVoicing.h"
+#include "core/MelodyIntel.h"
+#include "core/Exchange.h"
+#include "core/VoiceTranscribe.h"
 #include "core/Voices.h"
 #include "core/VoiceEngine.h"
 #include "core/Harmony.h"
@@ -267,11 +274,37 @@ public:
     std::array<std::atomic<int>, melUiPairsN> melUiPairs {};   // gepackt: Taste | Original << 8 | Melodie << 16 (je +1, 0 = keine)
     std::atomic<int> melUiPairCount { 0 };
     std::atomic<int> melUiChord { -1 }, melUiNext { -1 };      // Chord::pack(), -1 = keine Akkordfolge
-    std::atomic<float> melUiToNext { 0.0f };                    // Viertel bis zum nächsten Akkord
+    std::atomic<float> melUiToNext { 0.0f };
+    std::atomic<int> melUiWhy { 0 };   // Phase B: letzte Entscheidung: Grund1 | Grund2 << 8 | behalten << 16 | gültig << 17                    // Viertel bis zum nächsten Akkord
+    // Motiv-Gedächtnis für die Anzeige: id (0 = noch keins), wie oft, Form (-1 = neu, 0 gleich, 1 Umkehrung, 2 Krebs, 3 Krebs-Umkehrung), Ähnlichkeit, belegte Plätze
+    std::atomic<int> motUiId { 0 }, motUiCount { 0 }, motUiForm { -1 }, motUiScore { 0 }, motUiUsed { 0 }, motUiSeq { 0 };
     // Aufnahme der letzten Darbietung = genau die gesendeten Noten (für den Export, Live = Export)
     struct MelodyCapNote { double start = 0.0, length = 0.0; int note = 60; float vel = 0.8f; bool generated = false; };
     std::vector<MelodyCapNote> melodyCaptureNotes() const;         // GUI-Thread: geschlossene Noten der letzten Aufnahme (ab Taktanfang)
     juce::File writeMelodyMidiFile() const;
+    // ---- VOICE-TO-MELODY (A0 WAV-Import + B Transkription) – nur GUI-/Hintergrund-Thread, nie im Audio-Thread ----
+    struct VoiceView
+    {
+        juce::String name, message;
+        double seconds = 0.0;
+        bool hasAudio = false, keepAudio = true, busy = false;
+        std::vector<psy::voice::Note> notes;     // erkannte Melodie (bleibt auch ohne Audio erhalten)
+        std::vector<float> pitch, levelDb;        // Tonhöhenkurve und Pegel je Fenster (nur mit Audio)
+        std::vector<float> envelope;              // Wellenform-Übersicht (Spitzen, 0..1)
+        double hopSec = 0.005, firstFrameSec = 0.0;
+        float tuningCents = 0.0f;
+        size_t storedBytes = 0;                   // so viel Platz braucht die Original-Aufnahme im Projekt
+    };
+    VoiceView getVoiceView() const;
+    std::atomic<int> voiceVersion { 0 };         // ändert sich, sobald es Neues zum Anzeigen gibt
+    static constexpr double voiceMaxSeconds = 120.0;
+    void importVoiceFile (const juce::File& file);   // lädt im Hintergrund, analysiert danach
+    void reanalyzeVoice();                            // Original erneut analysieren (ersetzt die erkannte Melodie)
+    void deleteVoiceAudio();                          // Original löschen, erkannte Melodie bleibt
+    void setVoiceKeepAudio (bool keep);               // Original im Projekt speichern ja/nein
+    juce::File writeVoiceMidiFile() const;
+    bool waitForVoiceIdle (int timeoutMs) const;      // Tests: bis die Hintergrund-Arbeit fertig ist
+    void getPresetState (juce::MemoryBlock& dest);    // wie getStateInformation, aber ohne Stimm-Aufnahme (Presets, Standard)
     // ---- STIMMEN ----
     bool voicesActive() const { return activeModule() == ModVoices; }
     psy::voices::Settings voiceSettings (int v) const;
@@ -306,6 +339,9 @@ public:
     std::atomic<bool> dlgRegen { false };
     double chordLenBeats() const;
     std::vector<int> progressionChordNotes (int idx, int transpose) const;
+    std::vector<int> smartChordNotes (int idx, int transpose) const;      // Voicing „Intelligent“ ohne laufende Wiedergabe
+    psy::smartvoicing::Settings smartVoicingSettings() const;
+    static int smartPcs (const std::vector<int>& notes, int rootPc, int* pcs);
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
     void historyBack();
@@ -319,6 +355,20 @@ public:
     double stepLengthBeats (const juce::String& rateParamId) const;
     int exportBaseDegree() const;
     int baseOctave() const;
+    // ---- Engine-Einstellungen und Offline-Engine (Phase A4/A5) – nur Nachrichten-/GUI-Thread ----
+    void setEngineSettings (const psy::engine::EngineSettings& s);
+    psy::engine::EngineSettings engineSettings() const { return engDetail; }
+    psy::engine::EngineSettings effectiveEngineSettings() const;
+    psy::engine::EngineSettings effectiveEngineSettingsRt() const;   // dasselbe im Audio-Thread (aus der lock-freien Kopie)   // Details + Host-Parameter (Modus, Eingriff, Mut, Seed)
+    psy::engine::Result melodyInterpretOffline (const psy::phrase::Phrase& src);   // Melodie Phase 1 offline über eine Phrase (GUI-Thread)
+    // Phase B4: MIDI-Datei -> höchste Linie -> Melodie-Engine (aktuelle Einstellungen, Akkordfolge, Tonart) -> neue Datei
+    // neben der Quelle („<Name> (FractalKeys).mid“, Original + Ergebnis als zwei Spuren). GUI-Thread. Liefert eine Meldung.
+    juce::String interpretMidiFile (const juce::File& in, juce::File* written = nullptr);
+    juce::String interpretVoiceToFile (const juce::File& target);   // B4: erkannte Stimme durch die Melodie-Engine -> Datei (GUI-Thread)
+    bool interpretPhraseToTracks (const psy::phrase::Phrase& src, std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks,
+                                  juce::String& how, int& changed);
+    int masterNote (int note) const;            // Master Oktave (Exporte), −1 = außerhalb 0..127
+    juce::uint8 masterVelocity (float vel) const;   // Master Velocity (Exporte)
     float noteLengthFactor() const;
 
     // MIDI-Import, Variieren, Presets (GUI-Thread)
@@ -332,6 +382,7 @@ public:
     juce::String loadUserPreset (const juce::File& file);
     juce::String lastPresetName;
     juce::File writeMidiFile() const;
+    juce::File writeSingleChordMidiFile (int idx) const;   // ein Akkord der Folge (wie im Export, mit Strum), zum Ziehen in die DAW
     juce::File writeDialogMidiFile() const;
     juce::File writeHelixMidiFile() const;
     juce::File writeTracksFile (const std::vector<std::pair<juce::String, std::vector<psy::NoteEvent>>>& tracks, const juce::String& fileStem,
@@ -496,6 +547,7 @@ private:
     int audioPatternNorm = -1;
     int lastModule = -1;                 // Bass-Standardlänge an/aus beim letzten Kopieren
     std::vector<psy::Chord> progSongA, progSongB;
+    std::vector<psy::Chord> progRtBuf;           // AKKORDE im Audio-Thread: im Konstruktor auf maxProg reserviert (keine Allokation pro Block)
     std::mt19937 progRngRt { 4711u }, progRngUi { (uint32_t) juce::Time::getMillisecondCounter() };
     std::array<uint32_t, 12> recentProg {};
     int recentProgPos = 0;
@@ -580,6 +632,27 @@ private:
     struct LfoPtrs { std::atomic<float> *shape, *sync, *hzMode, *hz, *smooth, *rise, *delay, *phase, *mode, *on, *uni, *depth, *offset, *width, *fall, *rand, *quant; };
     struct SlotPtrs { std::atomic<float> *src, *tgt, *cc, *amt, *byp, *crv; };
     std::array<LfoPtrs, psy::lfo::numLfos> lfoPtr {};
+    // ARP-Schritt-Parameter (arpS<i>A/R/C/O/E/L/V), im Konstruktor einmal aufgelöst: kein String-Bau im Audio-Thread
+    struct ArpStepPtrs { std::atomic<float>* a = nullptr; std::atomic<float>* r = nullptr; std::atomic<float>* c = nullptr;
+                         std::atomic<float>* o = nullptr; std::atomic<float>* e = nullptr; std::atomic<float>* l = nullptr; std::atomic<float>* v = nullptr; };
+    std::array<ArpStepPtrs, psy::kMaxArpSteps> arpStepPtr {};
+    // STIMMEN-Parameter v1..v5 (On/Type/Len/…/Rate), im Konstruktor aufgelöst; gelesen über modulatedRaw (LFO wirkt wie bisher)
+    struct VoicePtrs { std::atomic<float>* on = nullptr; std::atomic<float>* type = nullptr; std::atomic<float>* len = nullptr;
+                       std::atomic<float>* prob = nullptr; std::atomic<float>* dens = nullptr; std::atomic<float>* chaos = nullptr;
+                       std::atomic<float>* iv = nullptr; std::atomic<float>* oct = nullptr; std::atomic<float>* solo = nullptr;
+                       std::atomic<float>* mute = nullptr; std::atomic<float>* lock = nullptr; std::atomic<float>* ch = nullptr;
+                       std::atomic<float>* vel = nullptr; std::atomic<float>* rate = nullptr; };
+    std::array<VoicePtrs, 5> voicePtr {};
+    // Modus „Akkorde“ mit Stimmführung: zuletzt gespielte Lage (Audio-Thread, feste Größe)
+    std::array<int, 8> chordLeadPrev {};
+    // Melody 2.0 C1 live: Motiv-Gedächtnis aus dem Spiel (nur Anzeige, Audio-Thread, feste Größe)
+    psy::motif::Memory motMem;
+    std::array<int64_t, psy::motif::kMaxNotes> motStart {};
+    std::array<int, psy::motif::kMaxNotes> motPitch {};
+    int motN = 0;
+    void motifClose();
+    static double strumDelay (const std::vector<int>& chord, size_t i, bool down, double step);
+    int chordLeadPrevN = 0;
     std::array<SlotPtrs, psy::lfo::numSlots> slotPtr {};
     std::atomic<float> *gRateAll = nullptr, *gSpread = nullptr, *gModDepth = nullptr, *gModSlew = nullptr;
     std::array<psy::lfo::Curve, psy::lfo::numLfos> lfoCurves, curveCache;
@@ -650,6 +723,9 @@ private:
     // Buchhaltung über alles, was wirklich an den Synth rausgeht (pro Kanal und Note).
     // Garantiert: zu jedem Note-On kommt genau ein Note-Off, nie ein doppeltes Note-On.
     std::array<std::array<uint8_t, 128>, 16> outActive {};
+    std::array<std::array<uint8_t, 128>, 16> outCount {};   // Master Oktave: wie viele Quell-Noten halten eine gesendete Tonhöhe (Verschiebung geändert -> zwei Quellen, eine Tonhöhe)
+    std::array<std::array<int16_t, 128>, 16> outPitch {};   // Master Oktave: gesendete Tonhöhe je Quell-Note (−1 = nicht gesendet), im Konstruktor auf −1
+    std::array<int16_t, 16> ccSent {};                      // Master MIDI-Lautstärke: zuletzt gesendeter CC7 je Kanal (−1 = Kanal noch nicht benutzt)
     std::atomic<bool> panicRequest { false }, flushRequest { false };
     bool wasBypassed = false;
     void resetLiveState();
@@ -674,6 +750,13 @@ private:
 
     // ---- MELODIE: eigene Zustandsverwaltung (nur Audio-Thread), feste Speicher – keine Allokation im Echtzeitpfad ----
     psy::melody::Engine melEngine;
+    // Phase A5: Detail-Einstellungen der Engines (Nachrichten-Thread, im Projektzustand „engSettings“) und lock-freie Kopie im Audio-Thread
+    psy::engine::EngineSettings engDetail;
+    psy::Exchange<psy::engine::EngineSettings> engToAudio;
+    psy::engine::EngineSettings engRt;
+    psy::mintel::State melIntelState;                   // Phase B: Zustand der intelligenten Melodie (Audio-Thread)
+    psy::hctx::Context harmonyCtx;                      // Phase A3: harmonische Zeitachse (Audio-Thread)
+    psy::Exchange<psy::hctx::Context> harmonyForGui;    // lock-freie Kopie für die GUI
     std::vector<psy::Chord> melProgBuf;          // im Konstruktor auf maxProg reserviert (danach keine Allokation)
     int melLastMode = -1;
     bool melNewTake = true;
@@ -696,6 +779,22 @@ private:
     std::atomic<uint32_t> melCapGen { 0 };
     void melCapture (double beat, int note, int vel127, int type, bool generated);
     void melCaptureReset();
+
+    // ---- VOICE-TO-MELODY: Daten (geschützt durch voiceLock; nie im Audio-Thread) ----
+    mutable juce::CriticalSection voiceLock;
+    std::vector<float> voiceAudio;               // Original, Mono, 16 kHz
+    juce::String voiceName, voiceMsg, voiceAudioB64;   // B64 = FLAC-komprimiert, einmal berechnet (schnelles Speichern)
+    bool voiceKeep = true;
+    psy::voice::Result voiceResult;              // Tonhöhenkurve + erkannte Noten
+    std::vector<float> voiceEnv;
+    std::atomic<int> voiceJobs { 0 };
+    bool voiceInState = true;
+    void voiceSetAudio (std::vector<float> audio16k, const juce::String& name, bool analyse, bool keepNotes);
+    static juce::String voiceEncode (const std::vector<float>& audio16k);
+    static std::vector<float> voiceDecode (const juce::String& b64);
+    static juce::String voiceNotesToString (const std::vector<psy::voice::Note>& notes);
+    static std::vector<psy::voice::Note> voiceNotesFromString (const juce::String& s);
+    juce::ThreadPool voicePool { 1 };            // zuletzt deklariert: wird zuerst beendet (wartet auf laufende Analyse)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FractalKeysProcessor)
 };

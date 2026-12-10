@@ -144,6 +144,8 @@ public:
 
     bool active (int key) const { return key >= 0 && key < 128 && (origOf[(size_t) key] >= 0 || genOf[(size_t) key] >= 0 || used[(size_t) key]); }
     int soundingCount (int pitch) const { return pitch >= 0 && pitch < 128 ? sounding[(size_t) pitch] : 0; }
+    int lastPlayed() const { return prevPlayed; }      // nur lesend (Erklärung der Entscheidung, Phase A4)
+    int lastGenerated() const { return prevGen; }
 
     // Anschlag: key = Eingangstaste (Index der Note-Off-Tabelle), pitch = Original-Tonhöhe (nach Tasten-Modus).
     // Voraussetzung: dieselbe Taste wurde vorher losgelassen (der Processor beendet sie vorher). Sonst: keine Ausgabe.
@@ -168,6 +170,43 @@ public:
                 const int g = choose (pitch, mode == Combination ? pitch : -1, ctx, s);
                 if (r.orig >= 0) --sounding[(size_t) r.orig];
                 if (g >= 0) { r.gen = g; r.genVel = v; }
+            }
+        }
+        origOf[(size_t) key] = (int8_t) r.orig;
+        genOf[(size_t) key] = (int8_t) r.gen;
+        used[(size_t) key] = true;
+        if (r.orig >= 0) ++sounding[(size_t) r.orig];
+        if (r.gen >= 0) ++sounding[(size_t) r.gen];
+        prevPlayed = pitch;
+        if (r.gen >= 0) prevGen = r.gen;
+        ++counter;
+        return r;
+    }
+
+    // Phase B: wie noteOn, aber die erzeugte Note wählt ein externer Entscheider (Intelligente Engine).
+    // choose (pitch, forbid, isBusy) -> Tonhöhe oder -1. Phase 1 (noteOn) bleibt unverändert.
+    template <typename Chooser>
+    NoteOnResult noteOnWith (int key, int pitch, float vel, const Settings& s, Chooser&& chooseFn)
+    {
+        NoteOnResult r;
+        if (key < 0 || key > 127 || pitch < 0 || pitch > 127 || active (key)) return r;
+        vel = std::clamp (vel, 0.0f, 1.0f);
+        const int mode = std::clamp (s.mode, 0, (int) NumInputModes - 1);
+        if (mode == Original || mode == Combination)
+        {
+            const float v = mode == Original ? vel : vel * std::clamp (s.origVel, 0.0f, 1.0f);
+            if (v > 0.0f) { r.orig = pitch; r.origVel = v; }
+        }
+        if (mode == Interpretation || mode == Combination)
+        {
+            const float v = mode == Interpretation ? vel : vel * std::clamp (s.genVel, 0.0f, 1.0f);
+            if (v > 0.0f)
+            {
+                if (r.orig >= 0) ++sounding[(size_t) r.orig];
+                const auto busy = [this] (int p) { return p >= 0 && p < 128 && sounding[(size_t) p] > 0; };
+                const int g = chooseFn (pitch, mode == Combination ? pitch : -1, busy);
+                if (r.orig >= 0) --sounding[(size_t) r.orig];
+                if (g >= 0 && g < 128) { r.gen = g; r.genVel = v; }
             }
         }
         origOf[(size_t) key] = (int8_t) r.orig;

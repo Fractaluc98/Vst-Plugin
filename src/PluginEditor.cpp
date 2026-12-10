@@ -1645,6 +1645,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->updateText();
     }
     addKnob ("previewVol", "Lautst.");
+    addKnob ("masterVol", "MIDI-Vol");   // Master: CC7 (−1 = aus)
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["masterVol"].comp.get()))
+    {
+        sl->textFromValueFunction = [] (double v) { return v < 0.0 ? juce::String ("Aus") : juce::String (juce::roundToInt (v)); };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.containsAnyOf ("0123456789") ? t.getDoubleValue() : -1.0; };
+        sl->updateText();
+    }
+    addKnob ("masterVel", "Velocity");   // Master: Velocity-Skalierung
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["masterVel"].comp.get()))
+    {
+        sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+        sl->valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("0123456789").getDoubleValue() / 100.0; };
+        sl->updateText();
+    }
 
     const char* modeNames[] = { "NOTEN", "AKKORDE", "PATTERN" };
     for (int i = 0; i < 3; ++i)
@@ -1708,6 +1722,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     melodyPageBtn.setTooltip (U ("MELODIE: du spielst frei, die Engine macht daraus eine Melodie (Original, Interpretation oder Kombination)."));
     melodyPageBtn.onClick = [this] { setPage (10); };
     addAndMakeVisible (melodyPageBtn);
+    stimmeView = std::make_unique<StimmeView> (proc);
+    addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
@@ -1765,6 +1781,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("chordInv", "Umkehrung");
     addToggle ("chordSpread", "Offene Lage");
     addToggle ("chordBass", "Bass dazu");
+    addToggle ("chordLead", juce::String::fromUTF8 ("Stimmführung"));
 
     // Arp
     addKnob ("arpRate", "Tempo");
@@ -2149,6 +2166,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         for (auto& s : pat.steps) if (! s.locked) s.on = false;
         proc.setPattern (pat, true);
     };
+    melInterpretBtn.setButtonText (U ("MIDI-Datei interpretieren …"));
+    melInterpretBtn.setTooltip (U ("Wählt eine MIDI-Datei, nimmt die höchste Linie als Melodie und schickt sie mit den aktuellen Einstellungen "
+                                   "durch die Melodie-Engine. Das Ergebnis (Original + Ergebnis als zwei Spuren) liegt danach neben der Datei."));
+    addChildComponent (melInterpretBtn);
+    melInterpretBtn.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> (U ("MIDI-Datei für die Melodie-Engine"), juce::File(), "*.mid;*.midi");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (f.existsAsFile()) showInfo (proc.interpretMidiFile (f));
+                              });
+    };
     saveButton.onClick = [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("MIDI speichern",
@@ -2309,7 +2340,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     setSaveStd.onClick = [this]
     {
         juce::MemoryBlock mb;
-        proc.getStateInformation (mb);
+        proc.getPresetState (mb);   // Standard ohne Stimm-Aufnahme
         auto f = standardFile();
         f.getParentDirectory().createDirectory();
         showInfo (f.replaceWithData (mb.getData(), mb.getSize()) ? U ("Als Standard gespeichert: ") + f.getFullPathName() : U ("Konnte nicht speichern."));
@@ -2481,6 +2512,18 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("meGenVel", U ("Anteil Melodie"));
     addKnob ("meGenOct", U ("Oktave Melodie"));
     addKnob ("meSeed", U ("Seed"));
+    // Phase B: intelligente Engine
+    addToggle ("meIntel", U ("Intelligent"));
+    addCombo ("meProfile", U ("Modus"));
+    addKnob ("meStrength", U ("Eingriff"));
+    addKnob ("meCourage", U ("Mut"));
+    for (auto* id : { "meStrength", "meCourage" })
+        if (auto* sl = dynamic_cast<juce::Slider*> (ctrls[id].comp.get()))
+        {
+            sl->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+            sl->valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("0123456789").getDoubleValue() / 100.0; };
+            sl->updateText();
+        }
     addToggle ("dlgThruCv", U ("Eigene Noten hören"));
     dlgPower.setClickingTogglesState (true);
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
@@ -2812,6 +2855,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addChildComponent (c);
     // ---- Akkord-Erweiterungen ----
     addKnob ("progSpread", U ("Spread"));
+    addKnob ("progVColor", U ("Farbe"));
+    addKnob ("progVWidth", U ("Breite"));
+    addKnob ("progVSmooth", U ("Glätte"));
     addCombo ("progJourney", U ("Harmonische Reise"));
     addCombo ("progTrans", U ("Übergänge"));
     addKnob ("progTransAmt", U ("Stärke"));
@@ -2856,8 +2902,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("progComplex", U ("Complexity"));
     addKnob ("progArc", U ("Spannungsbogen"));
     addKnob ("progRhyVar", U ("Rhythmus-Var."));
+    addKnob ("progStrum", U ("Strum"));
+    addCombo ("progStrumDir", U ("Strum-Richtung"));
     addKnob ("progMutStr", U ("Mutation"));
-    for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr" }) showCtrl (id, false);
+    for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir" }) showCtrl (id, false);
     if (auto* cb = dynamic_cast<juce::ComboBox*> (ctrls["progStyle"].comp.get()))
         cb->onChange = [this, cb]
         {
@@ -3494,17 +3542,19 @@ void FractalKeysEditor::resized()
         auto row1 = h.removeFromTop (58);
         row1.removeFromLeft (190);
         place ("root", row1.removeFromLeft (100).withTrimmedRight (8));
-        place ("scale", row1.removeFromLeft (172).withTrimmedRight (8));
-        place ("keymap", row1.removeFromLeft (132).withTrimmedRight (14));
-        place ("noteLen", row1.removeFromLeft (70));
-        place ("octShift", row1.removeFromLeft (60));
-        place ("densAll", row1.removeFromLeft (60));   // Phase 11
-        place ("inRoot", row1.removeFromLeft (112).withTrimmedLeft (8));
+        place ("scale", row1.removeFromLeft (140).withTrimmedRight (8));   // Master-Regler: etwas schmaler
+        place ("keymap", row1.removeFromLeft (114).withTrimmedRight (10));
+        place ("noteLen", row1.removeFromLeft (60));
+        place ("octShift", row1.removeFromLeft (54));
+        place ("densAll", row1.removeFromLeft (54));   // Phase 11
+        place ("inRoot", row1.removeFromLeft (110).withTrimmedLeft (6));
 
-        place ("previewVol", row1.removeFromRight (56));
-        auto pv = row1.removeFromRight (90);
+        place ("previewVol", row1.removeFromRight (52));
+        auto pv = row1.removeFromRight (76);
         place ("preview", pv.withTrimmedTop (18));
-        place ("channel", row1.removeFromRight (56));
+        place ("masterVel", row1.removeFromRight (54));   // Master Velocity
+        place ("masterVol", row1.removeFromRight (54));   // Master MIDI-Lautstärke (CC7)
+        place ("channel", row1.removeFromRight (52));
 
         // ---- Reihe 2: Modus & Presets ----
         h.removeFromTop (4);
@@ -3643,8 +3693,10 @@ void FractalKeysEditor::layoutDock()
         c->setVisible (false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
     showCtrl ("progMelody", false);
-    for (auto* id : { "meInMode", "meOrigVel", "meGenVel", "meGenOct", "meSeed" }) showCtrl (id, false);
+    for (auto* id : { "meInMode", "meOrigVel", "meGenVel", "meGenOct", "meSeed", "meIntel", "meProfile", "meStrength", "meCourage" }) showCtrl (id, false);
     for (auto& r : melPanels) r = {};
+    if (stimmeView != nullptr) stimmeView->setVisible (false);
+    melInterpretBtn.setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
     // ganze Seite (AKKORDE / MATRIX / EINSTELLUNGEN), darüber ggf. das aufgeklappte Werkzeug (ARP / LFO)
@@ -3953,12 +4005,33 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
         melPanels[1] = top.removeFromLeft (440); top.removeFromLeft (6);
         melPanels[2] = top;
         area.removeFromTop (6);
-        melPanels[3] = area;
+        melPanels[3] = area.removeFromLeft (560);
+        area.removeFromLeft (6);
+        melPanels[4] = area;
+        if (stimmeView != nullptr)
+        {
+            stimmeView->setBounds (melPanels[4].reduced (12).withTrimmedTop (26));
+            stimmeView->setVisible (true);
+            front (stimmeView.get());
+        }
         {
             auto r = melPanels[0].reduced (12).withTrimmedTop (22);
-            place ("meInMode", r.removeFromTop (46).withWidth (230));
+            auto top = r.removeFromTop (46);
+            place ("meInMode", top.removeFromLeft (230));
             showCtrl ("meInMode", true);
             frontId ("meInMode");
+            top.removeFromLeft (8);
+            place ("meIntel", top.withTrimmedTop (18));   // Phase B: intelligente Engine an/aus
+            showCtrl ("meIntel", true);
+            frontId ("meIntel");
+            r.removeFromTop (4);
+            auto row = r.removeFromTop (84);
+            const bool intel = proc.flag ("meIntel");
+            place ("meProfile", row.removeFromLeft (128).withHeight (46));
+            row.removeFromLeft (8);
+            place ("meStrength", row.removeFromLeft (96));
+            place ("meCourage", row.removeFromLeft (96));
+            for (auto* id : { "meProfile", "meStrength", "meCourage" }) { showCtrl (id, intel); frontId (id); }
         }
         {
             auto r = melPanels[1].reduced (12).withTrimmedTop (22);
@@ -3975,10 +4048,14 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             dragBox.setBounds (r.removeFromTop (76));
             r.removeFromTop (6);
             saveButton.setBounds (r.removeFromTop (28));
+            r.removeFromTop (6);
+            melInterpretBtn.setBounds (r.removeFromTop (28));
             dragBox.setVisible (true);
             saveButton.setVisible (true);
+            melInterpretBtn.setVisible (true);
             front (&dragBox);
             front (&saveButton);
+            front (&melInterpretBtn);
         }
     }
     else
@@ -4032,10 +4109,24 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             left.removeFromBottom (8);
             auto r = voicingPanel.reduced (12, 8).withTrimmedTop (18);
             auto top = r.removeFromTop (72);
-            place ("progSpread", top.removeFromRight (70));
-            top.removeFromRight (6);
-            place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));
-            for (auto* id : { "progVoicing", "progSpread" }) { showCtrl (id, true); frontId (id); }
+            const bool smart = proc.param ("progVoicing") == psy::chordplus::VSmart;
+            for (auto* id : { "progVColor", "progVWidth", "progVSmooth" }) showCtrl (id, false);
+            if (smart)
+            {
+                // Voicing „Intelligent“: Farbe, Breite, Glätte statt Spread (Spread wirkt hier nicht)
+                showCtrl ("progSpread", false);
+                place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));   // Auswahl über die ganze Breite
+                showCtrl ("progVoicing", true); frontId ("progVoicing");
+                auto knobs = r.removeFromTop (72);                                     // darunter Farbe · Breite · Glätte
+                for (auto* id : { "progVColor", "progVWidth", "progVSmooth" }) { place (id, knobs.removeFromLeft (66)); showCtrl (id, true); frontId (id); }
+            }
+            else
+            {
+                place ("progSpread", top.removeFromRight (70));
+                top.removeFromRight (6);
+                place ("progVoicing", top.withHeight (46).withY (top.getY() + 8));
+                for (auto* id : { "progVoicing", "progSpread" }) { showCtrl (id, true); frontId (id); }
+            }
             r.removeFromTop (4);
             voicingView.setBounds (r);
             voicingView.setVisible (true);
@@ -4052,8 +4143,9 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             auto tg = r.removeFromLeft (r.getWidth() - 92);
             place ("chordSpread", tg.removeFromTop (26));
             place ("chordBass", tg.removeFromTop (26));
+            place ("chordLead", tg.removeFromTop (26));
             place ("chordInv", r.removeFromTop (84));
-            for (auto* id : { "chordType", "chordSpread", "chordBass", "chordInv" }) { showCtrl (id, true); frontId (id); }
+            for (auto* id : { "chordType", "chordSpread", "chordBass", "chordLead", "chordInv" }) { showCtrl (id, true); frontId (id); }
         }
         {
             auto r = chordPanels[0].reduced (12, 8).withTrimmedTop (18);
@@ -4181,13 +4273,14 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
                 auto top = lr.removeFromTop (46);
                 place ("progStyle", top.removeFromLeft (200).withTrimmedRight (6));
                 place ("progPedal", top.removeFromLeft (220).withTrimmedRight (6));
+                place ("progStrumDir", top.removeFromLeft (150).withTrimmedRight (6));
                 lr.removeFromTop (4);
-                for (auto* id : { "progComplex", "progArc", "progRhyVar", "progMutStr" }) place (id, lr.removeFromLeft (80).withHeight (std::min (84, lr.getHeight())));
+                for (auto* id : { "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum" }) place (id, lr.removeFromLeft (80).withHeight (std::min (84, lr.getHeight())));
                 lr.removeFromLeft (8);
                 chordSmart.setBounds (lr.removeFromTop (std::min (lr.getHeight(), 60)).withSizeKeepingCentre (std::min (lr.getWidth(), 150), 30));
                 chordSmart.setVisible (true);
                 front (&chordSmart);
-                for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr" }) { showCtrl (id, true); frontId (id); }
+                for (auto* id : { "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir" }) { showCtrl (id, true); frontId (id); }
             }
             else
             {
@@ -4303,6 +4396,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         drawPanel (g, melPanels[1], U ("KOMBINATION  ·  AUSGABE"), mc);
         drawPanel (g, melPanels[2], U ("EXPORT  ·  LETZTE DARBIETUNG"), mc);
         drawPanel (g, melPanels[3], U ("LIVE  ·  WAS DIE ENGINE GERADE SPIELT"), mc);
+        drawPanel (g, melPanels[4], U ("STIMME → MIDI  ·  SUMMEN WIRD MELODIE"), mc);
         static const char* desc[] = {
             "Deine Noten gehen unverändert raus. Es wird nichts erzeugt – zum Vergleichen.",
             "Deine Noten werden nicht gesendet. Jede Taste erzeugt genau eine neue Note: passend zu Skala und Akkord, mit deiner Richtung (aufwärts bleibt aufwärts, Wiederholung bleibt Wiederholung).",
@@ -4310,12 +4404,26 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         const int mm = juce::jlimit (0, 2, proc.param ("meInMode"));
         {
             auto r = melPanels[0].reduced (12).withTrimmedTop (22 + 46 + 10);
-            g.setColour (Design::C::text);
-            g.setFont (juce::FontOptions (12.5f));
-            g.drawFittedText (U (desc[mm]), r.removeFromTop (70), juce::Justification::topLeft, 5);
-            g.setColour (dim);
-            g.setFont (juce::FontOptions (11.0f));
-            g.drawText (U ("Entscheidung beim Anschlag · keine Verzögerung"), r.removeFromTop (16), juce::Justification::centredLeft);
+            // Entscheidend ist, ob die Regler Modus/Eingriff/Mut gerade sichtbar sind (nicht nur der Parameter):
+            // so überdeckt der Text sie nie, auch wenn im Host zwischen Umschalten und Neuzeichnen ein Takt liegt.
+            const auto itProf = ctrls.find ("meProfile");
+            const bool intelShown = proc.flag ("meIntel") || (itProf != ctrls.end() && itProf->second.comp->isVisible());
+            if (intelShown)
+            {
+                // Phase B: hier stehen Modus, Eingriff und Mut – nur eine Zeile unten
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("Intelligent: ändert nur, wenn es besser passt · keine Verzögerung"), r.removeFromBottom (16), juce::Justification::centredLeft);
+            }
+            else
+            {
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (12.5f));
+                g.drawFittedText (U (desc[mm]), r.removeFromTop (70), juce::Justification::topLeft, 5);
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("Entscheidung beim Anschlag · keine Verzögerung"), r.removeFromTop (16), juce::Justification::centredLeft);
+            }
         }
         {
             auto r = melPanels[1].reduced (12).withTrimmedTop (22 + 84 + 8);
@@ -4333,8 +4441,8 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         }
         {
             auto r = melPanels[3].reduced (14).withTrimmedTop (24);
-            auto left = r.removeFromLeft (300);
-            r.removeFromLeft (16);
+            auto left = r.removeFromLeft (200);
+            r.removeFromLeft (14);
             auto chordName = [] (int packed) { return juce::String::fromUTF8 (psy::chordName (psy::Chord::unpack (packed)).c_str()); };
             const int cp = proc.melUiChord.load(), np = proc.melUiNext.load();
             g.setColour (dim);
@@ -4342,7 +4450,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
             g.drawText (U ("AKKORD JETZT"), left.removeFromTop (16), juce::Justification::centredLeft);
             g.setColour (cp >= 0 ? mc : Design::C::text);
             g.setFont (juce::FontOptions (cp >= 0 ? 30.0f : 15.0f, juce::Font::bold));
-            g.drawText (cp >= 0 ? chordName (cp) : U ("keine Akkordfolge – nur Skala"), left.removeFromTop (38), juce::Justification::centredLeft);
+            g.drawFittedText (cp >= 0 ? chordName (cp) : U ("keine Akkordfolge – nur Skala"), left.removeFromTop (38), juce::Justification::centredLeft, 2);
             left.removeFromTop (6);
             if (cp >= 0 && np >= 0)
             {
@@ -4357,15 +4465,45 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
             left.removeFromTop (10);
             g.setColour (dim);
             g.setFont (juce::FontOptions (11.0f));
-            g.drawFittedText (U ("Die Akkorde kommen aus der Akkordfolge (Seite AKKORDE), auch wenn dort nichts spielt. Klingende Noten ändern sich beim Akkordwechsel nicht."),
-                              left.removeFromTop (48), juce::Justification::topLeft, 3);
+            const int why = proc.melUiWhy.load();
+            if (proc.flag ("meIntel") && (why & (1 << 17)) != 0)
+            {
+                // Phase B: Begründung der letzten Entscheidung
+                g.drawText (U ("LETZTE ENTSCHEIDUNG"), left.removeFromTop (16), juce::Justification::centredLeft);
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+                juce::String t = (why & (1 << 16)) ? U ("behalten · ") : U ("geändert · ");
+                t += juce::String::fromUTF8 (psy::mintel::whyText (why & 0xff));
+                if (((why >> 8) & 0xff) != 0 && ((why >> 8) & 0xff) != (why & 0xff)) t += U (" · ") + juce::String::fromUTF8 (psy::mintel::whyText ((why >> 8) & 0xff));
+                g.drawFittedText (t, left.removeFromTop (54), juce::Justification::topLeft, 3);
+            }
+            else
+                g.drawFittedText (U ("Die Akkorde kommen aus der Akkordfolge (Seite AKKORDE), auch wenn dort nichts spielt. Klingende Noten ändern sich beim Akkordwechsel nicht."),
+                                  left.removeFromTop (70), juce::Justification::topLeft, 5);
+
+            // Melody 2.0: Motiv-Gedächtnis (erkennt wiederkehrende Motive im Spiel, auch transponiert, umgekehrt, rückwärts)
+            if (proc.motUiId.load() != 0)
+            {
+                g.setColour (dim);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText (U ("MOTIV-GEDÄCHTNIS"), left.removeFromTop (16), juce::Justification::centredLeft);
+                g.setColour (Design::C::text);
+                g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+                static const char* formTxt[] = { "wiedererkannt", "als Umkehrung erkannt", "rückwärts erkannt", "rückwärts + umgekehrt erkannt" };
+                const int fm = proc.motUiForm.load(), cnt = proc.motUiCount.load();
+                juce::String t = U ("Motiv ") + juce::String (proc.motUiId.load()) + U (" · ");
+                t += fm < 0 ? U ("neu") : U (formTxt[juce::jlimit (0, 3, fm)]) + U (" (") + juce::String (proc.motUiScore.load() / 10) + U (" %)");
+                if (cnt > 1) t += U (" · ") + juce::String (cnt) + U ("× gespielt");
+                t += U (" · ") + juce::String (proc.motUiUsed.load()) + U (" im Gedächtnis");
+                g.drawFittedText (t, left.removeFromTop (38), juce::Justification::topLeft, 2);
+            }
 
             // letzte Anschläge (neueste oben)
             auto nn = [] (int n) { return n < 0 ? juce::String (U ("–")) : juce::MidiMessage::getMidiNoteName (n, true, true, 3); };
             auto head = r.removeFromTop (18);
             g.setColour (dim);
             g.setFont (juce::FontOptions (11.5f));
-            const int cw = 120;
+            const int cw = 102;
             g.drawText (U ("TASTE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
             g.drawText (U ("ORIGINAL"), head.removeFromLeft (cw), juce::Justification::centredLeft);
             g.drawText (U ("MELODIE"), head.removeFromLeft (cw), juce::Justification::centredLeft);
@@ -5073,9 +5211,28 @@ void FractalKeysEditor::chordTransformMenu()
     juce::PopupMenu m;
     m.addSectionHeader (U ("Folge verändern (gesperrte Akkorde bleiben) – < > geht zurück"));
     for (int k = 0; k < psy::chordfx::NumTransforms; ++k) m.addItem (1 + k, U (psy::chordfx::transformNames()[(size_t) k]));
+    m.addSeparator();
+    m.addItem (1001, U ("Halbe Geschwindigkeit (alle Akkorde doppelt so lang)"));
+    m.addItem (1002, U ("Doppelte Geschwindigkeit (alle Akkorde halb so lang)"));
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordTransform), [this] (int r)
     {
         if (r <= 0) return;
+        if (r == 1001 || r == 1002)
+        {
+            auto p = proc.getProgression();
+            if (psy::harmony::scaleLens (p, r == 1001 ? 2.0 : 0.5, proc.chordLenBeats()))
+            {
+                proc.setProgression (p);
+                showInfo ((r == 1001 ? U ("Halbe Geschwindigkeit: jeder Akkord dauert doppelt so lang.")
+                                     : U ("Doppelte Geschwindigkeit: jeder Akkord dauert halb so lang."))
+                          + (proc.param ("progLenMode") != 0 ? U (" Hörbar im Längen-Modus „Pro Akkord“.") : juce::String()));
+            }
+            else
+                showInfo (r == 1001 ? U ("Geht nicht: mindestens ein Akkord ist schon 4 Takte lang.")
+                                    : U ("Geht nicht: mindestens ein Akkord ist schon so kurz wie möglich (¼ Takt) oder hat keine halbe Länge."));
+            resized();
+            return;
+        }
         auto p = proc.getProgression();
         std::mt19937 rng ((uint32_t) juce::Time::getMillisecondCounter());
         psy::chordfx::transform (p, proc.currentKey(), r - 1, proc.value ("progCourage"), proc.value ("progColor"), rng);
@@ -5298,15 +5455,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     }
 
     const bool genView = (page == 0);
-    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordInv" };
+    static const char* chordIds[] = { "chordType", "chordSpread", "chordBass", "chordLead", "chordInv" };
     static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
                                        "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
                                        "arpRepeats", "arpOffset", "arpSteps" };
     static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
     for (auto* id : chordIds) showCtrl (id, false);
     for (auto* id : { "progOn", "progThru", "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
-                      "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody",
-                      "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr",
+                      "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody", "progVColor", "progVWidth", "progVSmooth",
+                      "progStyle", "progPedal", "progComplex", "progArc", "progRhyVar", "progMutStr", "progStrum", "progStrumDir",
                       "journeyVar", "journeyArc", "journeyMotif", "journeyEndless", "journeyHold", "mrBars", "mrArc", "mzVary" }) showCtrl (id, false);
     for (auto* id : chordPlusIds()) showCtrl (id, false);
     for (int t : { (int) FractalKeysProcessor::LayerStern, (int) FractalKeysProcessor::LayerTorus, (int) FractalKeysProcessor::LayerGeo,
@@ -6114,6 +6271,8 @@ bool FractalKeysEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
         if (f.endsWithIgnoreCase (".mid") || f.endsWithIgnoreCase (".midi")) return true;
+    for (auto& f : files)   // Voice-to-Melody: gesummte Aufnahme
+        if (f.endsWithIgnoreCase (".wav") || f.endsWithIgnoreCase (".aif") || f.endsWithIgnoreCase (".aiff") || f.endsWithIgnoreCase (".flac")) return true;
     return false;
 }
 
@@ -6126,6 +6285,13 @@ void FractalKeysEditor::filesDropped (const juce::StringArray& files, int, int)
         {
             const juce::ScopedValueSetter<bool> svs (suppressRegen, true);
             showInfo (proc.importMidiFile (juce::File (f)));
+            return;
+        }
+    for (auto& f : files)
+        if (f.endsWithIgnoreCase (".wav") || f.endsWithIgnoreCase (".aif") || f.endsWithIgnoreCase (".aiff") || f.endsWithIgnoreCase (".flac"))
+        {
+            proc.importVoiceFile (juce::File (f));
+            showInfo (U ("Stimme wird geladen und analysiert – Ergebnis auf der Seite MELODIE unter „STIMME → MIDI“."));
             return;
         }
 }
@@ -6186,7 +6352,9 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "helixDens",   "Dichte: Anteil der Schritte mit Note (Zählzeiten fast immer)." },
         { "helixVel",    "Velocity-Welle: die Lautstärke folgt der Drehung der Helix (eine Umdrehung pro Takt)." },
         { "helixRProb",  "Rhythmus-Chance: wie viele Schritte im Rhythmus angeschlagen werden." },
-        { "octShift",    "Oktave: verschiebt alles um ganze Oktaven nach oben oder unten." },
+        { "octShift",    "Oktave: verschiebt die gesamte MIDI-Ausgabe aller Module um ganze Oktaven (−4 bis +4)." },
+        { "masterVol",   "MIDI-Vol: sendet CC7 (Lautstärke) an das externe Instrument. Aus = nichts senden." },
+        { "masterVel",   "Velocity: skaliert die Anschlagstärke aller neuen Noten." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
         { "chordInv",    "Umkehrung: welcher Akkordton unten liegt – gleiche Töne, andere Klangfarbe." },
@@ -6323,6 +6491,20 @@ void FractalKeysEditor::timerCallback()
     {
         lastMusterShown = musterNow;
         if (page >= 1) { resized(); repaint(); }
+    }
+    {   // Voicing „Intelligent“: Farbe/Breite/Glätte statt Spread zeigen
+        const int smartNow = proc.param ("progVoicing") == psy::chordplus::VSmart ? 1 : 0;
+        if (smartNow != lastSmartShown) { lastSmartShown = smartNow; resized(); pageBg.repaint(); repaint(); voicingView.repaint(); }
+    }
+    {   // Phase B: Regler der intelligenten Melodie-Engine nur zeigen, wenn sie an ist
+        const int intelNow = proc.flag ("meIntel") ? 1 : 0;
+        if (intelNow != lastIntelShown)
+        {
+            lastIntelShown = intelNow;
+            resized();
+            pageBg.repaint(); dockBg.repaint();   // Hintergrund mit dem Beschreibungstext ausdrücklich neu zeichnen
+            repaint();
+        }
     }
 
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());

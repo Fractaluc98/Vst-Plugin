@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "InstrumentHost.h"
 #include "core/Melody.h"
 #include "core/StepArp.h"
 #include "core/Density.h"
@@ -570,6 +571,8 @@ private:
     bool arpRunning = false;
     static constexpr int maxProg = 16;
     std::array<std::atomic<int>, maxProg> progData {};
+    std::array<std::array<std::atomic<int>, 8>, maxProg> progNoteData {};   // eigene Töne pro Akkord (Piano Roll)
+    std::array<std::atomic<int>, maxProg> progNoteN {};
     std::atomic<int> progLen { 0 };
     int progIndex = 0;
     double progStartBeat = 0.0, progNextBeat = 0.0, progAutoStart = 0.0;
@@ -786,6 +789,9 @@ private:
     juce::Random random;
 
     PreviewSynth preview;
+public:
+    InstrumentHost host;   // geladenes Instrument (VST3), spielt die erzeugten Noten direkt
+private:
 
     // Hilfsfunktionen Audio
     struct OutEvent { int sample; int order; juce::MidiMessage msg; };

@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <cstdint>
 // Geometrische Muster der Musik – Kern für die Seite ARP & AKKORDE.
 //
 //  STERN:    die chromatische Skala als 12 Strahlen. Ein "Mutter-Muster" ist ein Intervall-Zyklus:
@@ -196,6 +198,8 @@ struct Chord
 {
     int root = 0; bool minor = false;
     int kind = 0, ext = 0, len = 0; bool locked = false; int bass = -1;
+    // eigene Töne (Piano Roll, „von Hand“): nNotes > 0 -> genau diese MIDI-Noten statt des Voicings (pack() speichert sie nicht)
+    std::array<int8_t, 8> notes {}; int nNotes = 0;
     // kompakt speichern (alte Projekte: nur root*2+minor -> gleiches Ergebnis)
     int pack() const
     {

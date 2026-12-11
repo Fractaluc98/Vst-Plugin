@@ -9,13 +9,157 @@
 #include "PluginProcessor.h"
 #include "Design.h"
 #include "ChordPlusViews.h"
+#include "ArpPages.h"
+
+// Rhythmus-Fenster (wie Scaler „Motions“): links Stile, rechts die Rhythmen mit Notenbild.
+// Klick = wählen, gedrückt halten = mit deiner Folge vorhören.
+class ChordRhythmBrowser : public juce::Component
+{
+public:
+    struct Group { juce::String name; std::vector<int> items; };
+    std::function<juce::String (int)> nameOf;
+    std::function<void (int)> onPick, onAudition;
+    std::function<void()> onClose;
+    std::vector<Group> groups;
+    int current = 0, group = 0;
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto accent = juce::Colour (0xff5be39b);
+        g.fillAll (juce::Colours::black.withAlpha (0.55f));
+        auto r = panel().toFloat();
+        g.setColour (juce::Colour (0xff161b24)); g.fillRoundedRectangle (r, 10.0f);
+        g.setColour (accent.withAlpha (0.5f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.2f);
+        auto in = panel().reduced (16, 12);
+        auto head = in.removeFromTop (26);
+        g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 ("RHYTHMUS WÄHLEN"), head, juce::Justification::centredLeft);
+        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (juce::FontOptions (11.5f));
+        g.drawText (juce::String::fromUTF8 ("Klick = wählen  ·  gedrückt halten = mit deiner Folge vorhören"), head.withTrimmedLeft (170).withTrimmedRight (40), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (18.0f)); g.drawText ("x", closeRect(), juce::Justification::centred);
+        in.removeFromTop (8);
+        auto left = in.removeFromLeft (200);
+        groupRects.clear();
+        for (int i = 0; i < (int) groups.size(); ++i)
+        {
+            auto gr = left.removeFromTop (34); left.removeFromTop (4);
+            groupRects.push_back (gr);
+            g.setColour (i == group ? accent.withAlpha (0.3f) : juce::Colours::white.withAlpha (0.05f));
+            g.fillRoundedRectangle (gr.toFloat(), 6.0f);
+            g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (13.0f, i == group ? juce::Font::bold : juce::Font::plain));
+            g.drawText (groups[(size_t) i].name, gr.reduced (10, 0), juce::Justification::centredLeft);
+        }
+        in.removeFromLeft (14);
+        itemRects.clear();
+        if (group < 0 || group >= (int) groups.size()) return;
+        for (int it : groups[(size_t) group].items)
+        {
+            auto row = in.removeFromTop (40); in.removeFromTop (4);
+            itemRects.push_back ({ it, row });
+            const bool sel = it == current, down = it == pressed;
+            g.setColour (down ? accent.withAlpha (0.45f) : sel ? accent.withAlpha (0.22f) : juce::Colours::white.withAlpha (0.04f));
+            g.fillRoundedRectangle (row.toFloat(), 6.0f);
+            if (sel) { g.setColour (accent); g.drawRoundedRectangle (row.toFloat().reduced (0.5f), 6.0f, 1.2f); }
+            auto name = row.removeFromLeft (220).reduced (10, 0);
+            g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (13.0f, sel ? juce::Font::bold : juce::Font::plain));
+            g.drawText (nameOf ? nameOf (it) : juce::String (it), name, juce::Justification::centredLeft);
+            paintPattern (g, it, row.reduced (8, 7).toFloat(), accent);
+        }
+    }
+    static void paintPattern (juce::Graphics& g, int r, juce::Rectangle<float> pic, juce::Colour accent)
+    {
+        const float bw = pic.getWidth() / 16.0f;
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        for (int s = 0; s < 16; s += 4) g.fillRect (pic.getX() + (float) s * bw, pic.getY(), 1.0f, pic.getHeight());
+        if (r == psy::harmony::ArpRhythm)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (juce::FontOptions (10.5f));
+            g.drawText (juce::String::fromUTF8 ("der ARP spielt die Akkorde"), pic, juce::Justification::centredLeft);
+            return;
+        }
+        for (auto& h : psy::harmony::hits (r, 4.0, 3, 1u))
+        {
+            const float x0 = pic.getX() + (float) (h.start / 0.25) * bw;
+            const float w = std::max (2.0f, (float) (h.len / 0.25) * bw - 1.0f);
+            g.setColour (accent.withAlpha (0.5f + 0.5f * h.vel));
+            if (h.voice < 0) g.fillRect (x0, pic.getY(), w, pic.getHeight());
+            else { const float rh = pic.getHeight() / 3.0f; g.fillRect (x0, pic.getBottom() - (float) (juce::jlimit (0, 2, h.voice) + 1) * rh, w, rh - 1.0f); }
+        }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto p = e.getPosition();
+        if (closeRect().contains (p) || ! panel().contains (p)) { if (onClose) onClose(); return; }
+        for (size_t i = 0; i < groupRects.size(); ++i) if (groupRects[i].contains (p)) { group = (int) i; repaint(); return; }
+        for (auto& [it, rr] : itemRects)
+            if (rr.contains (p))
+            {
+                pressed = it; repaint();
+                pressStart = juce::Time::getMillisecondCounter();
+                if (onAudition) onAudition (it);
+                return;
+            }
+    }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (pressed >= 0)
+        {
+            current = pressed;
+            if (onPick) onPick (pressed);
+            pressed = -1; repaint();
+        }
+    }
+private:
+    juce::Rectangle<int> panel() const { return getLocalBounds().reduced (60, 30); }
+    juce::Rectangle<int> closeRect() const { auto p = panel(); return { p.getRight() - 40, p.getY() + 8, 28, 28 }; }
+    std::vector<juce::Rectangle<int>> groupRects;
+    std::vector<std::pair<int, juce::Rectangle<int>>> itemRects;
+    int pressed = -1;
+    uint32_t pressStart = 0;
+};
+
+// Kurze Einführung beim ersten Öffnen (4 Hinweise), Klick schließt sie
+class ChordIntroOverlay : public juce::Component
+{
+public:
+    std::function<void()> onClose;
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colours::black.withAlpha (0.72f));
+        auto r = getLocalBounds().withSizeKeepingCentre (std::min (720, getWidth() - 40), 330);
+        g.setColour (juce::Colour (0xff161b24)); g.fillRoundedRectangle (r.toFloat(), 12.0f);
+        g.setColour (juce::Colour (0xff5be39b)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 12.0f, 1.5f);
+        auto in = r.reduced (26, 20);
+        g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 ("So funktioniert die Akkordseite"), in.removeFromTop (30), juce::Justification::centredLeft);
+        static const char* tips[] = {
+            "IDEEN: Genre wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge.",
+            "AKKORDE DER TONART / EXPLORE / QUINTENKREIS: Klick = anhören, in die Folge ziehen = einfügen.",
+            "DEINE FOLGE: Rand ziehen = Länge, Rechtsklick = Farben, Ersatz, Töne. Abschnitte A–D für Strophe und Refrain.",
+            "Taste halten = spielen. Die ganze Folge als MIDI-Clip rechts in die DAW ziehen. Oben: INSTRUMENT laden." };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto row = in.removeFromTop (58);
+            auto b = row.removeFromLeft (34).withSizeKeepingCentre (26, 26).toFloat();
+            g.setColour (juce::Colour (0xff5be39b).withAlpha (0.3f)); g.fillEllipse (b);
+            g.setColour (juce::Colour (0xff5be39b)); g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+            g.drawText (juce::String (i + 1), b, juce::Justification::centred);
+            g.setColour (juce::Colours::white.withAlpha (0.9f)); g.setFont (juce::FontOptions (14.0f));
+            g.drawFittedText (juce::String::fromUTF8 (tips[i]), row.withTrimmedLeft (8), juce::Justification::centredLeft, 2);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (juce::FontOptions (12.0f));
+        g.drawText (juce::String::fromUTF8 ("Klicken zum Schließen"), in, juce::Justification::centredRight);
+    }
+    void mouseDown (const juce::MouseEvent&) override { if (onClose) onClose(); }
+};
 
 class ChordSimpleView : public juce::Component, private juce::Timer
 {
 public:
-    std::function<void()> onExpert;   // Wechsel zur Experten-Ansicht
+    std::function<void (int, juce::Component*)> onMenu;   // Bibliothek, Favoriten, Stimmung, Variation, Verwandeln (Editor-Funktionen)
+    std::function<void (const juce::String&)> onInfo;
 
-    explicit ChordSimpleView (FractalKeysProcessor& p) : proc (p), voicing (p)
+    explicit ChordSimpleView (FractalKeysProcessor& p) : proc (p), voicing (p), wheel (p)
     {
         using APVTS = juce::AudioProcessorValueTreeState;
         auto fillFrom = [this] (juce::ComboBox& b, const char* id)
@@ -24,11 +168,12 @@ public:
                 for (int i = 0; i < prm->choices.size(); ++i) b.addItem (prm->choices[i], i + 1);
         };
         fillFrom (genreBox, "ciChar"); fillFrom (countBox, "ciCount");
-        fillFrom (voicingBox, "progVoicing"); fillFrom (transBox, "progTrans");
+        fillFrom (voicingBox, "progVoicing"); fillFrom (transBox, "progTrans"); fillFrom (bassBox, "progPedal");
         genreAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "ciChar", genreBox);
         countAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "ciCount", countBox);
         voicingAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progVoicing", voicingBox);
         transAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progTrans", transBox);
+        bassAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progPedal", bassBox);
         for (auto* k : { &darkKnob, &mutKnob, &varKnob })
         {
             k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -45,9 +190,13 @@ public:
                                  "Songform (Abschnitte)" }, 1);
         changeBox.onChange = [this] { if (! updating) setChange (changeBox.getSelectedItemIndex()); };
         for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &undoBtn,
-                                                               &redoBtn, &suggestBtn, &viewBtn, &expertBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
-                                                               &changeBox, &voicingBox, &transBox, &voicing, &arpOffBtn })
+                                                               &redoBtn, &suggestBtn, &viewBtn, &libBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
+                                                               &changeBox, &voicingBox, &transBox, &bassBox, &voicing, &arpOffBtn, &tabKey, &tabExplore, &tabWheel,
+                                                               &clearBtn, &arrAdd })
             addAndMakeVisible (*c);
+        for (auto& b : secBtn) addAndMakeVisible (b);
+        addChildComponent (wheel);
+        wheel.onInfo = [this] (const juce::String& t) { pushUndoQuiet(); if (onInfo) onInfo (t); repaint(); };
         newBtn.onClick = [this] { pushUndo(); proc.cGenerate(); proc.cSelect (0, false); proc.cApply(); listenIfQuiet(); repaint(); };
         varyBtn.onClick = [this]
         {
@@ -66,7 +215,36 @@ public:
             viewBtn.setButtonText (juce::String::fromUTF8 (roll ? "BLÖCKE" : "PIANO ROLL"));
             repaint();
         };
-        expertBtn.onClick = [this] { if (onExpert) onExpert(); };
+        libBtn.onClick = [this] { showLibraryMenu(); };
+        tabKey.onClick = [this] { setTab (0); };
+        tabExplore.onClick = [this] { setTab (1); };
+        tabWheel.onClick = [this] { setTab (2); };
+        for (auto* b : { &tabKey, &tabExplore, &tabWheel }) { b->setClickingTogglesState (false); b->setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.45f)); }
+        clearBtn.onClick = [this]
+        {
+            auto prog = proc.getProgression();
+            if (prog.size() <= 1) return;
+            pushUndo(); prog.resize (1); proc.setProgression (prog); repaint();
+        };
+        section = juce::jlimit (0, 3, (int) proc.apvts.state.getProperty ("chordSection", 0));
+        for (int i = 0; i < 4; ++i)
+        {
+            secBtn[(size_t) i].setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + i)));
+            secBtn[(size_t) i].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857).withAlpha (0.55f));
+            secBtn[(size_t) i].setTooltip (juce::String::fromUTF8 ("Abschnitt ") + juce::String::charToString ((juce::juce_wchar) ('A' + i))
+                                           + juce::String::fromUTF8 (" (z. B. A = Strophe, B = Refrain): jeder Abschnitt hat seine eigene Folge. Klick = wechseln (auch live), die aktuelle Folge bleibt in ihrem Abschnitt."));
+            secBtn[(size_t) i].onClick = [this, i] { switchSection (i); };
+        }
+        arrAdd.onClick = [this] { auto a = arrangement(); if (a.size() < 16) { a.add (juce::String::charToString ((juce::juce_wchar) ('A' + section))); setArrangement (a); } };
+        arrAdd.setTooltip (juce::String::fromUTF8 ("Arrangement: fügt den aktuellen Abschnitt hinten an. Klick auf ein Feld = nächster Buchstabe, Rechtsklick = entfernen. Der MIDI-Clip enthält dann das ganze Arrangement."));
+        clearBtn.setTooltip (juce::String::fromUTF8 ("Leeren: lässt nur den ersten Akkord stehen (↶ holt alles zurück)."));
+        libBtn.setTooltip (juce::String::fromUTF8 ("Bibliothek: viele fertige Folgen, deine Favoriten, Stimmungen, Variationen und Verwandeln."));
+        tabKey.setTooltip (juce::String::fromUTF8 ("Die Akkorde deiner Tonart als Karten."));
+        tabExplore.setTooltip (juce::String::fromUTF8 ("Explore-Karte: links dunkel, rechts hell, unten sicher, oben mutig. Klick = anhören, ziehen = in die Folge."));
+        tabWheel.setTooltip (juce::String::fromUTF8 ("Quintenkreis: außen Dur, innen Moll. Klick = Akkord hinten an die Folge."));
+        bassBox.setTooltip (juce::String::fromUTF8 ("Bass unter den Akkorden: wie die Folge, aus, Grundton liegen lassen (Orgelpunkt), Quinte oder im Wechsel. Gilt live und im MIDI-Clip."));
+        tab = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordTab", 0));
+        introOn = ! (bool) proc.apvts.state.getProperty ("chordIntroSeen", false);
         rhyPrev.onClick = [this] { stepRhythm (-1); };
         rhyNext.onClick = [this] { stepRhythm (+1); };
         arpOffBtn.onClick = [this] { if (auto* prm = proc.apvts.getParameter ("arpOn")) prm->setValueNotifyingHost (0.0f); };
@@ -84,7 +262,6 @@ public:
         redoBtn.setTooltip (juce::String::fromUTF8 ("Wiederherstellen: nimmt das Rückgängig zurück."));
         suggestBtn.setTooltip (juce::String::fromUTF8 ("Zeigt Akkorde, die gut nach dem letzten Akkord passen – sicher, farbig oder mutig. Auswählen = hinten anhängen."));
         viewBtn.setTooltip (juce::String::fromUTF8 ("Wechselt zwischen Akkord-Blöcken und Piano Roll (Töne über die Zeit). Bearbeiten geht in beiden."));
-        expertBtn.setTooltip (juce::String::fromUTF8 ("Alle Feinheiten: Pads, Quintenkreis, Längen-Modus, Harmonie & Stil, Kreativ, Varianten. Gleiche Folge, gleiche Werte."));
         rhyPrev.setTooltip (juce::String::fromUTF8 ("Vorheriger Rhythmus"));
         rhyNext.setTooltip (juce::String::fromUTF8 ("Nächster Rhythmus"));
         lenBox.setTooltip (juce::String::fromUTF8 ("Wie lange bleibt jeder Akkord stehen? Gilt für alle Akkorde – eigene Längen aus DEINE FOLGE werden dabei zurückgesetzt."));
@@ -93,6 +270,17 @@ public:
         voicingBox.setTooltip (juce::String::fromUTF8 ("Wie liegen die Töne? Eng, weit, tief, hoch – oder „Intelligent“, dann sucht das Plugin die schönste Lage selbst."));
         transBox.setTooltip (juce::String::fromUTF8 ("Kleine Töne zwischen zwei Akkorden, die zum nächsten Akkord hinführen. Aus = keine."));
         arpOffBtn.setTooltip (juce::String::fromUTF8 ("Schaltet den ARP aus – dann klingen die Akkorde wieder als Akkorde."));
+        if (introOn)
+        {
+            intro = std::make_unique<ChordIntroOverlay>();
+            intro->onClose = [this]
+            {
+                proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
+                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<ChordSimpleView> (this)] { if (sp != nullptr) sp->intro.reset(); });
+            };
+            addAndMakeVisible (*intro);
+        }
+        refreshSecButtons();
         startTimerHz (20);
         readBack();
     }
@@ -111,17 +299,41 @@ public:
         mutRect = lab (top, 70); mutKnob.setBounds (mutRect.withTrimmedTop (12)); top.removeFromLeft (8);
         countRect = lab (top, 110); countBox.setBounds (countRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
         pedalBtn.setBounds (lab (top, 170).withTrimmedTop (20).withHeight (26));
-        expertBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
+        libBtn.setBounds (top.removeFromRight (120).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
         varyBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (6);
         newBtn.setBounds (top.removeFromRight (150).withTrimmedTop (14).withHeight (36));
         s1.removeFromTop (4);
         const int cw = (s1.getWidth() - 30) / 4;
         for (int i = 0; i < 4; ++i) { cardRect[(size_t) i] = s1.removeFromLeft (cw); s1.removeFromLeft (10); }
         r.removeFromTop (8);
-        // ② AKKORDE DER TONART
+        // ② AKKORDE DER TONART (Reiter: Tonart | Explore | Quintenkreis) – Explore und Quintenkreis brauchen Platz
+        //    und nehmen dann den Bereich von ① mit (wie Scalers „Suggest“-Ansicht), ① kommt mit dem Reiter TONART zurück
         sec2 = r.removeFromTop (18 + 40);
         chipsArea = sec2.withTrimmedTop (18);
         r.removeFromTop (8);
+        {
+            auto tr = sec2.withHeight (18);
+            tabWheel.setBounds (tr.removeFromRight (110));  tr.removeFromRight (4);
+            tabExplore.setBounds (tr.removeFromRight (90)); tr.removeFromRight (4);
+            tabKey.setBounds (tr.removeFromRight (80));
+        }
+        bigArea = sec1.getUnion (sec2);
+        if (tab != 0)
+        {
+            auto tr = bigArea.withHeight (18);
+            tabWheel.setBounds (tr.removeFromRight (110));  tr.removeFromRight (4);
+            tabExplore.setBounds (tr.removeFromRight (90)); tr.removeFromRight (4);
+            tabKey.setBounds (tr.removeFromRight (80));
+        }
+        exploreArea = bigArea.withTrimmedTop (22);
+        wheel.setBounds (exploreArea.withSizeKeepingCentre (std::min (exploreArea.getWidth(), exploreArea.getHeight() * 2), exploreArea.getHeight()));
+        const bool ideasVisible = tab == 0;
+        for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &libBtn })
+            c->setVisible (ideasVisible);
+        wheel.setVisible (tab == 2);
+        tabKey.setToggleState (tab == 0, juce::dontSendNotification);
+        tabExplore.setToggleState (tab == 1, juce::dontSendNotification);
+        tabWheel.setToggleState (tab == 2, juce::dontSendNotification);
         // SO WIRD GESPIELT (unten)
         auto play = r.removeFromBottom (166);
         playRect = play;
@@ -145,6 +357,8 @@ public:
         varRect = c3.removeFromTop (78); varKnob.setBounds (varRect.withTrimmedTop (16));
         auto c4 = col (190);
         voicingRect = c4.removeFromTop (46); voicingBox.setBounds (voicingRect.withTrimmedTop (16).withHeight (26));
+        c4.removeFromTop (6);
+        bassRect = c4.removeFromTop (46); bassBox.setBounds (bassRect.withTrimmedTop (16).withHeight (26));
         voicing.setBounds (pin);
         r.removeFromBottom (8);
         // ③ DEINE FOLGE + Klaviatur
@@ -153,10 +367,14 @@ public:
         r.removeFromBottom (6);
         folgeRect = r;
         auto bar = folgeRect.reduced (10, 0).removeFromTop (26).withTrimmedTop (2);
-        bar.removeFromLeft (150);   // Platz für den Titel „③ DEINE FOLGE“
-        undoBtn.setBounds (bar.removeFromLeft (34).withHeight (22)); bar.removeFromLeft (4);
-        redoBtn.setBounds (bar.removeFromLeft (34).withHeight (22)); bar.removeFromLeft (10);
-        lenInfoRect = bar.removeFromLeft (190).withHeight (22);
+        bar.removeFromLeft (128);   // Platz für den Titel „③ DEINE FOLGE“
+        secLabelRect = bar.removeFromLeft (64).withHeight (22);
+        for (auto& b : secBtn) { b.setBounds (bar.removeFromLeft (26).withHeight (22)); bar.removeFromLeft (2); }
+        bar.removeFromLeft (12);
+        undoBtn.setBounds (bar.removeFromLeft (30).withHeight (22)); bar.removeFromLeft (3);
+        redoBtn.setBounds (bar.removeFromLeft (30).withHeight (22)); bar.removeFromLeft (3);
+        clearBtn.setBounds (bar.removeFromLeft (62).withHeight (22)); bar.removeFromLeft (10);
+        lenInfoRect = bar.removeFromLeft (180).withHeight (22);
         expertGap = bar.removeFromRight (0);
         viewBtn.setBounds (bar.removeFromRight (100).withHeight (22)); bar.removeFromRight (8);
         suggestBtn.setBounds (bar.removeFromRight (210).withHeight (22));
@@ -164,6 +382,11 @@ public:
         blocksArea = folgeRect.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (30).withTrimmedRight (130);
         auto warn = folgeRect.withTrimmedTop (folgeRect.getHeight() - 26).withTrimmedLeft (folgeRect.getWidth() - 110).reduced (4, 2);
         arpOffBtn.setBounds (warn);
+        // Arrangement-Zeile unten in ③
+        arrRow = folgeRect.reduced (12, 0).withTrimmedTop (folgeRect.getHeight() - 27).withHeight (22).withTrimmedRight (120);
+        layoutArrangement();
+        if (rhythmBrowser != nullptr) rhythmBrowser->setBounds (getLocalBounds());
+        if (intro != nullptr) intro->setBounds (getLocalBounds());
     }
 
     void paint (juce::Graphics& g) override
@@ -174,15 +397,34 @@ public:
             g.setColour (dim); g.setFont (juce::FontOptions (11.0f));
             g.drawText (juce::String::fromUTF8 (t), rr.withHeight (16), j);
         };
-        sectionTitle (g, sec1, 1, "IDEEN", "Genre und Stimmung wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge");
-        label (genreRect, "GENRE");
-        label (darkRect, "Dunkelheit", juce::Justification::centred);
-        label (mutRect, "Mut", juce::Justification::centred);
-        label (countRect, juce::String::fromUTF8 ("Länge").toRawUTF8());
         const int tonic = psy::posMod (proc.currentKey().root, 12);
         const auto prog = proc.getProgression();
-        paintCards (g, prog);
-        paintChips (g, tonic);
+        if (tab == 0)
+        {
+            sectionTitle (g, sec1, 1, "IDEEN", "Genre und Stimmung wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge");
+            label (genreRect, "GENRE");
+            label (darkRect, "Dunkelheit", juce::Justification::centred);
+            label (mutRect, "Mut", juce::Justification::centred);
+            label (countRect, juce::String::fromUTF8 ("Länge").toRawUTF8());
+            paintCards (g, prog);
+            paintChips (g, tonic);
+        }
+        else
+        {
+            chipRects.clear();
+            g.setColour (Design::C::text.withAlpha (0.04f));
+            g.fillRoundedRectangle (bigArea.toFloat(), 7.0f);
+            if (tab == 1)
+            {
+                sectionTitle (g, bigArea, 2, "EXPLORE", "links dunkel · rechts hell · unten sicher · oben mutig — Klick = anhören, ziehen = in deine Folge, Doppelklick = hinten an");
+                paintExplore (g, tonic);
+            }
+            else
+            {
+                exploreRects.clear();
+                sectionTitle (g, bigArea, 2, "QUINTENKREIS", "außen Dur, innen Moll — Klick = Akkord hinten an deine Folge");
+            }
+        }
         paintFolge (g, prog, tonic);
         paintKeys (g);
         // SO WIRD GESPIELT
@@ -197,6 +439,7 @@ public:
         label (changeRect, "Wechsel");
         label (varRect, "Abwechslung", juce::Justification::centred);
         label (voicingRect, "Voicing (Lage der Töne)");
+        label (bassRect, "Bass");
     }
 
     void paintOverChildren (juce::Graphics& g) override
@@ -229,9 +472,29 @@ public:
     {
         dragStarted = false; drag = DragNone; dragIdx = -1;
         const auto pos = e.getPosition();
-        // Rhythmus-Name: Liste nach Stil
-        if (rhythmSel.contains (pos)) { showRhythmMenu(); return; }
-        for (int i = 0; i < 4; ++i)
+        // Rhythmus-Name: Fenster nach Stil, mit Vorhören
+        if (rhythmSel.contains (pos)) { openRhythmBrowser(); return; }
+        // Arrangement-Felder: Klick = nächster Abschnitt, Rechtsklick = entfernen
+        for (size_t i = 0; i < arrRects.size(); ++i)
+            if (arrRects[i].contains (pos))
+            {
+                auto a = arrangement();
+                if (e.mods.isPopupMenu()) a.remove ((int) i);
+                else if ((int) i < a.size()) a.set ((int) i, juce::String::charToString ((juce::juce_wchar) ('A' + ((a[(int) i][0] - 'A' + 1) % 4))));
+                setArrangement (a);
+                return;
+            }
+        // Explore-Karte: wie die Akkorde der Tonart
+        for (size_t k = 0; k < exploreRects.size() && tab == 1; ++k)
+            if (exploreRects[k].contains (pos))
+            {
+                const auto c = exploreChords[k];
+                if (e.getNumberOfClicks() >= 2) { appendChord (c); return; }
+                dragChord = c; drag = DragChip; dragIdx = (int) k;
+                proc.auditionChords ({ c }, 2.0);
+                return;
+            }
+        for (int i = 0; i < 4 && tab == 0; ++i)
         {
             if (starRect (i).contains (pos)) { proc.cToggleFav (i); repaint(); return; }
             if (cardRect[(size_t) i].contains (pos) && i < (int) proc.cIdeas.size() && ! proc.cIdeas[(size_t) i].chords.empty())
@@ -258,6 +521,7 @@ public:
         if (k < 0 || k >= (int) prog.size()) return;
         if (e.mods.isPopupMenu()) { showBlockMenu (k); return; }
         if (closeRect (k).contains (pos)) { removeChord (k); return; }
+        if (! nearRightEdge (k, pos) && rollMouseDown (e, k)) return;   // Piano Roll: Ton setzen/verschieben/entfernen
         dragIdx = k;
         if (nearRightEdge (k, pos))
         {
@@ -277,6 +541,7 @@ public:
     {
         if (dragStarted) return;
         const auto pos = e.getPosition();
+        if (drag == DragRollNote) { rollMouseDrag (e); return; }
         if (drag == DragResize && dragIdx >= 0)
         {
             const double beats = resizeStartBeats + (double) e.getDistanceFromDragStartX() / std::max (1.0, pxPerBeat);
@@ -287,7 +552,7 @@ public:
         // ganze Folge in die DAW
         if (dragRect.contains (e.getMouseDownPosition()))
         {
-            const auto f = proc.writeMidiFile();
+            const auto f = writeClip();   // mit Arrangement: alle Abschnitte hintereinander
             if (f.existsAsFile()) { dragStarted = true; juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this); }
             return;
         }
@@ -312,6 +577,7 @@ public:
         const auto mode = drag;
         drag = DragNone;
         if (mode == DragResize) { repaint(); return; }
+        if (mode == DragRollNote) { rollMouseUp(); repaint(); return; }
         if ((mode == DragMove || mode == DragChip) && e.getDistanceFromDragStart() >= 6 && dropIndex >= 0 && blocksArea.expanded (0, 20).contains (e.getPosition()))
         {
             auto prog = proc.getProgression();
@@ -345,7 +611,7 @@ public:
     }
 
 private:
-    enum DragMode { DragNone, DragResize, DragMove, DragChip };
+    enum DragMode { DragNone, DragResize, DragMove, DragChip, DragRollNote };
     static constexpr int kMaxProg = 16;   // wie FractalKeysProcessor::maxProg (Folge: max. 16 Akkorde)
 
     // ---------------------------------------------------------------- Zeichnen
@@ -466,6 +732,8 @@ private:
         g.setColour (Design::C::text.withAlpha (0.04f));
         g.fillRoundedRectangle (r, 7.0f);
         sectionTitle (g, folgeRect.reduced (10, 4), 3, "DEINE FOLGE", "");
+        g.setColour (Design::C::text.withAlpha (0.55f)); g.setFont (juce::FontOptions (11.0f));
+        g.drawText (juce::String::fromUTF8 ("Abschnitt"), secLabelRect, juce::Justification::centredRight);
         // Länge der Folge
         const auto lens = proc.chordLensForUi (prog);
         double total = 0.0; for (double L : lens) total += L;
@@ -575,31 +843,20 @@ private:
             g.drawText (juce::String::fromUTF8 ("Hinweis: Der ARP ist an – die Akkorde werden als schnelle Einzeltöne gespielt."),
                         folgeRect.reduced (12, 4).withTrimmedTop (folgeRect.getHeight() - 26).withTrimmedRight (120), juce::Justification::centredLeft);
         }
-        else
-        {
-            g.setColour (dim);
-            g.drawText (juce::String::fromUTF8 ("Taste halten = spielen · Klick = anhören · Rand ziehen = Länge · ziehen = verschieben (Alt = kopieren) · Rechtsklick = Farben, Länge, Ersatz · aus dem Plugin ziehen = einzeln in die DAW"),
-                        folgeRect.reduced (12, 4).withTrimmedTop (folgeRect.getHeight() - 26), juce::Justification::centredLeft);
-        }
+        else paintArrangement (g);
     }
 
     // Piano Roll: die Töne jedes Akkords über die Zeit (Lage wie gespielt), Bass orange
     void paintRoll (juce::Graphics& g, const std::vector<psy::Chord>& prog, const std::vector<double>& lens, juce::Rectangle<int> main, double pxBeat, int playing)
     {
-        std::vector<std::vector<int>> notes;
-        std::vector<int> prev;
+        const auto notes = rollNotesFor (prog);
         int lo = 127, hi = 0;
-        for (auto& c : prog)
-        {
-            auto v = psy::harmony::voiceLead (c, prev, 57);
-            prev = v;
-            if (c.bass >= 0 && ! v.empty()) { int b = v.front() - 12; b -= psy::posMod (b - c.bass, 12); v.insert (v.begin(), b); }
-            for (int n : v) { lo = std::min (lo, n); hi = std::max (hi, n); }
-            notes.push_back (v);
-        }
+        for (auto& v : notes) for (int n : v) { lo = std::min (lo, n); hi = std::max (hi, n); }
         if (lo > hi) return;
-        lo -= 2; hi += 2;
+        lo -= 3; hi += 3;
+        if (hi - lo < 18) { const int mid = (lo + hi) / 2; lo = mid - 9; hi = mid + 9; }
         const float rowH = (float) main.getHeight() / (float) (hi - lo + 1);
+        rollArea = main; rollLo = lo; rollHi = hi; rollRowH = rowH;
         static const bool black[12] = { 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0 };
         for (int n = lo; n <= hi; ++n)
         {
@@ -615,7 +872,8 @@ private:
             {
                 const int n = notes[i][j];
                 const float y = (float) main.getBottom() - (float) (n - lo + 1) * rowH;
-                g.setColour ((j == 0 ? juce::Colour (0xffff9a3c) : accent).withAlpha ((int) i == playing ? 1.0f : 0.75f));
+                const bool own = prog[i].nNotes > 0;   // eigene Töne (von Hand) -> gelb
+                g.setColour ((j == 0 ? juce::Colour (0xffff9a3c) : own ? juce::Colour (0xffffc857) : accent).withAlpha ((int) i == playing ? 1.0f : 0.8f));
                 g.fillRoundedRectangle (x + 3.0f, y + 0.5f, std::max (2.0f, w - 6.0f), std::max (2.0f, rowH - 1.0f), 2.0f);
             }
             x += w;
@@ -971,6 +1229,12 @@ private:
         m.addSubMenu (juce::String::fromUTF8 ("Umkehrung / Bass-Ton"), bassM);
         m.addSubMenu (juce::String::fromUTF8 ("Länge"), lenM);
         m.addSubMenu (juce::String::fromUTF8 ("Ersetzen durch …"), altM, ! alts.empty());
+        juce::PopupMenu plrM;
+        plrM.addItem (600, juce::String::fromUTF8 ("P – Dur ↔ Moll (gleicher Grundton)"));
+        plrM.addItem (601, juce::String::fromUTF8 ("L – Leittonwechsel"));
+        plrM.addItem (602, juce::String::fromUTF8 ("R – Paralleltonart (C ↔ a)"));
+        m.addSubMenu (juce::String::fromUTF8 ("Verwandeln (P / L / R)"), plrM);
+        if (c.nNotes > 0) m.addItem (5, juce::String::fromUTF8 ("Eigene Töne zurücksetzen (wie Akkord)"));
         m.addItem (2, juce::String::fromUTF8 ("Was passt danach? …"), (int) prog.size() < kMaxProg);
         m.addSeparator();
         m.addItem (3, juce::String::fromUTF8 ("Duplizieren"), (int) prog.size() < kMaxProg);
@@ -986,15 +1250,17 @@ private:
             if (r == 2) { sp->showSuggestMenu (k, nullptr); return; }
             if (r == 4) { sp->removeChord (k); return; }
             sp->pushUndo();
+            if (r == 5) { c.nNotes = 0; }
+            if (r >= 600 && r <= 602) { static const char ops[] = { 'P', 'L', 'R' }; auto t = psy::applyPLR (c, ops[r - 600]); t.len = c.len; t.locked = c.locked; c = t; }
             if (r == 3) prog.insert (prog.begin() + k + 1, c);
             else if (r >= 100 && r < 108)
             {
                 static const int kk[] = { 0, 0, 1, 2, 3, 4, 5, 6 };
                 static const bool mm[] = { false, true, true, false, false, false, false, false };
                 c.kind = kk[r - 100]; c.minor = mm[r - 100];
-                c.bass = -1;
+                c.bass = -1; c.nNotes = 0;
             }
-            else if (r >= 200 && r < 204) c.ext = r - 200;
+            else if (r >= 200 && r < 204) { c.ext = r - 200; c.nNotes = 0; }
             else if (r >= 300 && r < 303)
             {
                 const auto iv = psy::chordIntervals (c);
@@ -1018,6 +1284,339 @@ private:
         });
     }
 
+    // ---------------------------------------------------------------- Piano Roll: Töne pro Akkord (eigene Töne oder Voicing)
+    static std::vector<std::vector<int>> rollNotesFor (const std::vector<psy::Chord>& prog)
+    {
+        std::vector<std::vector<int>> out;
+        std::vector<int> prev;
+        for (auto& c : prog)
+        {
+            std::vector<int> v;
+            if (c.nNotes > 0) { for (int j = 0; j < c.nNotes; ++j) v.push_back (c.notes[(size_t) j]); std::sort (v.begin(), v.end()); prev = v; }
+            else
+            {
+                v = psy::harmony::voiceLead (c, prev, 57);
+                prev = v;
+                if (c.bass >= 0 && ! v.empty()) { int b = v.front() - 12; b -= psy::posMod (b - c.bass, 12); v.insert (v.begin(), b); }
+            }
+            out.push_back (v);
+        }
+        return out;
+    }
+    int rollNoteAt (juce::Point<int> p) const
+    {
+        if (rollRowH <= 0.0f || ! rollArea.contains (p)) return -1;
+        return rollLo + (int) std::floor ((float) (rollArea.getBottom() - p.y) / rollRowH);
+    }
+    // eigene Töne für Akkord k setzen (leere Liste = zurück zum normalen Voicing)
+    void setOwnNotes (int k, std::vector<int> v)
+    {
+        auto prog = proc.getProgression();
+        if (k < 0 || k >= (int) prog.size()) return;
+        std::sort (v.begin(), v.end());
+        v.erase (std::unique (v.begin(), v.end()), v.end());
+        auto& c = prog[(size_t) k];
+        c.nNotes = (int) std::min<size_t> (8, v.size());
+        for (int j = 0; j < c.nNotes; ++j) c.notes[(size_t) j] = (int8_t) juce::jlimit (0, 127, v[(size_t) j]);
+        proc.setProgression (prog);
+        repaint();
+    }
+    bool rollMouseDown (const juce::MouseEvent& e, int k)
+    {
+        if (! roll || k < 0) return false;
+        const int note = rollNoteAt (e.getPosition());
+        if (note < 0) return false;
+        const auto prog = proc.getProgression();
+        auto notes = rollNotesFor (prog);
+        if (k >= (int) notes.size()) return false;
+        auto v = notes[(size_t) k];
+        pushUndo();
+        const auto it = std::find (v.begin(), v.end(), note);
+        if (it != v.end()) { rollDragK = k; rollDragNote = note; rollMoved = false; drag = DragRollNote; return true; }
+        if (v.size() >= 8) { if (onInfo) onInfo (juce::String::fromUTF8 ("Höchstens 8 Töne pro Akkord.")); return true; }
+        v.push_back (note);
+        setOwnNotes (k, v);
+        proc.gsAudition ({ { 0.0, 0.6, juce::jlimit (0, 127, note + (proc.baseOctave() - 3) * 12), 0.8f, 0 } });
+        return true;
+    }
+    void rollMouseDrag (const juce::MouseEvent& e)
+    {
+        const int note = juce::jlimit (rollLo, rollHi, rollNoteAt (e.getPosition().withX (rollArea.getCentreX())));
+        if (note == rollDragNote || note < 0) return;
+        auto notes = rollNotesFor (proc.getProgression());
+        if (rollDragK >= (int) notes.size()) return;
+        auto v = notes[(size_t) rollDragK];
+        auto it = std::find (v.begin(), v.end(), rollDragNote);
+        if (it == v.end() || std::find (v.begin(), v.end(), note) != v.end()) return;
+        *it = note;
+        rollDragNote = note; rollMoved = true;
+        setOwnNotes (rollDragK, v);
+    }
+    void rollMouseUp()
+    {
+        if (! rollMoved && rollDragK >= 0)
+        {
+            auto notes = rollNotesFor (proc.getProgression());
+            if (rollDragK < (int) notes.size())
+            {
+                auto v = notes[(size_t) rollDragK];
+                if (v.size() > 1) { v.erase (std::remove (v.begin(), v.end(), rollDragNote), v.end()); setOwnNotes (rollDragK, v); }
+            }
+        }
+        rollDragK = -1; rollDragNote = -1;
+    }
+
+    // ---------------------------------------------------------------- Explore-Karte (wie Scaler „Explore“)
+    // Kandidaten: alle Dur-/Moll-Akkorde, verminderte und sus4 der Skala, Septakkorde der Stufen.
+    // x = Helligkeit (dunkel -> hell), y = Mut (sicher unten -> mutig oben: Töne außerhalb der Skala, Erweiterungen)
+    struct ExplorePoint { psy::Chord chord; float x = 0.0f, y = 0.0f; int outside = 0; };
+    std::vector<ExplorePoint> explorePoints (int tonic) const
+    {
+        const int mask = scaleMaskNow();
+        std::vector<psy::Chord> cands;
+        for (int r = 0; r < 12; ++r) for (bool mi : { false, true }) { psy::Chord c; c.root = r; c.minor = mi; cands.push_back (c); }
+        for (auto c : scaleChords())
+        {
+            if (c.kind != 0) cands.push_back (c);
+            auto s4 = c; s4.kind = 4; s4.minor = false; cands.push_back (s4);
+            auto e7 = c; e7.ext = c.minor ? 1 : 3; if (c.kind == 0) cands.push_back (e7);   // m7 bzw. maj7 der Stufe
+        }
+        std::vector<ExplorePoint> pts;
+        for (auto& c : cands)
+        {
+            bool dup = false; for (auto& q : pts) dup = dup || (q.chord.sameHarmony (c));
+            if (dup) continue;
+            int outside = 0;
+            for (int iv : psy::chordIntervals (c)) if (((mask >> psy::posMod (c.root + iv, 12)) & 1) == 0) ++outside;
+            ExplorePoint p; p.chord = c; p.outside = outside;
+            const float b = psy::chordideas::brightness (c, tonic);
+            p.x = juce::jlimit (0.0f, 1.0f, (b + 4.0f) / 8.0f);
+            // drei Zonen: sicher (leitereigener Dreiklang), farbig (Erweiterung/sus oder ein fremder Ton), mutig (zwei fremde Töne)
+            const bool plain = c.ext == 0 && (c.kind == 0 || c.kind == 1);
+            const int zone = outside == 0 ? (plain ? 0 : 1) : outside == 1 ? (plain ? 1 : 2) : 2;
+            p.y = ((float) zone + 0.5f) / 3.0f;
+            if (outside >= 3) continue;
+            pts.push_back (p);
+        }
+        return pts;
+    }
+    void paintExplore (juce::Graphics& g, int tonic)
+    {
+        auto area = exploreArea.reduced (14, 6).withTrimmedBottom (14);
+        // Hintergrund: Farbverlauf dunkel -> hell, Zonen sicher / farbig / mutig
+        juce::ColourGradient grad (juce::Colour (0xff141d33), (float) area.getX(), 0.0f, juce::Colour (0xff4a3f1c), (float) area.getRight(), 0.0f, false);
+        g.setGradientFill (grad); g.fillRoundedRectangle (area.toFloat(), 8.0f);
+        static const char* zones[] = { "sicher", "farbig", "mutig" };
+        for (int z = 0; z < 3; ++z)
+        {
+            const float y = (float) area.getBottom() - (float) area.getHeight() * (float) (z + 1) / 3.0f;
+            g.setColour (juce::Colours::white.withAlpha (0.06f)); g.drawHorizontalLine ((int) y, (float) area.getX(), (float) area.getRight());
+            g.setColour (juce::Colours::white.withAlpha (0.35f)); g.setFont (juce::FontOptions (10.5f));
+            g.drawText (zones[z], juce::Rectangle<float> ((float) area.getRight() - 66.0f, y + 2.0f, 60.0f, 14.0f), juce::Justification::centredRight);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.45f)); g.setFont (juce::FontOptions (10.5f));
+        g.drawText (juce::String::fromUTF8 ("← dunkel"), exploreArea.reduced (16, 0).removeFromBottom (14), juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("hell →"), exploreArea.reduced (16, 0).removeFromBottom (14), juce::Justification::centredRight);
+        // Punkte: in Zellen sortiert, damit sich nichts überdeckt
+        auto pts = explorePoints (tonic);
+        exploreRects.clear(); exploreChords.clear();
+        const int cols = 12, rows = 3;
+        std::vector<std::vector<int>> cell ((size_t) (cols * rows));
+        for (int i = 0; i < (int) pts.size(); ++i)
+        {
+            const int cx = juce::jlimit (0, cols - 1, (int) (pts[(size_t) i].x * cols)), cy = juce::jlimit (0, rows - 1, (int) (pts[(size_t) i].y * rows));
+            cell[(size_t) (cy * cols + cx)].push_back (i);
+        }
+        const float cw = (float) area.getWidth() / (float) cols, ch = (float) area.getHeight() / (float) rows;
+        const auto prog = proc.getProgression();
+        for (int cy = 0; cy < rows; ++cy)
+            for (int cx = 0; cx < cols; ++cx)
+            {
+                auto& list = cell[(size_t) (cy * cols + cx)];
+                const int n = (int) list.size();
+                const int pc = n > 3 ? 2 : 1, pr = (n + pc - 1) / std::max (1, pc);   // volle Zellen: zwei Spalten
+                for (int k = 0; k < n; ++k)
+                {
+                    const auto& p = pts[(size_t) list[(size_t) k]];
+                    const float bw = std::min ((cw - 4.0f) / (float) pc - 2.0f, 66.0f), bh = std::min (24.0f, (ch - 6.0f) / (float) std::max (1, pr) - 2.0f);
+                    const float x = (float) area.getX() + cw * (float) cx + (cw - (bw + 2.0f) * (float) pc) * 0.5f + (float) (k % pc) * (bw + 2.0f);
+                    const float y = (float) area.getBottom() - ch * (float) (cy + 1) + 4.0f + (float) (k / pc) * (bh + 2.0f);
+                    auto r = juce::Rectangle<float> (x, y, bw, bh);
+                    bool inProg = false; for (auto& q : prog) inProg = inProg || q.sameHarmony (p.chord);
+                    const auto col = p.outside == 0 ? accent : p.outside == 1 ? juce::Colour (0xffffc857) : juce::Colour (0xffff7a6b);
+                    const bool isTonic = p.chord.root == tonic && p.chord.kind == 0 && p.chord.ext == 0 && p.outside == 0;
+                    g.setColour (col.withAlpha (inProg ? 0.55f : 0.22f)); g.fillRoundedRectangle (r, 5.0f);
+                    g.setColour (col.withAlpha (isTonic ? 1.0f : 0.7f)); g.drawRoundedRectangle (r, 5.0f, isTonic ? 2.0f : 1.0f);
+                    g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (juce::jlimit (10.0f, 12.5f, bh - 6.0f), juce::Font::bold));
+                    g.drawFittedText (juce::String::fromUTF8 (psy::chordName (p.chord).c_str()), r.toNearestInt(), juce::Justification::centred, 1);
+                    exploreRects.push_back (r.toNearestInt());
+                    exploreChords.push_back (p.chord);
+                }
+            }
+        g.setColour (juce::Colours::white.withAlpha (0.5f)); g.setFont (juce::FontOptions (10.5f));
+        g.drawText (juce::String::fromUTF8 ("grün = in deiner Skala · gelb = ein fremder Ton (geborgt) · rot = zwei fremde Töne · dicker Rand = Tonika · hell gefüllt = schon in deiner Folge"),
+                    exploreArea.reduced (90, 0).removeFromBottom (14), juce::Justification::centred);
+    }
+
+    void setTab (int t)
+    {
+        tab = juce::jlimit (0, 2, t);
+        proc.apvts.state.setProperty ("chordTab", tab, nullptr);
+        resized(); repaint();
+    }
+
+    // ---------------------------------------------------------------- Abschnitte A–D und Arrangement
+    juce::String secKey (int i) const { return "progVar" + juce::String (i); }
+    void switchSection (int i)
+    {
+        if (i == section) { refreshSecButtons(); return; }
+        proc.apvts.state.setProperty (secKey (section), proc.progressionString(), nullptr);   // aktuelle Folge bleibt in ihrem Abschnitt
+        const auto stored = proc.apvts.state.getProperty (secKey (i)).toString();
+        section = i;
+        proc.apvts.state.setProperty ("chordSection", section, nullptr);
+        if (stored.isNotEmpty()) { undo.clear(); redo.clear(); proc.setProgression (FractalKeysProcessor::progressionFromString (stored)); }
+        else if (onInfo) onInfo (juce::String::fromUTF8 ("Abschnitt ") + juce::String::charToString ((juce::juce_wchar) ('A' + i))
+                                 + juce::String::fromUTF8 (" ist neu – er startet mit einer Kopie. Verändere sie (Rechtsklick, Ideen, ②)."));
+        proc.apvts.state.setProperty (secKey (i), proc.progressionString(), nullptr);
+        refreshSecButtons();
+        repaint();
+    }
+    void refreshSecButtons()
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            secBtn[(size_t) i].setToggleState (i == section, juce::dontSendNotification);
+            const bool used = i == section || proc.apvts.state.getProperty (secKey (i)).toString().isNotEmpty();
+            secBtn[(size_t) i].setAlpha (used ? 1.0f : 0.55f);
+        }
+    }
+    juce::StringArray arrangement() const
+    {
+        juce::StringArray a; a.addTokens (proc.apvts.state.getProperty ("chordArr").toString(), " ", "");
+        a.removeEmptyStrings(); return a;
+    }
+    void setArrangement (const juce::StringArray& a)
+    {
+        proc.apvts.state.setProperty ("chordArr", a.joinIntoString (" "), nullptr);
+        layoutArrangement(); repaint();
+    }
+    void layoutArrangement()
+    {
+        arrRects.clear();
+        auto r = arrRow;
+        r.removeFromLeft (92);
+        for (int i = 0; i < arrangement().size(); ++i) { arrRects.push_back (r.removeFromLeft (24).reduced (1, 1)); r.removeFromLeft (2); }
+        arrAdd.setBounds (r.removeFromLeft (26).reduced (1, 1));
+        arrHintRect = r.withTrimmedLeft (10);
+    }
+    void paintArrangement (juce::Graphics& g)
+    {
+        g.setColour (Design::C::text.withAlpha (0.6f)); g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawText (juce::String::fromUTF8 ("ARRANGEMENT"), arrRow.withWidth (90), juce::Justification::centredLeft);
+        const auto a = arrangement();
+        for (int i = 0; i < (int) arrRects.size() && i < a.size(); ++i)
+        {
+            const bool cur = a[i] == juce::String::charToString ((juce::juce_wchar) ('A' + section));
+            g.setColour (juce::Colour (0xffffc857).withAlpha (cur ? 0.6f : 0.25f)); g.fillRoundedRectangle (arrRects[(size_t) i].toFloat(), 4.0f);
+            g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.drawText (a[i], arrRects[(size_t) i], juce::Justification::centred);
+        }
+        g.setColour (Design::C::text.withAlpha (0.5f)); g.setFont (juce::FontOptions (10.5f));
+        g.drawFittedText (a.size() >= 2 ? juce::String::fromUTF8 ("MIDI-Clip = ganzes Arrangement · Klick auf ein Feld = nächster Abschnitt, Rechtsklick = weg")
+                                        : juce::String::fromUTF8 ("+ = Abschnitt anhängen (z. B. A A B A) – Rand ziehen = Länge · Rechtsklick auf Akkord = Farben, Ersatz, Töne"),
+                          arrHintRect, juce::Justification::centredLeft, 1);
+    }
+    // ganze Arrangement-Folge (aktueller Abschnitt frisch, die anderen aus ihren Speichern), max. 16 Akkorde
+    std::vector<psy::Chord> arrangementProgression (bool& cut) const
+    {
+        std::vector<psy::Chord> out;
+        cut = false;
+        for (auto& l : arrangement())
+        {
+            const int i = juce::jlimit (0, 3, (int) (l[0] - 'A'));
+            const auto part = i == section ? proc.getProgression()
+                                           : FractalKeysProcessor::progressionFromString (proc.apvts.state.getProperty (secKey (i)).toString());
+            for (auto& c : part) { if ((int) out.size() >= kMaxProg) { cut = true; break; } out.push_back (c); }
+        }
+        return out;
+    }
+    juce::File writeClip()
+    {
+        if (arrangement().size() < 2) return proc.writeMidiFile();
+        bool cut = false;
+        const auto full = arrangementProgression (cut);
+        if (full.empty()) return proc.writeMidiFile();
+        const auto keep = proc.getProgression();
+        proc.setProgressionRt (full);
+        const auto f = proc.writeMidiFile();
+        proc.setProgressionRt (keep);
+        if (cut && onInfo) onInfo (juce::String::fromUTF8 ("Arrangement hat mehr als 16 Akkorde – der Clip enthält die ersten 16."));
+        return f;
+    }
+
+    // ---------------------------------------------------------------- Bibliothek-Menü (frühere Experten-Funktionen)
+    void showLibraryMenu()
+    {
+        juce::PopupMenu m;
+        m.addItem (1, juce::String::fromUTF8 ("Bibliothek öffnen (fertige Folgen) …"));
+        m.addItem (2, juce::String::fromUTF8 ("Meine Favoriten …"));
+        m.addItem (3, juce::String::fromUTF8 ("Aktuelle Folge als Favorit speichern"));
+        m.addSeparator();
+        m.addItem (4, juce::String::fromUTF8 ("Folge nach Stimmung …"));
+        m.addItem (5, juce::String::fromUTF8 ("Variationen der Folge …"));
+        m.addItem (6, juce::String::fromUTF8 ("Ganze Folge verwandeln (auch halbe/doppelte Geschwindigkeit) …"));
+        juce::Component::SafePointer<ChordSimpleView> sp (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&libBtn), [sp] (int r)
+        {
+            if (sp == nullptr || r <= 0) return;
+            static const int map[] = { -1, 0, 1, 2, 3, 4, 5 };
+            sp->pushUndo();
+            if (sp->onMenu) sp->onMenu (map[r], &sp->libBtn);
+            sp->repaint();
+        });
+    }
+
+    // ---------------------------------------------------------------- Rhythmus-Fenster
+    void openRhythmBrowser()
+    {
+        rhythmBrowser = std::make_unique<ChordRhythmBrowser>();
+        auto& b = *rhythmBrowser;
+        for (auto& gr : rhythmGroups()) b.groups.push_back ({ juce::String::fromUTF8 (gr.name), gr.items });
+        b.current = proc.param ("progRhythm");
+        for (int i = 0; i < (int) b.groups.size(); ++i)
+            for (int it : b.groups[(size_t) i].items) if (it == b.current) b.group = i;
+        b.nameOf = [this] (int r) { return rhythmName (r); };
+        b.onPick = [this] (int r) { setP ("progRhythm", (float) r); repaint(); };
+        b.onAudition = [this] (int r) { auditionRhythm (r); };
+        b.onClose = [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<ChordSimpleView> (this)] { if (sp != nullptr) { sp->rhythmBrowser.reset(); sp->repaint(); } }); };
+        addAndMakeVisible (b);
+        b.setBounds (getLocalBounds());
+    }
+    // Vorhören: die ersten Akkorde deiner Folge (bis 2 Takte) mit diesem Rhythmus
+    void auditionRhythm (int r)
+    {
+        auto prog = proc.getProgression();
+        if (prog.empty()) { psy::Chord t; t.root = psy::posMod (proc.currentKey().root, 12); prog.push_back (t); }
+        if (prog.size() > 2) prog.resize (2);
+        const auto vs = proc.voicingsFor (prog);
+        std::vector<psy::stargeo::Note> notes;
+        for (size_t k = 0; k < vs.size(); ++k)
+        {
+            const double t0 = 4.0 * (double) k;
+            if (r == psy::harmony::Pad || r == psy::harmony::ArpRhythm)
+            {
+                for (size_t j = 0; j < vs[k].size(); ++j) notes.push_back ({ t0, 3.8, vs[k][j], j == 0 ? 0.85f : 0.7f, 0 });
+                continue;
+            }
+            for (auto& h : psy::harmony::hits (r, 4.0, (int) vs[k].size() - 1, (uint32_t) k + 1u))
+            {
+                if (h.voice < 0) { for (int n : vs[k]) notes.push_back ({ t0 + h.start, h.len, n, 0.8f * h.vel, 0 }); }
+                else if (h.voice + 1 < (int) vs[k].size()) notes.push_back ({ t0 + h.start, h.len, vs[k][(size_t) h.voice + 1], 0.8f * h.vel, 0 });
+            }
+        }
+        proc.gsAudition (notes);
+    }
+
     // ---------------------------------------------------------------- Hilfen
     juce::Rectangle<int> starRect (int i) const { return cardRect[(size_t) i].withTrimmedLeft (cardRect[(size_t) i].getWidth() - 30).removeFromTop (26); }
 
@@ -1039,6 +1638,12 @@ private:
         if (anySounding()) return;
         const auto prog = proc.getProgression();
         proc.auditionChords (prog, prog.size() > 4 ? 2.0 : 4.0);
+    }
+    void pushUndoQuiet()   // für Änderungen, die schon passiert sind (Quintenkreis): Stand vor dem Klick
+    {
+        undo.push_back (prevSnapshot);
+        if (undo.size() > 50) undo.erase (undo.begin());
+        redo.clear();
     }
     void pushUndo()
     {
@@ -1105,6 +1710,8 @@ private:
     void timerCallback() override
     {
         readBack();
+        if (tab == 2) wheel.tick();
+        if (drag == DragNone) prevSnapshot = proc.getProgression();
         if (drag != DragNone) return;
         // nur neu zeichnen, wenn sich etwas Sichtbares geändert hat
         const auto key = proc.currentKey();
@@ -1120,15 +1727,27 @@ private:
     FractalKeysProcessor& proc;
     VoicingView voicing;
     const juce::Colour accent { 0xff5be39b };
-    juce::ComboBox genreBox, countBox, lenBox, changeBox, voicingBox, transBox;
+    juce::ComboBox genreBox, countBox, lenBox, changeBox, voicingBox, transBox, bassBox;
     juce::Slider darkKnob, mutKnob, varKnob;
     juce::ToggleButton pedalBtn { juce::String::fromUTF8 ("Orgelpunkt (Bass bleibt)") };
     juce::TextButton newBtn { juce::String::fromUTF8 ("4 NEUE IDEEN") }, varyBtn { juce::String::fromUTF8 ("VARIIEREN") },
                      undoBtn { juce::String::fromUTF8 ("↶") }, redoBtn { juce::String::fromUTF8 ("↷") },
                      suggestBtn { juce::String::fromUTF8 ("💡 WAS PASST ALS NÄCHSTES?") }, viewBtn { juce::String::fromUTF8 ("PIANO ROLL") },
-                     expertBtn { juce::String::fromUTF8 ("EXPERTE") }, rhyPrev { juce::String::fromUTF8 ("‹") }, rhyNext { juce::String::fromUTF8 ("›") },
+                     libBtn { juce::String::fromUTF8 ("BIBLIOTHEK ▾") }, tabKey { juce::String::fromUTF8 ("TONART") },
+                     tabExplore { juce::String::fromUTF8 ("EXPLORE") }, tabWheel { juce::String::fromUTF8 ("QUINTENKREIS") },
+                     clearBtn { juce::String::fromUTF8 ("LEEREN") }, arrAdd { "+" }, rhyPrev { juce::String::fromUTF8 ("‹") }, rhyNext { juce::String::fromUTF8 ("›") },
                      arpOffBtn { juce::String::fromUTF8 ("ARP AUS") };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAtt, countAtt, voicingAtt, transAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAtt, countAtt, voicingAtt, transAtt, bassAtt;
+    ChordWheel wheel;
+    std::array<juce::TextButton, 4> secBtn;
+    std::unique_ptr<ChordRhythmBrowser> rhythmBrowser;
+    std::unique_ptr<ChordIntroOverlay> intro;
+    std::vector<juce::Rectangle<int>> exploreRects, arrRects;
+    std::vector<psy::Chord> exploreChords, prevSnapshot;
+    juce::Rectangle<int> bigArea, exploreArea, arrRow, arrHintRect, secLabelRect, bassRect, rollArea;
+    int tab = 0, section = 0, rollLo = 48, rollHi = 72, rollDragK = -1, rollDragNote = -1;
+    float rollRowH = 0.0f;
+    bool introOn = false, rollMoved = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> darkAtt, mutAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> pedalAtt;
     std::array<juce::Rectangle<int>, 4> cardRect {};

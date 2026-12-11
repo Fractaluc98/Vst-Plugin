@@ -1775,14 +1775,23 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // AKKORDE: einfache Ansicht (Standard); EXPERTE zeigt die volle Seite
     chordSimpleView = std::make_unique<ChordSimpleView> (proc);
     addChildComponent (*chordSimpleView);
-    chordSimpleView->onExpert = [this]
+    // Eine einzige Akkordseite: die frühere Experten-Ansicht gibt es nicht mehr – ihre musikalisch sinnvollen
+    // Funktionen öffnet die Hauptseite über diese Anker-Menüs (gleiche Funktionen wie bisher)
+    chordSimpleView->onMenu = [this] (int which, juce::Component* anchor)
     {
-        chordExpert = true;
-        chordExpertBtn.setToggleState (true, juce::dontSendNotification);
-        chordExpertBtn.setButtonText (U ("← EINFACH"));
-        proc.apvts.state.setProperty ("chordExpert", true, nullptr);
-        resized(); pageBg.repaint(); repaint();
+        menuAnchor = anchor;
+        switch (which)
+        {
+            case 0: showChordLibrary(); break;
+            case 1: chordFavMenuShow(); break;
+            case 2: if (chordFav.onClick) chordFav.onClick(); break;
+            case 3: moodMenuShow(); break;
+            case 4: chordVariationMenu(); break;
+            case 5: chordTransformMenu(); break;
+            default: break;
+        }
     };
+    chordSimpleView->onInfo = [this] (const juce::String& t) { showInfo (t); };
     addChildComponent (*stimmeView);
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
@@ -2136,7 +2145,11 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   if (f.existsAsFile()) showInfo (proc.importMidiFile (f));
                               });
     };
-    savePresetButton.onClick = [this]
+    instrumentBtn.setTooltip (U ("Instrument im Plugin laden (z. B. Serum): FractalKeys spielt es direkt, der Klang kommt aus dieser Spur – ohne MIDI-Routing. Wird mit dem Projekt gespeichert."));
+    instrumentBtn.onClick = [this] { instrumentMenuShow(); };
+    addAndMakeVisible (instrumentBtn);
+    updateInstrumentBtn();
+        savePresetButton.onClick = [this]
     {
         const auto suggested = proc.lastPresetName.isNotEmpty() ? proc.lastPresetName : juce::String ("Mein Preset");
         chooser = std::make_unique<juce::FileChooser> ("Preset speichern",
@@ -2974,7 +2987,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         };
     chordSmart.setTooltip (U ("Smart Mutation: verändert die Folge, ohne ihren Charakter zu verlieren – erster Akkord, Längen und Bass bleiben, Ersatz mit ähnlicher Funktion"));
     chordSmart.onClick = [this] { proc.smartMutateProgression(); showInfo (U ("SMART MUTATION: Folge verändert, Charakter bleibt.")); repaint(); };
-    chordExpert = (bool) proc.apvts.state.getProperty ("chordExpert", false);   // Standard: einfache Ansicht
+    chordExpert = false;   // nur noch eine Akkordseite (die frühere Experten-Ansicht ist in die Hauptseite gewandert)
+    proc.apvts.state.removeProperty ("chordExpert", nullptr);
     chordExpertBtn.setButtonText (chordExpert ? U ("← EINFACH") : U ("EXPERTE"));
     chordExpertBtn.setClickingTogglesState (true);
     chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
@@ -3634,7 +3648,9 @@ void FractalKeysEditor::resized()
         importButton.setBounds (row2.removeFromLeft (110).reduced (0, 2));
         row2.removeFromLeft (4);
         savePresetButton.setBounds (row2.removeFromLeft (130).reduced (0, 2));
-        row2.removeFromLeft (10);
+        row2.removeFromLeft (6);
+        instrumentBtn.setBounds (row2.removeFromLeft (190).reduced (0, 2));
+        row2.removeFromLeft (8);
         infoLabel.setBounds (row2);
     }
 
@@ -5360,7 +5376,7 @@ void FractalKeysEditor::chordTransformMenu()
     m.addSeparator();
     m.addItem (1001, U ("Halbe Geschwindigkeit (alle Akkorde doppelt so lang)"));
     m.addItem (1002, U ("Doppelte Geschwindigkeit (alle Akkorde halb so lang)"));
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordTransform), [this] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuAnchor != nullptr ? menuAnchor : (juce::Component*) &chordTransform), [this] (int r)
     {
         if (r <= 0) return;
         if (r == 1001 || r == 1002)
@@ -5427,7 +5443,7 @@ void FractalKeysEditor::moodMenuShow()
     m.addSeparator();
     m.addSectionHeader (U ("Zufall mit einer bestimmten Bauweise"));
     for (int k = 0; k < psy::harmony::NumMethods; ++k) m.addItem (100 + k, U (psy::harmony::methodNames()[(size_t) k]));
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordMoods), [this] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuAnchor != nullptr ? menuAnchor : (juce::Component*) &chordMoods), [this] (int r)
     {
         if (r >= 1 && r < 100)
         {
@@ -5456,7 +5472,7 @@ void FractalKeysEditor::chordFavMenuShow()
     lines.removeEmptyStrings();
     if (lines.isEmpty()) m.addItem (-1, U ("Noch keine Favoriten – FAV + speichert die laufende Folge"), false);
     for (int i = lines.size() - 1; i >= 0 && i >= lines.size() - 40; --i) m.addItem (1 + i, lines[i].upToFirstOccurrenceOf ("|", false, false));
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordFavMenu), [this, lines] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuAnchor != nullptr ? menuAnchor : (juce::Component*) &chordFavMenu), [this, lines] (int r)
     {
         if (r < 1 || r > lines.size()) return;
         proc.setProgression (FractalKeysProcessor::progressionFromString (lines[r - 1].fromFirstOccurrenceOf ("|", false, false)));
@@ -6609,6 +6625,11 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
 
 void FractalKeysEditor::timerCallback()
 {
+    {   // Instrument-Knopf aktuell halten (z. B. nach dem Laden eines Projekts)
+        static thread_local juce::String lastInst ("\x01");
+        const auto n = proc.host.currentName();
+        if (n != lastInst) { lastInst = n; updateInstrumentBtn(); }
+    }
     if (noteEditActive && juce::Time::getMillisecondCounter() - noteEditTime > 450)   // Mausrad ruht -> ein Rückgängig-Schritt
     {
         proc.endNoteEdit();
@@ -6919,7 +6940,7 @@ void FractalKeysEditor::chordVariationMenu()
     for (int t = 0; t < names.size(); ++t) tgt.addItem (100 + t, names[t], true, diceTgt() == t);
     m.addSeparator();
     m.addSubMenu (U ("RANDOM / MUTATE wirken auf …"), tgt);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&chordVariationBtn), [this] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (menuAnchor != nullptr ? menuAnchor : (juce::Component*) &chordVariationBtn), [this] (int r)
     {
         if (r == 0) return;
         if (r == 1) showInfo (proc.chordVariation (0));
@@ -7150,4 +7171,92 @@ void FractalKeysEditor::applyTooltips (bool on)
         if (fk::tooltipSuppressed (id)) { tc->setTooltip ({}); continue; }
         if (const char* t = fk::tooltipFor (id)) tc->setTooltip (juce::String::fromUTF8 (t));
     }
+}
+
+
+// ============================================================================
+//  Instrument im Plugin (VST3-Host, wie Scaler „Sounds“)
+// ============================================================================
+void FractalKeysEditor::updateInstrumentBtn()
+{
+    const auto n = proc.host.currentName();
+    instrumentBtn.setButtonText (n.isEmpty() ? U ("INSTRUMENT: KEINS ▾") : U ("♪ ") + n + U (" ▾"));
+    instrumentBtn.setColour (juce::TextButton::buttonColourId, n.isEmpty() ? juce::Colour (0xff2a2f3a) : juce::Colour (0xff2f5a45));
+}
+
+void FractalKeysEditor::instrumentMenuShow()
+{
+    auto& h = proc.host;
+    if (! h.supported()) { showInfo (U ("Instrumente laden ist in dieser Version nicht verfügbar.")); return; }
+    juce::Component::SafePointer<FractalKeysEditor> safe (this);
+    auto afterScan = [safe]
+    {
+        if (safe == nullptr) return;
+        safe->showInfo (safe->proc.host.scanStatus() + U (" – auf INSTRUMENT klicken und eins wählen."));
+    };
+    const auto all = h.instruments();
+    if (all.empty() && ! h.scanning())
+    {
+        h.startScan (afterScan);
+        showInfo (U ("Suche Instrumente in den VST3-Ordnern … das dauert beim ersten Mal etwas. Danach erneut auf INSTRUMENT klicken."));
+        return;
+    }
+    juce::PopupMenu m, favM, byMaker, az;
+    const auto cur = h.currentName();
+    m.addSectionHeader (cur.isEmpty() ? U ("Kein Instrument geladen – FractalKeys sendet nur MIDI") : U ("Geladen: ") + cur);
+    m.addItem (1, U ("Fenster des Instruments öffnen"), cur.isNotEmpty());
+    m.addItem (2, U ("Kein Instrument (nur MIDI ausgeben)"), cur.isNotEmpty());
+    std::vector<juce::PluginDescription> pick;
+    auto add = [&pick, &h, &cur] (juce::PopupMenu& menu, const juce::PluginDescription& d, bool withMaker)
+    {
+        pick.push_back (d);
+        menu.addItem (1000 + (int) pick.size() - 1, (h.isFavourite (d) ? U ("♥ ") : juce::String()) + d.name
+                                                     + (withMaker && d.manufacturerName.isNotEmpty() ? U ("  ·  ") + d.manufacturerName : juce::String()),
+                      true, d.name == cur);
+    };
+    for (auto& d : all) if (h.isFavourite (d)) add (favM, d, true);
+    juce::StringArray makers;
+    for (auto& d : all) makers.addIfNotAlreadyThere (d.manufacturerName.isEmpty() ? U ("(ohne Hersteller)") : d.manufacturerName);
+    makers.sort (true);
+    for (auto& mk : makers)
+    {
+        juce::PopupMenu sub;
+        for (auto& d : all) if ((d.manufacturerName.isEmpty() ? U ("(ohne Hersteller)") : d.manufacturerName) == mk) add (sub, d, false);
+        byMaker.addSubMenu (mk, sub);
+    }
+    for (auto& d : all) add (az, d, true);
+    m.addSeparator();
+    m.addSectionHeader (U ("Instrument wählen"));
+    if (favM.getNumItems() > 0) m.addSubMenu (U ("♥ Favoriten"), favM);
+    m.addSubMenu (U ("Nach Hersteller"), byMaker);
+    m.addSubMenu (U ("Alle (A–Z)"), az);
+    m.addSeparator();
+    if (cur.isNotEmpty())
+    {
+        juce::PluginDescription curD;
+        for (auto& d : all) if (d.name == cur) curD = d;
+        m.addItem (3, h.isFavourite (curD) ? U ("♥ Aus den Favoriten nehmen") : U ("♡ Zu den Favoriten"));
+    }
+    m.addItem (4, h.scanning() ? h.scanStatus() : U ("Instrumente neu suchen (VST3-Ordner scannen)"), ! h.scanning());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&instrumentBtn), [safe, pick, afterScan, all] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        auto& h = safe->proc.host;
+        auto done = [safe] (const juce::String& t)
+        {
+            if (safe == nullptr) return;
+            safe->updateInstrumentBtn();
+            safe->showInfo (t);
+            if (safe->proc.host.hasInstrument()) safe->proc.host.showWindow();
+        };
+        if (r == 1) h.showWindow();
+        else if (r == 2) { h.unload(); safe->updateInstrumentBtn(); safe->showInfo (U ("Kein Instrument – FractalKeys sendet nur MIDI (wie bisher).")); }
+        else if (r == 3) { for (auto& d : all) if (d.name == h.currentName()) h.toggleFavourite (d); }
+        else if (r == 4) { h.startScan (afterScan); safe->showInfo (U ("Suche Instrumente in den VST3-Ordnern …")); }
+        else if (r >= 1000 && r - 1000 < (int) pick.size())
+        {
+            safe->showInfo (U ("Lade ") + pick[(size_t) (r - 1000)].name + U (" …"));
+            h.load (pick[(size_t) (r - 1000)], {}, done);
+        }
+    });
 }

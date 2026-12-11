@@ -871,6 +871,10 @@ private:
     juce::TextButton varyButton { "Variieren" };
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };
+    juce::TextButton instrumentBtn;   // Instrument im Plugin laden (VST3)
+    void instrumentMenuShow();
+    juce::Component* menuAnchor = nullptr;   // Anker für Akkord-Menüs, die von der Hauptseite geöffnet werden
+    void updateInstrumentBtn();
     fk::StepComboBox presetBox;
     fk::StepComboBox libraryBox;                       // Bassline-Bibliothek (eigener Ordner)
     juce::TextButton libFolderButton { juce::String::fromUTF8 ("Ordner…") };

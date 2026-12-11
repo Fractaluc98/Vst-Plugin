@@ -95,3 +95,22 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - Darf die Experte-Ansicht als eigene Seite verschwinden, wenn alle Funktionen in die Fenster umziehen?
 - Sollen die Instrumente früher kommen, zum Beispiel an Stelle 1?
 - Gibt es auf der Experte-Seite etwas, das du nie benutzt und das ganz weg darf?
+
+## Stand der Umsetzung (11.12.2026, ein Durchgang auf „los“)
+- **Eine Seite:** Die Experte-Ansicht ist abgeschaltet (`chordExpert` immer aus).
+  - BIBLIOTHEK ▾ in ① öffnet Bibliothek, Favoriten (öffnen und speichern), Stimmung, Variationen und „Ganze Folge verwandeln“. Das sind dieselben Editor-Funktionen wie bisher, über `onMenu` mit einem Anker.
+  - P/L/R stehen im Rechtsklick, LEEREN in ③, Bass als Auswahl „Bass“ (`progPedal`) in „So wird gespielt“.
+- **② Reiter:** TONART (Karten), EXPLORE (Karte dunkel→hell × sicher/farbig/mutig, Farbe nach fremden Tönen) und QUINTENKREIS (`ChordWheel`). Explore und Quintenkreis nutzen den Platz von ①.
+- **Instrumente:** `src/InstrumentHost.h`, Knopf „INSTRUMENT ▾“ in der Kopfzeile.
+  - Ein VST3-Scan läuft beim ersten Klick, gefundene Instrumente gibt es als Favoriten (♥), nach Hersteller und von A bis Z.
+  - Nach dem Laden öffnet sich das Fenster des Instruments. Die Noten von FractalKeys gehen hinein, der Klang kommt aus der Spur. Der Zustand wird im Projekt gespeichert (`hostDesc`/`hostState`).
+  - CMake: `JUCE_PLUGINHOST_VST3=1`.
+- **Rhythmus-Fenster:** Ein Klick auf den Rhythmus-Namen öffnet es, Stile links. Klick wählt, gedrückt halten spielt ihn mit den ersten Akkorden vor (`gsAudition`).
+- **Abschnitte A–D:** gespeichert in `progVar0..3`, ein Wechsel geht auch live. Die Arrangement-Zeile ist `chordArr`, z. B. „A A B A“. Der MIDI-Clip enthält das ganze Arrangement (max. 16 Akkorde).
+- **Piano Roll mit Einzelnoten:**
+  - `Chord.notes`/`nNotes` (bis 8 Töne), gespeichert als `pack:60.64.67`; alte Versionen lesen nur die Zahl. Live, Export und ARP verwenden sie.
+  - Klick auf ein leeres Feld setzt einen Ton, ein Klick auf einen Ton entfernt ihn, Ziehen verschiebt ihn. Eigene Töne sind gelb, „Eigene Töne zurücksetzen“ steht im Rechtsklick.
+- **Einführung:** Beim ersten Öffnen erscheinen 4 Hinweise (`chordIntroSeen`).
+- **Geprüft:**
+  - Lokal unter Linux gebaut, die Ansichten per Snapshot angesehen, alle MIDI-Tests bestanden.
+  - Das Laden eines echten Instruments ist nicht geprüft, weil hier keine VST3-Instrumente installiert sind. Erst unter Windows.

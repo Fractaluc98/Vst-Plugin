@@ -685,9 +685,10 @@ bool FractalKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void FractalKeysProcessor::prepareToPlay (double sampleRate, int)
+void FractalKeysProcessor::prepareToPlay (double sampleRate, int blockSize)
 {
     sr = sampleRate;
+    host.prepare (sampleRate, blockSize);
     preview.prepare (sampleRate);
     pendingOns.reserve (256);
     pendingOffs.reserve (256);
@@ -1816,7 +1817,13 @@ std::vector<Chord> FractalKeysProcessor::getProgression() const
 {
     std::vector<Chord> out;
     const int n = juce::jlimit (0, maxProg, progLen.load());
-    for (int i = 0; i < n; ++i) out.push_back (Chord::unpack (progData[(size_t) i].load()));
+    for (int i = 0; i < n; ++i)
+    {
+        auto c = Chord::unpack (progData[(size_t) i].load());
+        c.nNotes = juce::jlimit (0, 8, progNoteN[(size_t) i].load());
+        for (int j = 0; j < c.nNotes; ++j) c.notes[(size_t) j] = (int8_t) progNoteData[(size_t) i][(size_t) j].load();
+        out.push_back (c);
+    }
     return out;
 }
 
@@ -1824,7 +1831,14 @@ std::vector<Chord> FractalKeysProcessor::getProgression() const
 void FractalKeysProcessor::setProgressionRt (const std::vector<Chord>& prog)
 {
     const int n = std::min ((int) prog.size(), maxProg);
-    for (int i = 0; i < n; ++i) progData[(size_t) i] = prog[(size_t) i].pack();
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& c = prog[(size_t) i];
+        const int nn = juce::jlimit (0, 8, c.nNotes);
+        for (int j = 0; j < nn; ++j) progNoteData[(size_t) i][(size_t) j] = (int) c.notes[(size_t) j];
+        progNoteN[(size_t) i] = nn;
+        progData[(size_t) i] = c.pack();
+    }
     progLen = n;
     ++progVersion;
     arpSeqDirty = true;
@@ -1839,7 +1853,18 @@ void FractalKeysProcessor::setProgression (const std::vector<Chord>& prog)
 juce::String FractalKeysProcessor::progressionString() const
 {
     juce::StringArray parts;
-    for (int i = 0; i < progLen.load(); ++i) parts.add (juce::String (progData[(size_t) i].load()));
+    for (int i = 0; i < progLen.load(); ++i)
+    {
+        juce::String t (progData[(size_t) i].load());
+        const int nn = juce::jlimit (0, 8, progNoteN[(size_t) i].load());
+        if (nn > 0)
+        {
+            juce::StringArray ns;
+            for (int j = 0; j < nn; ++j) ns.add (juce::String (progNoteData[(size_t) i][(size_t) j].load()));
+            t << ":" << ns.joinIntoString (".");   // eigene Töne (alte Versionen lesen nur die Zahl davor)
+        }
+        parts.add (t);
+    }
     return parts.joinIntoString (",");
 }
 
@@ -1847,7 +1872,14 @@ std::vector<Chord> FractalKeysProcessor::progressionFromString (const juce::Stri
 {
     std::vector<Chord> prog;
     for (auto& tok : juce::StringArray::fromTokens (t, ",", ""))
-        if (tok.trim().isNotEmpty()) prog.push_back (Chord::unpack (tok.getIntValue()));
+        if (tok.trim().isNotEmpty())
+        {
+            auto c = Chord::unpack (tok.getIntValue());
+            if (tok.containsChar (':'))
+                for (auto& n : juce::StringArray::fromTokens (tok.fromFirstOccurrenceOf (":", false, false), ".", ""))
+                    if (n.trim().isNotEmpty() && c.nNotes < 8) c.notes[(size_t) c.nNotes++] = (int8_t) juce::jlimit (0, 127, n.getIntValue());
+            prog.push_back (c);
+        }
     return prog;
 }
 
@@ -3053,6 +3085,14 @@ std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int trans
     const auto prog = getProgression();
     if (prog.empty()) return {};
     const auto& c = prog[(size_t) posMod (idx, (int) prog.size())];
+    if (c.nNotes > 0)
+    {
+        // eigene Töne aus der Piano Roll: genau diese Noten (transponiert wie das Voicing)
+        std::vector<int> v;
+        for (int j = 0; j < c.nNotes; ++j) v.push_back (juce::jlimit (0, 127, (int) c.notes[(size_t) j] + transpose));
+        std::sort (v.begin(), v.end());
+        return v;
+    }
     // gerade klingender Akkord – mit KREATIV (Spannung, Voicing, Evolution, Chaos), damit der ARP dieselben Akkorde spielt
     if (progRunning && posMod (idx, (int) prog.size()) == progLastIdx && ! progVoicing.empty()) return progPlay.empty() ? progVoicing : progPlay;
     if (param ("progVoicing") == psy::chordplus::VSmart) return smartChordNotes (idx, transpose);
@@ -6232,6 +6272,13 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
             }
             else if (voicingSel >= psy::chordfx::NumVoicings || std::abs (spread - 0.5f) >= 0.01f)
                 progPlay = cp::postVoicing (progPlay, voicingSel, spread, progPrevPlayed.empty() ? progVoicing : progPrevPlayed, cycle, idx);
+            if (c.nNotes > 0)
+            {
+                // eigene Töne aus der Piano Roll ersetzen das Voicing
+                progPlay.clear();
+                for (int j = 0; j < c.nNotes; ++j) progPlay.push_back (juce::jlimit (0, 127, (int) c.notes[(size_t) j] + transpose));
+                std::sort (progPlay.begin(), progPlay.end());
+            }
         }
         if (! hear) continue;
         const float chaos = value ("progChaos");
@@ -6701,6 +6748,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (flag ("preview"))
         preview.render (buffer, midi, value ("previewVol"));
+    host.render (buffer, midi);   // geladenes Instrument spielt dieselben Noten
 }
 
 void FractalKeysProcessor::resetLiveState()
@@ -6857,6 +6905,7 @@ void FractalKeysProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("pattern", juce::String (getPattern().serialise()), nullptr);
     state.setProperty ("prog", progressionString(), nullptr);   // Auto-Wechsel ändert die Folge auch ohne Editor
+    host.saveTo (state);   // geladenes Instrument + seine Einstellungen
     if (! engDetail.isDefault())   // Phase A5: nur wenn geändert -> unveränderte Projekte/Presets speichern exakt wie bisher
         state.setProperty ("engSettings", juce::String (psy::engine::serialise (engDetail)), nullptr);
     if (voiceInState)
@@ -6894,6 +6943,12 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         const auto pat = state.getProperty ("pattern").toString().toStdString();
         state.removeProperty ("pattern", nullptr);
+        if (state.hasProperty ("hostDesc"))
+        {
+            // Instrument im Plugin: nur wenn im Zustand enthalten (Presets ohne Instrument lassen das geladene stehen)
+            host.restoreFrom (state.getProperty ("hostDesc").toString(), state.getProperty ("hostState").toString());
+            state.removeProperty ("hostDesc", nullptr); state.removeProperty ("hostState", nullptr);
+        }
         {   // Phase A5: Engine-Details (fehlt in alten Projekten/Presets -> Standard)
             psy::engine::EngineSettings es;
             if (state.hasProperty ("engSettings")) psy::engine::parse (state.getProperty ("engSettings").toString().toStdString(), es);

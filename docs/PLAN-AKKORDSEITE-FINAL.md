@@ -179,3 +179,23 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - Neue Rhythmen: Reggae-Skank, Skank doppelt, Atmosphäre (lange Fläche).
 - Tests: alle MIDI-Tests bestanden (lokal), dazu 2 neue Tests „Velocity fest 100“ (Bassline- und Akkord-Clip).
 - Offen: Vorhören von Melodie-Motions nur über den Rhythmus angenähert; Instrument laden auf Windows noch ungetestet.
+
+## Liste nächste Runde (11.12. abends, gesammelt per Sprache – noch NICHT freigegeben)
+
+1. Fehler: Clip mit langer Note startet → Akkorde setzen erst ab dem nächsten Takt ein. Sollen sofort mit der Note starten.
+2. Neue Motion „Frage & Antwort“ (Seite SPIELEN): wenige Akkord-Stabs im Loop, dazwischen Stille, die Akkorde antworten einander; Loop-Länge aus Cubase, Würfel verteilt neu, Regler „Dichte“ (2 … 6 Stabs).
+3. Vorhören einer Melodie-Motion spielt die echte Melodie über die eigene Folge (nicht nur Rhythmus).
+4. Seite FOLGE: kleines Feld neben der Folge zeigt die aktive Spielweise; Klick springt zu SPIELEN.
+5. BIBLIOTHEK: Klick öffnet direkt das Fenster; Fenster verschiebbar; nach „Laden“ schließt es.
+6. Bibliothek füllen: mehrere Folgen pro Kategorie (Psy, Hitech, Darkpsy, Arpeggios, Motive, Experimental …) plus Genre-Ordner (Reggae, Jazz, Techno, Trance, Pop, Rock). Nur eigene, regelbasiert erzeugte Folgen.
+7. Würfel neben „Was passt als Nächstes?“: wählt meist aus sicher/farbig, selten mutig, hängt an die Folge.
+8. Grenze 16 Akkorde anheben, damit ein Arrangement bis 64 Takte komplett in den Clip passt.
+9. Alle Ein/Aus-Schalter im ganzen Plugin als Schiebeschalter im Apple-Stil (u. a. Orgelpunkt, Variationen Generator-Seite, ARP).
+10. Regler „Dunkelheit“ → „Mood“, „Mut“ → englischer Name (Vorschlag „Tension“, Namenskonflikt mit „Spannung“ auf SPIELEN klären).
+11. Piano Roll: Zeichnen nur mit Stift-Knopf; ohne Stift Akkorde anklicken/auswählen, kein versehentliches Zeichnen; einzelne Akkorde stumm schalten; Bedienung wie Key-Editor (Raster bis 1/16, Rand ziehen = Länge, Doppelklick löscht, Mausrad-Zoom).
+12. Pausen-Blöcke (leere Platzhalter) in der Folge.
+13. Großer Würfel oben: würfelt alles (Folge, Länge, Spielweise, Voicing) mit Zurück.
+14. Undo/Redo überall, wo sinnvoll.
+15. DIALOG „Gegenstimmen live“: rein visuelle Animation (fliegende Noten/Grain Cloud, fraktale Muster, Stil wie die fliegenden Würfel), reagiert aufs Spiel; keine Klang-/Funktionsänderung.
+
+Für später gemerkt: Melodie-Ideen-Karten als Startpunkte für die Auto-Melodie (oder Ideen-Ansicht ganz weg).

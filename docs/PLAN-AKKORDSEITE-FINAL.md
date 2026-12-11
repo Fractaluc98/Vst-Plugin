@@ -121,3 +121,6 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   - Ausdrücklich gewünscht: Auch geladene Bassline-Presets spielen automatisch mit 100.
   - Umsetzung zentral am Velocity-Ausgang (live und `masterVelocity` für Exporte). Damit kommt auch alles aus den Bassline-Presets mit 100 heraus, ohne die Preset-Daten anzufassen.
 - **Akkordseite:** Lucas ist noch nicht zufrieden (nicht so übersichtlich wie Scaler 3). Nächster Schritt: Screenshot der Seite, Bereich für Bereich durchgehen, Störpunkte sammeln.
+- **Werks-Presets mit gemeinfreien Melodien** (Lead-Kategorie, Abschnitt „Werks-Presets (gemeinfreie Melodien)“ in der Preset-Liste, `factoryMelodies()`) verschwinden aus der Liste.
+  - Bassline-Presets und eigene Presets bleiben.
+  - Die Daten bleiben im Code, damit nichts anderes bricht; nur die Liste zeigt sie nicht mehr.

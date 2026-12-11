@@ -366,14 +366,18 @@ inline std::vector<int> voiceLead (const Chord& c, const std::vector<int>& prev,
 // ---------------- Akkord-Rhythmus ----------------
 enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8, Stabs332, ArpRhythm,   // ArpRhythm = der ARP spielt die Akkorde
              // ab hier: Chord-Rhythm-Generator (neu, hinten angehängt -> alte Projekte unverändert)
-             RQuarter, REighth, RSixteenth, RSyncopated, RDotted, RTriplets, RRandom, RAccentShift, NumRhythms };
+             RQuarter, REighth, RSixteenth, RSyncopated, RDotted, RTriplets, RRandom, RAccentShift,
+             RSkank, RSkankDouble, RSwellPad,   // 11.12.: Reggae-Skank (2 und 4), Skank doppelt (2+/4+), Atmosphäre (lange Fläche alle 2 Takte neu)
+             NumRhythms };
+constexpr int NumClassicRhythms = RAccentShift + 1;   // für die alten Zufalls-Funktionen (gleiches Verhalten wie vorher)
 inline const std::vector<const char*>& rhythmNames()
 {
     static const std::vector<const char*> n = { "Gehalten (Fläche)", "Psy-Stabs (Offbeat)", "Trance-Gate (16tel)", "Pumpen", "Gebrochen (auf und ab)",
                                                 "Arpeggio aufwärts (16tel)", "Arpeggio abwärts (16tel)", "Arpeggio 8tel", "Stabs 3-3-2",
                                                 "ARP (Arpeggiator spielt die Akkorde)",
                                                 "Viertel", "Achtel", "Sechzehntel", "Synkopiert", "Punktiert (3/16)", "Triolen",
-                                                "Zufalls-Rhythmus", "Akzent wandert" };
+                                                "Zufalls-Rhythmus", "Akzent wandert",
+                                                "Reggae-Skank (2 und 4)", "Skank doppelt (2+ und 4+)", "Atmosphäre (lange Fläche)" };
     return n;
 }
 struct Hit { double start; double len; int voice; float vel; };   // voice -1 = alle Töne
@@ -431,6 +435,15 @@ inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices, uint32_t 
         }
         case PsyStabs:
             for (int i = 0; i < sixteenths; ++i) if (i % 4 == 2) out.push_back ({ i * 0.25, 0.18, -1, 0.9f });
+            break;
+        case RSkank:        // Reggae: kurzer Akkord auf 2 und 4
+            for (int i = 0; i < sixteenths; ++i) if (i % 8 == 4) out.push_back ({ i * 0.25, 0.3, -1, 0.9f });
+            break;
+        case RSkankDouble:  // doppelter Skank: 2, 2+, 4, 4+
+            for (int i = 0; i < sixteenths; ++i) if (i % 8 == 4 || i % 8 == 6) out.push_back ({ i * 0.25, 0.22, -1, i % 8 == 4 ? 0.9f : 0.7f });
+            break;
+        case RSwellPad:     // Atmosphäre: lange, leise Fläche, alle 2 Takte neu angeschlagen
+            for (int i = 0; i < sixteenths; i += 32) out.push_back ({ i * 0.25, std::min (7.9, lenBeats - i * 0.25), -1, 0.55f });
             break;
         case TranceGate:
         {

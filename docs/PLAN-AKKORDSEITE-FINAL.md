@@ -168,3 +168,14 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   - Bei normalem Voicing: **Spread** (`progSpread`).
   - Bei Voicing „Intelligent“: **Farbe, Breite, Glätte** (`progVColor`, `progVWidth`, `progVSmooth`).
   - Wie bisher wird je nach Voicing automatisch umgeschaltet. Der Kosmos zeigt die Änderung sofort.
+
+## Stand der Umsetzung (11.12., Runde „los“)
+
+- Velocity fest 100 (Schalter „Fest 100“ oben, Standard an): Live-Ausgabe, Clips, Bassline-Presets. Aus = Groove/Dynamik wie bisher.
+- Werk-Presets mit Volksmelodien (Lead / Schnelle Melodie) ausgeblendet; Bassline- und eigene Presets unverändert.
+- VARIATIONEN: ein Schalter für live und Clip; Live spielt jetzt die gleichen Varianten wie der Clip (orange Noten hörbar), Marker zeigen die Wiederholung.
+- MELODIE: Leiste „AUTO-MELODIE: TASTE HALTEN = SPIELT“ + „NEUE MELODIE“; Tastenoktave C2–B3 neutral (C2 spielt nicht mehr A2).
+- Akkordseite auf 2 Seiten: ① FOLGE (Ideen, Tonart/Explore/Quintenkreis, Deine Folge) und ② SPIELEN (Motions-Browser mit 9 Kategorien, Favoriten, Zufall, Voicing-Kosmos mit Reglern, Bass, Übergänge, Abwechslung/Spannung/Entwicklung/Chaos).
+- Neue Rhythmen: Reggae-Skank, Skank doppelt, Atmosphäre (lange Fläche).
+- Tests: alle MIDI-Tests bestanden (lokal), dazu 2 neue Tests „Velocity fest 100“ (Bassline- und Akkord-Clip).
+- Offen: Vorhören von Melodie-Motions nur über den Rhythmus angenähert; Instrument laden auf Windows noch ungetestet.

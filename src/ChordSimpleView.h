@@ -10,6 +10,7 @@
 #include "Design.h"
 #include "ChordPlusViews.h"
 #include "ArpPages.h"
+#include "ChordMotions.h"
 
 // Rhythmus-Fenster (wie Scaler „Motions“): links Stile, rechts die Rhythmen mit Notenbild.
 // Klick = wählen, gedrückt halten = mit deiner Folge vorhören.
@@ -136,7 +137,7 @@ public:
             "IDEEN: Genre wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge.",
             "AKKORDE DER TONART / EXPLORE / QUINTENKREIS: Klick = anhören, in die Folge ziehen = einfügen.",
             "DEINE FOLGE: Rand ziehen = Länge, Rechtsklick = Farben, Ersatz, Töne. Abschnitte A–D für Strophe und Refrain.",
-            "Taste halten = spielen. Die ganze Folge als MIDI-Clip rechts in die DAW ziehen. Oben: INSTRUMENT laden." };
+            "Seite ② SPIELEN: Motion wählen (halten = vorhören), Voicing, Bass, Spannung. Folge rechts als MIDI-Clip in die DAW ziehen." };
         for (int i = 0; i < 4; ++i)
         {
             auto row = in.removeFromTop (58);
@@ -245,8 +246,6 @@ public:
         bassBox.setTooltip (juce::String::fromUTF8 ("Bass unter den Akkorden: wie die Folge, aus, Grundton liegen lassen (Orgelpunkt), Quinte oder im Wechsel. Gilt live und im MIDI-Clip."));
         tab = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordTab", 0));
         introOn = ! (bool) proc.apvts.state.getProperty ("chordIntroSeen", false);
-        rhyPrev.onClick = [this] { stepRhythm (-1); };
-        rhyNext.onClick = [this] { stepRhythm (+1); };
         arpOffBtn.onClick = [this] { if (auto* prm = proc.apvts.getParameter ("arpOn")) prm->setValueNotifyingHost (0.0f); };
         newBtn.setColour (juce::TextButton::buttonColourId, accent.withAlpha (0.35f));
         suggestBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xffffc857).withAlpha (0.22f));
@@ -270,6 +269,64 @@ public:
         voicingBox.setTooltip (juce::String::fromUTF8 ("Wie liegen die Töne? Eng, weit, tief, hoch – oder „Intelligent“, dann sucht das Plugin die schönste Lage selbst."));
         transBox.setTooltip (juce::String::fromUTF8 ("Kleine Töne zwischen zwei Akkorden, die zum nächsten Akkord hinführen. Aus = keine."));
         arpOffBtn.setTooltip (juce::String::fromUTF8 ("Schaltet den ARP aus – dann klingen die Akkorde wieder als Akkorde."));
+        // ---- Seiten FOLGE | SPIELEN
+        page = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("chordPage", 0));
+        pageBtn[0].setButtonText (juce::String::fromUTF8 ("① FOLGE (finden & bauen)"));
+        pageBtn[1].setButtonText (juce::String::fromUTF8 ("② SPIELEN (Motions & Klang)"));
+        for (int i = 0; i < 2; ++i)
+        {
+            pageBtn[(size_t) i].setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.5f));
+            pageBtn[(size_t) i].onClick = [this, i] { page = i; proc.apvts.state.setProperty ("chordPage", page, nullptr); resized(); repaint(); };
+            addAndMakeVisible (pageBtn[(size_t) i]);
+        }
+        // ---- Motions
+        addChildComponent (motionBrowser);
+        motionBrowser.isFav = [this] (int c, int i) { return motionFavs().contains (favKey (c, i)); };
+        motionBrowser.onFav = [this] (int c, int i)
+        {
+            auto f = motionFavs(); const auto k = favKey (c, i);
+            if (f.contains (k)) f.removeString (k); else f.add (k);
+            proc.apvts.state.setProperty ("motionFavs", f.joinIntoString (" "), nullptr);
+        };
+        motionBrowser.onPick = [this] (int c, int i) { applyMotion (c, i); };
+        motionBrowser.onAudition = [this] (int c, int i) { auditionMotion (c, i); };
+        motionBrowser.curCat = (int) proc.apvts.state.getProperty ("motionCat", -1);
+        motionBrowser.curItem = (int) proc.apvts.state.getProperty ("motionItem", -1);
+        if (motionBrowser.curCat >= 0) motionBrowser.cat = motionBrowser.curCat;
+        motionOnBtn.setClickingTogglesState (true);
+        motionOnBtn.setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.5f));
+        motionOnBtn.setToggleState (proc.param ("progRhythm") != psy::harmony::Pad || proc.param ("progMelody") != 0, juce::dontSendNotification);
+        motionOnBtn.onClick = [this] { setMotionOn (motionOnBtn.getToggleState()); };
+        motionDice.onClick = [this] { rollMotion(); };
+        motionScopeBtn.setClickingTogglesState (true);
+        motionScopeBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857).withAlpha (0.45f));
+        for (auto* c : std::initializer_list<juce::Component*> { &motionOnBtn, &motionDice, &motionScopeBtn }) addChildComponent (*c);
+        motionOnBtn.setTooltip (juce::String::fromUTF8 ("Motion an/aus. Aus = die Akkorde klingen einfach gehalten."));
+        motionDice.setTooltip (juce::String::fromUTF8 ("Zufall: eine Motion aus dem ganzen Wissen des Plugins, leicht variiert – zum Inspirieren. Gefällt sie dir, mit ♥ merken."));
+        motionScopeBtn.setTooltip (juce::String::fromUTF8 ("An: der Würfel bleibt in der links gewählten Kategorie (z. B. nur Psy oder nur Melodie)."));
+        // ---- Voicing-Kosmos-Regler und Spannung
+        using APVTS2 = juce::AudioProcessorValueTreeState;
+        struct KDef { juce::Slider* k; const char* id; const char* tip; };
+        const KDef kdefs[] = {
+            { &spreadKnob, "progSpread", "Spread: wie weit die Töne auseinanderliegen – links eng, rechts weit." },
+            { &colorKnob, "progVColor", "Farbe: mehr oder weniger Spannungstöne (7, 9 …) im intelligenten Voicing." },
+            { &widthKnob, "progVWidth", "Breite: wie weit das intelligente Voicing gespreizt ist." },
+            { &smoothKnob, "progVSmooth", "Glätte: wie wenig die Töne von Akkord zu Akkord springen." },
+            { &tensionKnob, "progTension", "Spannung: baut über die Folge Spannung auf (Dominante, sus, verminderte, bII) – und löst am Ende auf." },
+            { &evolveKnob, "progEvolve", "Entwicklung: die Folge verändert sich langsam über die Durchläufe." },
+            { &chaosKnob, "progChaos", "Chaos: kleine Zufälle im Rhythmus und in der Lautstärke – lebendiger." } };
+        for (auto& d : kdefs)
+        {
+            d.k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            d.k->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 50, 15);
+            d.k->setTooltip (juce::String::fromUTF8 (d.tip));
+            addChildComponent (*d.k);
+            knobAtts.push_back (std::make_unique<APVTS2::SliderAttachment> (proc.apvts, d.id, *d.k));
+        }
+        rhyPrev.onClick = [this] { stepMotion (-1); };
+        rhyNext.onClick = [this] { stepMotion (+1); };
+        rhyPrev.setTooltip (juce::String::fromUTF8 ("Vorherige Motion"));
+        rhyNext.setTooltip (juce::String::fromUTF8 ("Nächste Motion"));
         if (introOn)
         {
             intro = std::make_unique<ChordIntroOverlay>();
@@ -289,84 +346,142 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        // ① IDEEN
-        auto s1 = r.removeFromTop (18 + 58 + 78);
-        sec1 = s1;
-        s1.removeFromTop (18);
-        auto top = s1.removeFromTop (58);
-        auto lab = [] (juce::Rectangle<int>& row, int w) { return row.removeFromLeft (w); };
-        genreRect = lab (top, 170); genreBox.setBounds (genreRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
-        darkRect = lab (top, 70); darkKnob.setBounds (darkRect.withTrimmedTop (12)); top.removeFromLeft (4);
-        mutRect = lab (top, 70); mutKnob.setBounds (mutRect.withTrimmedTop (12)); top.removeFromLeft (8);
-        countRect = lab (top, 110); countBox.setBounds (countRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
-        pedalBtn.setBounds (lab (top, 170).withTrimmedTop (20).withHeight (26));
-        libBtn.setBounds (top.removeFromRight (120).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
-        varyBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (6);
-        newBtn.setBounds (top.removeFromRight (150).withTrimmedTop (14).withHeight (36));
-        s1.removeFromTop (4);
-        const int cw = (s1.getWidth() - 30) / 4;
-        for (int i = 0; i < 4; ++i) { cardRect[(size_t) i] = s1.removeFromLeft (cw); s1.removeFromLeft (10); }
-        r.removeFromTop (8);
-        // ② AKKORDE DER TONART (Reiter: Tonart | Explore | Quintenkreis) – Explore und Quintenkreis brauchen Platz
-        //    und nehmen dann den Bereich von ① mit (wie Scalers „Suggest“-Ansicht), ① kommt mit dem Reiter TONART zurück
-        sec2 = r.removeFromTop (18 + 40);
-        chipsArea = sec2.withTrimmedTop (18);
-        r.removeFromTop (8);
-        {
-            auto tr = sec2.withHeight (18);
-            tabWheel.setBounds (tr.removeFromRight (110));  tr.removeFromRight (4);
-            tabExplore.setBounds (tr.removeFromRight (90)); tr.removeFromRight (4);
-            tabKey.setBounds (tr.removeFromRight (80));
-        }
-        bigArea = sec1.getUnion (sec2);
-        if (tab != 0)
-        {
-            auto tr = bigArea.withHeight (18);
-            tabWheel.setBounds (tr.removeFromRight (110));  tr.removeFromRight (4);
-            tabExplore.setBounds (tr.removeFromRight (90)); tr.removeFromRight (4);
-            tabKey.setBounds (tr.removeFromRight (80));
-        }
-        exploreArea = bigArea.withTrimmedTop (22);
-        wheel.setBounds (exploreArea.withSizeKeepingCentre (std::min (exploreArea.getWidth(), exploreArea.getHeight() * 2), exploreArea.getHeight()));
-        const bool ideasVisible = tab == 0;
-        for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &libBtn })
-            c->setVisible (ideasVisible);
-        wheel.setVisible (tab == 2);
-        tabKey.setToggleState (tab == 0, juce::dontSendNotification);
-        tabExplore.setToggleState (tab == 1, juce::dontSendNotification);
-        tabWheel.setToggleState (tab == 2, juce::dontSendNotification);
-        // SO WIRD GESPIELT (unten)
-        auto play = r.removeFromBottom (166);
-        playRect = play;
-        auto pin = play.reduced (10, 22);
-        auto col = [&pin] (int w) { auto c = pin.removeFromLeft (w); pin.removeFromLeft (12); return c; };
-        auto c1 = col (250);
-        rhythmRect = c1.removeFromTop (64);
-        {
-            auto sel = rhythmRect.withTrimmedTop (16);
-            rhyPrev.setBounds (sel.removeFromLeft (26));
-            rhyNext.setBounds (sel.removeFromRight (26));
-            rhythmSel = sel.reduced (3, 0);
-        }
-        c1.removeFromTop (6);
-        transRect = c1.removeFromTop (46); transBox.setBounds (transRect.withTrimmedTop (16).withHeight (26));
-        auto c2 = col (170);
-        lenRect = c2.removeFromTop (46); lenBox.setBounds (lenRect.withTrimmedTop (16).withHeight (26));
-        c2.removeFromTop (6);
-        changeRect = c2.removeFromTop (46); changeBox.setBounds (changeRect.withTrimmedTop (16).withHeight (26));
-        auto c3 = col (80);
-        varRect = c3.removeFromTop (78); varKnob.setBounds (varRect.withTrimmedTop (16));
-        auto c4 = col (190);
-        voicingRect = c4.removeFromTop (46); voicingBox.setBounds (voicingRect.withTrimmedTop (16).withHeight (26));
-        c4.removeFromTop (6);
-        bassRect = c4.removeFromTop (46); bassBox.setBounds (bassRect.withTrimmedTop (16).withHeight (26));
-        voicing.setBounds (pin);
-        r.removeFromBottom (8);
-        // ③ DEINE FOLGE + Klaviatur
+        // Seiten-Umschalter: FOLGE (finden + bauen) | SPIELEN (Motions, Voicing-Kosmos, Bass, Spannung)
+        auto pb = r.removeFromTop (30);
+        pageBar = pb;
+        pageBtn[0].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4)); pb.removeFromLeft (6);
+        pageBtn[1].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4));
+        pageHint = pb.withTrimmedLeft (14).withTrimmedBottom (4);
+        for (int i = 0; i < 2; ++i) pageBtn[(size_t) i].setToggleState (page == i, juce::dontSendNotification);
+        r.removeFromTop (4);
+
+        const bool p0 = page == 0, p1 = page == 1;
+        for (auto* c : std::initializer_list<juce::Component*> { &tabKey, &tabExplore, &tabWheel }) c->setVisible (p0);
+        for (auto* c : std::initializer_list<juce::Component*> { &transBox, &lenBox, &changeBox, &varKnob, &voicingBox, &bassBox, &voicing, &rhyPrev, &rhyNext,
+                                                              &motionOnBtn, &motionDice, &motionScopeBtn, &tensionKnob, &evolveKnob, &chaosKnob })
+            c->setVisible (p1);
+        motionBrowser.setVisible (p1);
+        rhythmSel = {};
+
+        // ③ DEINE FOLGE + Klaviatur unten (auf beiden Seiten gleich; auf SPIELEN kompakter)
         auto kb = r.removeFromBottom (56);
         keysRect = kb;
         r.removeFromBottom (6);
-        folgeRect = r;
+        if (p1)
+        {
+            folgeRect = r.removeFromBottom (std::min (170, r.getHeight() / 2));
+            r.removeFromBottom (8);
+            layoutFolge();
+        }
+
+        if (p0)
+        {
+            // ① IDEEN
+            auto s1 = r.removeFromTop (18 + 58 + 78);
+            sec1 = s1;
+            s1.removeFromTop (18);
+            auto top = s1.removeFromTop (58);
+            auto lab = [] (juce::Rectangle<int>& row, int w) { return row.removeFromLeft (w); };
+            genreRect = lab (top, 170); genreBox.setBounds (genreRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
+            darkRect = lab (top, 70); darkKnob.setBounds (darkRect.withTrimmedTop (12)); top.removeFromLeft (4);
+            mutRect = lab (top, 70); mutKnob.setBounds (mutRect.withTrimmedTop (12)); top.removeFromLeft (8);
+            countRect = lab (top, 110); countBox.setBounds (countRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
+            pedalBtn.setBounds (lab (top, 170).withTrimmedTop (20).withHeight (26));
+            libBtn.setBounds (top.removeFromRight (120).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
+            varyBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (6);
+            newBtn.setBounds (top.removeFromRight (150).withTrimmedTop (14).withHeight (36));
+            s1.removeFromTop (4);
+            const int cw = (s1.getWidth() - 30) / 4;
+            for (int i = 0; i < 4; ++i) { cardRect[(size_t) i] = s1.removeFromLeft (cw); s1.removeFromLeft (10); }
+            r.removeFromTop (8);
+            // ② AKKORDE DER TONART (Reiter: Tonart | Explore | Quintenkreis) – Explore und Quintenkreis nehmen den Platz von ① mit
+            sec2 = r.removeFromTop (18 + 44);
+            chipsArea = sec2.withTrimmedTop (18);
+            bigArea = sec1.getUnion (sec2);
+            auto tr = (tab != 0 ? bigArea : sec2).withHeight (18);
+            tabWheel.setBounds (tr.removeFromRight (110));  tr.removeFromRight (4);
+            tabExplore.setBounds (tr.removeFromRight (90)); tr.removeFromRight (4);
+            tabKey.setBounds (tr.removeFromRight (80));
+            exploreArea = bigArea.withTrimmedTop (22);
+            wheel.setBounds (exploreArea.withSizeKeepingCentre (std::min (exploreArea.getWidth(), exploreArea.getHeight() * 2), exploreArea.getHeight()));
+            tabKey.setToggleState (tab == 0, juce::dontSendNotification);
+            tabExplore.setToggleState (tab == 1, juce::dontSendNotification);
+            tabWheel.setToggleState (tab == 2, juce::dontSendNotification);
+            r.removeFromTop (8);
+            folgeRect = r;   // ③ DEINE FOLGE: der Rest unter ① und ②
+            layoutFolge();
+        }
+        const bool ideasVisible = p0 && tab == 0;
+        for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &libBtn })
+            c->setVisible (ideasVisible);
+        wheel.setVisible (p0 && tab == 2);
+
+        if (p1)
+        {
+            // Motion-Leiste: an/aus · Name + Notenbild · ‹ › · 🎲 Zufall · Zufall nur in dieser Kategorie
+            auto strip = r.removeFromTop (40);
+            motionStrip = strip;
+            auto st = strip.reduced (8, 5);
+            motionOnBtn.setBounds (st.removeFromLeft (120)); st.removeFromLeft (8);
+            rhyPrev.setBounds (st.removeFromLeft (26)); st.removeFromLeft (4);
+            motionNameRect = st.removeFromLeft (360); st.removeFromLeft (4);
+            rhyNext.setBounds (st.removeFromLeft (26)); st.removeFromLeft (12);
+            motionDice.setBounds (st.removeFromLeft (130)); st.removeFromLeft (6);
+            motionScopeBtn.setBounds (st.removeFromLeft (190));
+            r.removeFromTop (8);
+            // links: Motions-Browser · rechts: Voicing-Kosmos mit Reglern, darunter Bass, Übergänge, Längen, Spannung
+            auto right = r.removeFromRight (std::min (500, r.getWidth() / 2));
+            r.removeFromRight (8);
+            motionBrowser.setBounds (r);
+            playRect = right;
+            auto rr = right.reduced (10, 8).withTrimmedTop (16);
+            auto lower = rr.removeFromBottom (std::min (150, rr.getHeight() / 2));
+            rr.removeFromBottom (6);
+            // Kosmos + Voicing-Auswahl + Regler (Spread bzw. Farbe/Breite/Glätte)
+            auto ctl = rr.removeFromLeft (170);
+            rr.removeFromLeft (8);
+            voicing.setBounds (rr);
+            voicingRect = ctl.removeFromTop (46); voicingBox.setBounds (voicingRect.withTrimmedTop (16).withHeight (26));
+            ctl.removeFromTop (4);
+            const bool smart = proc.param ("progVoicing") == psy::chordplus::VSmart;
+            spreadKnob.setVisible (! smart);
+            for (auto* k : { &colorKnob, &widthKnob, &smoothKnob }) k->setVisible (smart);
+            vKnobArea = ctl;
+            if (smart)
+            {
+                auto row = ctl.removeFromTop (std::min (78, ctl.getHeight()));
+                const int w = row.getWidth() / 3;
+                colorKnob.setBounds (row.removeFromLeft (w).withTrimmedTop (16));
+                widthKnob.setBounds (row.removeFromLeft (w).withTrimmedTop (16));
+                smoothKnob.setBounds (row.withTrimmedTop (16));
+            }
+            else spreadKnob.setBounds (ctl.removeFromTop (std::min (78, ctl.getHeight())).withSizeKeepingCentre (70, std::min (78, ctl.getHeight())).withTrimmedTop (16));
+            // untere Reihen: Bass · Übergänge · Akkordlänge · Wechsel | Abwechslung · Spannung · Entwicklung · Chaos
+            auto row1 = lower.removeFromTop (46);
+            const int w4 = (row1.getWidth() - 18) / 4;
+            bassRect = row1.removeFromLeft (w4); bassBox.setBounds (bassRect.withTrimmedTop (16).withHeight (26)); row1.removeFromLeft (6);
+            transRect = row1.removeFromLeft (w4); transBox.setBounds (transRect.withTrimmedTop (16).withHeight (26)); row1.removeFromLeft (6);
+            lenRect = row1.removeFromLeft (w4); lenBox.setBounds (lenRect.withTrimmedTop (16).withHeight (26)); row1.removeFromLeft (6);
+            changeRect = row1; changeBox.setBounds (changeRect.withTrimmedTop (16).withHeight (26));
+            lower.removeFromTop (6);
+            auto row2 = lower.removeFromTop (std::min (84, lower.getHeight()));
+            const int k4 = row2.getWidth() / 4;
+            varRect = row2.removeFromLeft (k4); varKnob.setBounds (varRect.withTrimmedTop (16));
+            tensionRect = row2.removeFromLeft (k4); tensionKnob.setBounds (tensionRect.withTrimmedTop (16));
+            evolveRect = row2.removeFromLeft (k4); evolveKnob.setBounds (evolveRect.withTrimmedTop (16));
+            chaosRect = row2; chaosKnob.setBounds (chaosRect.withTrimmedTop (16));
+        }
+        else
+        {
+            spreadKnob.setVisible (false);
+            for (auto* k : { &colorKnob, &widthKnob, &smoothKnob }) k->setVisible (false);
+        }
+        if (rhythmBrowser != nullptr) rhythmBrowser->setBounds (getLocalBounds());
+        if (intro != nullptr) intro->setBounds (getLocalBounds());
+    }
+
+    void layoutFolge()
+    {
         auto bar = folgeRect.reduced (10, 0).removeFromTop (26).withTrimmedTop (2);
         bar.removeFromLeft (128);   // Platz für den Titel „③ DEINE FOLGE“
         secLabelRect = bar.removeFromLeft (64).withHeight (22);
@@ -376,18 +491,13 @@ public:
         redoBtn.setBounds (bar.removeFromLeft (30).withHeight (22)); bar.removeFromLeft (3);
         clearBtn.setBounds (bar.removeFromLeft (62).withHeight (22)); bar.removeFromLeft (10);
         lenInfoRect = bar.removeFromLeft (180).withHeight (22);
-        expertGap = bar.removeFromRight (0);
         viewBtn.setBounds (bar.removeFromRight (100).withHeight (22)); bar.removeFromRight (8);
         suggestBtn.setBounds (bar.removeFromRight (210).withHeight (22));
         dragRect = folgeRect.withTrimmedLeft (folgeRect.getWidth() - 130).withTrimmedTop (30).withTrimmedBottom (30).reduced (6, 4);
         blocksArea = folgeRect.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (30).withTrimmedRight (130);
-        auto warn = folgeRect.withTrimmedTop (folgeRect.getHeight() - 26).withTrimmedLeft (folgeRect.getWidth() - 110).reduced (4, 2);
-        arpOffBtn.setBounds (warn);
-        // Arrangement-Zeile unten in ③
+        arpOffBtn.setBounds (folgeRect.withTrimmedTop (folgeRect.getHeight() - 26).withTrimmedLeft (folgeRect.getWidth() - 110).reduced (4, 2));
         arrRow = folgeRect.reduced (12, 0).withTrimmedTop (folgeRect.getHeight() - 27).withHeight (22).withTrimmedRight (120);
         layoutArrangement();
-        if (rhythmBrowser != nullptr) rhythmBrowser->setBounds (getLocalBounds());
-        if (intro != nullptr) intro->setBounds (getLocalBounds());
     }
 
     void paint (juce::Graphics& g) override
@@ -400,47 +510,69 @@ public:
         };
         const int tonic = psy::posMod (proc.currentKey().root, 12);
         const auto prog = proc.getProgression();
-        if (tab == 0)
+        g.setColour (Design::C::text.withAlpha (0.5f)); g.setFont (juce::FontOptions (11.0f));
+        g.drawText (page == 0 ? juce::String::fromUTF8 ("Folge finden und bauen – wie sie gespielt wird, stellst du auf SPIELEN ein")
+                              : juce::String::fromUTF8 ("Wie deine Folge gespielt wird: Motion wählen (oder 🎲), Voicing, Bass, Spannung"),
+                    pageHint, juce::Justification::centredLeft);
+        if (page == 0)
         {
-            sectionTitle (g, sec1, 1, "IDEEN", "Genre und Stimmung wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge");
-            label (genreRect, "GENRE");
-            label (darkRect, "Dunkelheit", juce::Justification::centred);
-            label (mutRect, "Mut", juce::Justification::centred);
-            label (countRect, juce::String::fromUTF8 ("Länge").toRawUTF8());
-            paintCards (g, prog);
-            paintChips (g, tonic);
-        }
-        else
-        {
-            chipRects.clear();
-            g.setColour (Design::C::text.withAlpha (0.04f));
-            g.fillRoundedRectangle (bigArea.toFloat(), 7.0f);
-            if (tab == 1)
+            if (tab == 0)
             {
-                sectionTitle (g, bigArea, 2, "EXPLORE", "links dunkel · rechts hell · unten sicher · oben mutig — Klick = anhören, ziehen = in deine Folge, Doppelklick = hinten an");
-                paintExplore (g, tonic);
+                sectionTitle (g, sec1, 1, "IDEEN", "Genre und Stimmung wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge");
+                label (genreRect, "GENRE");
+                label (darkRect, "Dunkelheit", juce::Justification::centred);
+                label (mutRect, "Mut", juce::Justification::centred);
+                label (countRect, juce::String::fromUTF8 ("Länge").toRawUTF8());
+                paintCards (g, prog);
+                paintChips (g, tonic);
             }
             else
             {
-                exploreRects.clear();
-                sectionTitle (g, bigArea, 2, "QUINTENKREIS", "außen Dur, innen Moll — Klick = Akkord hinten an deine Folge");
+                chipRects.clear();
+                g.setColour (Design::C::text.withAlpha (0.04f));
+                g.fillRoundedRectangle (bigArea.toFloat(), 7.0f);
+                if (tab == 1)
+                {
+                    sectionTitle (g, bigArea, 2, "EXPLORE", "links dunkel · rechts hell · unten sicher · oben mutig — Klick = anhören, ziehen = in deine Folge, Doppelklick = hinten an");
+                    paintExplore (g, tonic);
+                }
+                else
+                {
+                    exploreRects.clear();
+                    sectionTitle (g, bigArea, 2, "QUINTENKREIS", "außen Dur, innen Moll — Klick = Akkord hinten an deine Folge");
+                }
             }
+        }
+        else
+        {
+            chipRects.clear(); exploreRects.clear();
+            // Motion-Leiste
+            g.setColour (Design::C::text.withAlpha (0.05f)); g.fillRoundedRectangle (motionStrip.toFloat(), 7.0f);
+            paintMotionName (g);
+            // rechte Spalte
+            g.setColour (Design::C::text.withAlpha (0.04f)); g.fillRoundedRectangle (playRect.toFloat(), 7.0f);
+            g.setColour (dim); g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+            g.drawText (juce::String::fromUTF8 ("VOICING-KOSMOS · BASS · SPANNUNG"), playRect.reduced (10, 4).withHeight (16), juce::Justification::centredLeft);
+            label (voicingRect, "Voicing (Lage der Töne)");
+            if (proc.param ("progVoicing") == psy::chordplus::VSmart)
+            {
+                const int w = vKnobArea.getWidth() / 3;
+                label (vKnobArea.withWidth (w), "Farbe", juce::Justification::centred);
+                label (vKnobArea.withTrimmedLeft (w).withWidth (w), "Breite", juce::Justification::centred);
+                label (vKnobArea.withTrimmedLeft (2 * w), juce::String::fromUTF8 ("Glätte").toRawUTF8(), juce::Justification::centred);
+            }
+            else label (vKnobArea, "Spread (eng ↔ weit)", juce::Justification::centred);
+            label (bassRect, "Bass");
+            label (transRect, juce::String::fromUTF8 ("Übergänge").toRawUTF8());
+            label (lenRect, juce::String::fromUTF8 ("Akkordlänge (alle)").toRawUTF8());
+            label (changeRect, "Wechsel");
+            label (varRect, "Abwechslung", juce::Justification::centred);
+            label (tensionRect, "Spannung", juce::Justification::centred);
+            label (evolveRect, "Entwicklung", juce::Justification::centred);
+            label (chaosRect, "Chaos", juce::Justification::centred);
         }
         paintFolge (g, prog, tonic);
         paintKeys (g);
-        // SO WIRD GESPIELT
-        g.setColour (Design::C::text.withAlpha (0.04f));
-        g.fillRoundedRectangle (playRect.toFloat(), 7.0f);
-        g.setColour (dim); g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        g.drawText (juce::String::fromUTF8 ("SO WIRD GESPIELT"), playRect.reduced (10, 4).withHeight (16), juce::Justification::centredLeft);
-        label (rhythmRect, "Rhythmus  (Klick auf den Namen = Liste nach Stil)");
-        paintRhythm (g);
-        label (transRect, juce::String::fromUTF8 ("Übergänge").toRawUTF8());
-        label (lenRect, juce::String::fromUTF8 ("Akkordlänge (alle)").toRawUTF8());
-        label (changeRect, "Wechsel");
-        label (varRect, "Abwechslung", juce::Justification::centred);
-        label (voicingRect, "Voicing (Lage der Töne)");
-        label (bassRect, "Bass");
     }
 
     void paintOverChildren (juce::Graphics& g) override
@@ -1619,6 +1751,112 @@ private:
         proc.gsAudition (notes);
     }
 
+    // ---------------------------------------------------------------- Motions
+    static juce::String favKey (int c, int i) { return juce::String (c) + ":" + juce::String (i); }
+    juce::StringArray motionFavs() const
+    {
+        juce::StringArray a; a.addTokens (proc.apvts.state.getProperty ("motionFavs").toString(), " ", "");
+        a.removeEmptyStrings(); return a;
+    }
+    void applyMotionValues (const motions::Motion& m)
+    {
+        setP ("progRhythm", (float) m.rhythm);
+        setP ("progRhyVar", m.rhyVar);
+        setP ("progStrum", m.strum);
+        setP ("progStrumDir", (float) m.strumDir);
+        setP ("progMelody", (float) m.melody);
+        if (m.melody > 0) setP ("progMelMode", (float) m.melMode);
+        setP ("progTrans", (float) m.trans);
+        if (m.pedal >= 0) setP ("progPedal", (float) m.pedal);
+        if (m.voicing >= 0) setP ("progVoicing", (float) m.voicing);
+        setP ("progChaos", m.chaos);
+        motionOnBtn.setToggleState (true, juce::dontSendNotification);
+        motionOnBtn.setButtonText (juce::String::fromUTF8 ("MOTION AN"));
+    }
+    void applyMotion (int c, int i)
+    {
+        const auto& cats = motions::catalog();
+        if (c < 0 || c >= (int) cats.size() || i < 0 || i >= (int) cats[(size_t) c].items.size()) return;
+        const auto& m = cats[(size_t) c].items[(size_t) i];
+        applyMotionValues (m);
+        proc.apvts.state.setProperty ("motionCat", c, nullptr);
+        proc.apvts.state.setProperty ("motionItem", i, nullptr);
+        proc.apvts.state.setProperty ("motionName", juce::String::fromUTF8 (m.name), nullptr);
+        motionBrowser.curCat = c; motionBrowser.curItem = i; motionBrowser.repaint();
+        resized(); repaint();
+    }
+    void setMotionOn (bool on)
+    {
+        if (on)
+        {
+            const int c = (int) proc.apvts.state.getProperty ("motionCat", 0), i = (int) proc.apvts.state.getProperty ("motionItem", 0);
+            applyMotion (juce::jmax (0, c), juce::jmax (0, i));
+            return;
+        }
+        setP ("progRhythm", (float) psy::harmony::Pad); setP ("progMelody", 0.0f); setP ("progTrans", 0.0f); setP ("progStrum", 0.0f);
+        motionOnBtn.setButtonText (juce::String::fromUTF8 ("MOTION AUS"));
+        repaint();
+    }
+    void stepMotion (int dir)
+    {
+        const auto& cats = motions::catalog();
+        int c = juce::jlimit (0, (int) cats.size() - 1, motionBrowser.curCat >= 0 ? motionBrowser.curCat : juce::jmax (0, motionBrowser.cat));
+        int i = motionBrowser.curItem + dir;
+        if (i < 0) { c = psy::posMod (c - 1, (int) cats.size()); i = (int) cats[(size_t) c].items.size() - 1; }
+        else if (i >= (int) cats[(size_t) c].items.size()) { c = (c + 1) % (int) cats.size(); i = 0; }
+        motionBrowser.cat = c;
+        applyMotion (c, i);
+    }
+    // 🎲 Zufall: Motion aus dem ganzen Katalog (oder nur der gewählten Kategorie), dazu kleine Variationen
+    void rollMotion()
+    {
+        const auto& cats = motions::catalog();
+        auto& rnd = juce::Random::getSystemRandom();
+        int c = motionScopeBtn.getToggleState() && motionBrowser.cat >= 0 ? motionBrowser.cat : rnd.nextInt ((int) cats.size());
+        c = juce::jlimit (0, (int) cats.size() - 1, c);
+        const int i = rnd.nextInt ((int) cats[(size_t) c].items.size());
+        auto m = cats[(size_t) c].items[(size_t) i];
+        if (m.rhythm != psy::harmony::ArpRhythm)
+        {
+            m.rhyVar = juce::jlimit (0.0f, 0.7f, m.rhyVar + rnd.nextFloat() * 0.4f);
+            m.chaos = rnd.nextFloat() * 0.2f;
+            if (m.trans == 0 && rnd.nextFloat() < 0.3f) m.trans = 1 + rnd.nextInt (6);
+            if (m.strum > 0.0f) m.strum = juce::jlimit (0.1f, 0.8f, m.strum + (rnd.nextFloat() - 0.5f) * 0.3f);
+            if (m.voicing < 0 && rnd.nextFloat() < 0.25f) m.voicing = rnd.nextInt (6);
+        }
+        applyMotionValues (m);
+        motionBrowser.cat = c; motionBrowser.curCat = c; motionBrowser.curItem = i;
+        proc.apvts.state.setProperty ("motionCat", c, nullptr);
+        proc.apvts.state.setProperty ("motionItem", i, nullptr);
+        proc.apvts.state.setProperty ("motionName", juce::String::fromUTF8 ("🎲 ") + juce::String::fromUTF8 (m.name) + juce::String::fromUTF8 (" (variiert)"), nullptr);
+        auditionMotion (c, i);
+        motionBrowser.repaint(); resized(); repaint();
+    }
+    void auditionMotion (int c, int i)
+    {
+        const auto& cats = motions::catalog();
+        if (c < 0 || c >= (int) cats.size() || i < 0 || i >= (int) cats[(size_t) c].items.size()) return;
+        const auto& m = cats[(size_t) c].items[(size_t) i];
+        // Vorhören: der Rhythmus-Teil mit deiner Folge (Melodie-Motions als Einzelton-Linie angedeutet)
+        int r = m.rhythm;
+        if (m.melody > 0 && (m.melMode == 1 || r == psy::harmony::Pad)) r = m.melody == 1 ? psy::harmony::Arp8 : psy::harmony::Broken;
+        auditionRhythm (r);
+    }
+    void paintMotionName (juce::Graphics& g)
+    {
+        auto box = motionNameRect.toFloat();
+        g.setColour (Design::C::text.withAlpha (0.06f)); g.fillRoundedRectangle (box, 5.0f);
+        g.setColour (accent.withAlpha (0.4f)); g.drawRoundedRectangle (box.reduced (0.5f), 5.0f, 1.0f);
+        auto in = motionNameRect.reduced (8, 2);
+        const bool on = motionOnBtn.getToggleState();
+        auto name = proc.apvts.state.getProperty ("motionName").toString();
+        if (name.isEmpty()) name = rhythmName (proc.param ("progRhythm"));
+        g.setColour (on ? Design::C::text : Design::C::text.withAlpha (0.5f)); g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+        g.drawFittedText (on ? name : juce::String::fromUTF8 ("Motion aus – Akkorde gehalten"), in.removeFromLeft (in.getWidth() / 2), juce::Justification::centredLeft, 1);
+        motions::Motion cur { "", proc.param ("progRhythm"), 0.0f, 0.0f, 0, proc.param ("progMelody"), proc.param ("progMelMode"), proc.param ("progTrans"), proc.param ("progPedal") };
+        if (on) MotionBrowser::paintMotion (g, cur, in.reduced (4, 4).toFloat(), accent);
+    }
+
     // ---------------------------------------------------------------- Hilfen
     juce::Rectangle<int> starRect (int i) const { return cardRect[(size_t) i].withTrimmedLeft (cardRect[(size_t) i].getWidth() - 30).removeFromTop (26); }
 
@@ -1713,6 +1951,10 @@ private:
     {
         readBack();
         if (tab == 2) wheel.tick();
+        {
+            const bool smart = proc.param ("progVoicing") == psy::chordplus::VSmart;
+            if (smart != lastSmart) { lastSmart = smart; if (page == 1) { resized(); repaint(); } }
+        }
         if (drag == DragNone) prevSnapshot = proc.getProgression();
         if (drag != DragNone) return;
         // nur neu zeichnen, wenn sich etwas Sichtbares geändert hat
@@ -1743,6 +1985,15 @@ private:
     ChordWheel wheel;
     std::array<juce::TextButton, 4> secBtn;
     std::unique_ptr<ChordRhythmBrowser> rhythmBrowser;
+    std::array<juce::TextButton, 2> pageBtn;
+    MotionBrowser motionBrowser;
+    juce::TextButton motionOnBtn { juce::String::fromUTF8 ("MOTION AN") }, motionDice { juce::String::fromUTF8 ("🎲 ZUFALL") },
+                     motionScopeBtn { juce::String::fromUTF8 ("🎲 nur diese Kategorie") };
+    juce::Slider spreadKnob, colorKnob, widthKnob, smoothKnob, tensionKnob, evolveKnob, chaosKnob;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> knobAtts;
+    juce::Rectangle<int> pageBar, pageHint, motionStrip, motionNameRect, vKnobArea, tensionRect, evolveRect, chaosRect;
+    int page = 0;
+    bool lastSmart = false;
     std::unique_ptr<ChordIntroOverlay> intro;
     std::vector<juce::Rectangle<int>> exploreRects, arrRects;
     std::vector<psy::Chord> exploreChords, prevSnapshot;

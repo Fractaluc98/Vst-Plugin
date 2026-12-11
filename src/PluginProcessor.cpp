@@ -545,6 +545,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // ---- MASTER (hinten angehängt): MIDI-Lautstärke als CC7 (−1 = aus, Standard) und Velocity-Skalierung neuer Noten ----
     integer ("masterVol", "Master: MIDI-Lautstärke (CC7)", -1, 127, -1);
     real ("masterVel", "Master: Velocity", 0.0f, 1.0f, 1.0f);
+    boolean ("vel100", "Velocity fest 100", true);   // 11.12.: Standard wie Cubase – alle Noten mit Velocity 100; aus = Dynamik/Groove der Generatoren
     // ---- ENGINE-EINSTELLUNGEN (Entwicklungsplan Phase A5, hinten angehängt): Modus, Eingriffsstärke, Mut; Seed = meSeed.
     //      Phase A: noch ohne Wirkung auf die Ausgabe (Melody Engine Phase 1 unverändert) ----
     choice ("meProfile", "Melodie-Engine: Modus", { "Bewahren", "Interpretieren", "Verwandeln" }, (int) psy::engine::Interpret);
@@ -837,7 +838,7 @@ int FractalKeysProcessor::masterNote (int note) const
 // Master Velocity für Exporte: gleiche Rundung wie live (erst auf 7 Bit, dann skalieren)
 juce::uint8 FractalKeysProcessor::masterVelocity (float vel) const
 {
-    const auto v8 = juce::MidiMessage::floatValueToMidiByte (vel);
+    const auto v8 = flag ("vel100") ? (juce::uint8) 100 : juce::MidiMessage::floatValueToMidiByte (vel);   // fest 100 (Standard)
     const float k = value ("masterVel");
     return k >= 1.0f ? v8 : (juce::uint8) juce::jlimit (1, 127, (int) std::lround ((float) v8 * k));
 }
@@ -1218,7 +1219,7 @@ std::vector<psy::Pattern> FractalKeysProcessor::clipVariantsForUi() const
     { const juce::SpinLock::ScopedLockType sl (patternLock); p = pattern; s = cyclesSeed; }
     const bool bass = (Category) param ("cat") == Category::Bassline;
     std::vector<Pattern> out;
-    for (int l = 1; l < loops; ++l) out.push_back (evolveCycle (p, l, loops, currentKey().size(), bass, s));
+    for (int l = 1; l < loops; ++l) out.push_back (evolveCycle (p, l % numLiveCycles, numLiveCycles, currentKey().size(), bass, s));
     return out;
 }
 
@@ -2071,9 +2072,9 @@ juce::String FractalKeysProcessor::diceTarget (int target, bool mutate)
     if (target == 3 || all)
     {
         // nie den ARP-Rhythmus würfeln (der schaltet den Arpeggiator ein)
-        auto pick = [&rng] { int r; do r = (int) (rng() % (uint32_t) psy::harmony::NumRhythms); while (r == psy::harmony::ArpRhythm); return r; };
+        auto pick = [&rng] { int r; do r = (int) (rng() % (uint32_t) psy::harmony::NumClassicRhythms); while (r == psy::harmony::ArpRhythm); return r; };
         int r = param ("progRhythm");
-        if (mutate) { r = r + ((rng() & 1u) ? 1 : -1); if (r < 0) r = psy::harmony::NumRhythms - 1; if (r >= psy::harmony::NumRhythms) r = 0; if (r == psy::harmony::ArpRhythm) r = psy::harmony::ArpRhythm + 1; }
+        if (mutate) { r = r + ((rng() & 1u) ? 1 : -1); if (r < 0) r = psy::harmony::NumClassicRhythms - 1; if (r >= psy::harmony::NumClassicRhythms) r = 0; if (r == psy::harmony::ArpRhythm) r = psy::harmony::ArpRhythm + 1; }
         else r = pick();
         setParamIndex ("progRhythm", r);
         done.add (U8 ("Rhythmus"));
@@ -4297,7 +4298,8 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         patternNotes = true;
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
-            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l, loops, key.size(), bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
+            // 11.12.: dieselben Varianten wie live (Wiederholung l = Variante l), damit man hört, was man im Clip bekommt
+            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l % numLiveCycles, numLiveCycles, key.size(), bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
@@ -5335,7 +5337,11 @@ void FractalKeysProcessor::runIdeas (double beatFrom, double beatTo, int sampleF
         ideaNoteNext = 0; while (ideaNoteNext < I.n && I.notes[(size_t) ideaNoteNext].start < rel - 1e-9) ++ideaNoteNext;
         ideaChordNext = 0; while (ideaChordNext < I.nc && I.chords[(size_t) ideaChordNext].start < rel - 1e-9) ++ideaChordNext;
     }
-    const int oct = 12 * juce::jlimit (-2, 2, param ("ideaOct"));
+    // Lage über die gehaltene Taste (11.12., AUTO-MELODIE): C3 = wie erzeugt, eine Oktave tiefer/höher = Melodie tiefer/höher
+    // neutral: C2–B3 (wie erzeugt); tiefer als C2 = Oktave(n) tiefer, ab C4 = Oktave(n) höher
+    const int kn = held.empty() ? 60 : held.front().inNote;
+    const int keyOct = juce::jlimit (-2, 2, kn < 48 ? (int) std::floor ((double) (kn - 48) / 12.0) : kn > 71 ? (int) std::floor ((double) (kn - 60) / 12.0) : 0);
+    const int oct = 12 * juce::jlimit (-3, 3, param ("ideaOct") + keyOct);
     const bool chords = flag ("ideaChords");
     auto sampleAt = [&] (double at) { return juce::jlimit (sampleFrom, sampleFrom + (int) std::ceil ((beatTo - beatFrom) * spb) - 1,
                                                            sampleFrom + (int) std::lround ((at - beatFrom) * spb)); };
@@ -5906,12 +5912,16 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
                 // Bassline: gespielte Taste = Ausgabe-Oktave (C1 in Cubase gespielt -> Bass auf C1), keine automatische Verschiebung
                 if (isBass()) base = keys.back().degree;   // Master Oktave zentral am Ausgang
             }
-            const Pattern& playPat = (flag ("liveEvolve") && ! audioCycles.empty())
-                                         ? audioCycles[(size_t) (cycle % (int64_t) audioCycles.size())]
-                                         : audioPattern;
+            // VARIATIONEN (11.12.): ein Schalter für live und Clip – live klingt Wiederholung k wie im Clip (Variante k)
+            static const int loopCountsLive[] = { 1, 2, 4, 8, 16 };
+            const bool varOn = (flag ("expEvolve") || flag ("liveEvolve")) && ! audioCycles.empty() && ! isLead();
+            const int varLoops = loopCountsLive[juce::jlimit (0, 4, param ("expLoops"))];
+            const int64_t varN = varLoops > 1 ? (int64_t) varLoops : (int64_t) audioCycles.size();
+            const int varIdx = varOn ? (int) ((cycle % varN) % (int64_t) audioCycles.size()) : -1;
+            const Pattern& playPat = varOn ? audioCycles[(size_t) varIdx] : audioPattern;
             base += param ("patOct") * n;
             playingStep = idx;
-            liveCycleUi = (flag ("liveEvolve") && ! audioCycles.empty()) ? (int) (cycle % (int64_t) audioCycles.size()) : -1;
+            liveCycleUi = varOn ? varIdx : -1;
 
             if (idx >= playPat.length()) continue;
             const auto& st = playPat.steps[(size_t) idx];
@@ -6773,6 +6783,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
     // Außerhalb 0..127 wird die Note nicht gesendet (keine stille Oktavkorrektur), ihr Note-Off entfällt ebenso.
     const int shift = 12 * param ("octShift");
     const float velScale = value ("masterVel");
+    const bool vel100 = flag ("vel100");
     const int ccVol = param ("masterVol");
     // Quell-Note n beenden: Note-Off erst, wenn keine andere Quelle dieselbe gesendete Tonhöhe mehr hält
     const auto offFor = [&] (int c, int n, int s, const juce::MidiMessage* orig = nullptr)
@@ -6833,11 +6844,12 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
             }
             else if (ccVol < 0 && ccSent[(size_t) c] == -1)
                 ccSent[(size_t) c] = -2;   // Kanal benutzt: wird MIDI-Vol später eingeschaltet, sofort CC7 senden
-            if (shift == 0 && velScale >= 1.0f)
+            if (shift == 0 && velScale >= 1.0f && ! vel100)
                 midi.addEvent (m, s);   // Standardwerte: exakt die bisherige Nachricht
             else
             {
-                const int v = velScale >= 1.0f ? (int) m.getVelocity() : juce::jlimit (1, 127, (int) std::lround ((float) m.getVelocity() * velScale));
+                const int v0 = vel100 ? 100 : (int) m.getVelocity();   // „Velocity fest 100“: alle Noten wie in Cubase gezeichnet
+                const int v = velScale >= 1.0f ? v0 : juce::jlimit (1, 127, (int) std::lround ((float) v0 * velScale));
                 midi.addEvent (juce::MidiMessage::noteOn (c + 1, o, (juce::uint8) v), s);
             }
         }

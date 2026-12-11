@@ -202,7 +202,7 @@ static int runMidiTests()
     auto fresh = [] (FractalKeysProcessor& p) { p.prepareToPlay (48000.0, 512); };
 
     {   // 1) STIMMEN: Eingangsnote standardmäßig stumm, mit „Eigene Noten hören“ hörbar
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModVoices);
         for (int v = 1; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 0.0f);
         MidiRun r (p);
@@ -216,7 +216,7 @@ static int runMidiTests()
         check (r.sounding.empty(), "Stimmen: Note-Off sauber");
     }
     {   // 2) AKKORDE ohne Folge: still; mit Folge: Akkorde; Wechsel zu DIALOG beendet alles
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModChords);
         p.setProgression ({});
         MidiRun r (p);
@@ -238,7 +238,7 @@ static int runMidiTests()
         check (r.sounding.empty(), "Dialog: alle Noten wieder aus");
     }
     {   // 3) GENERATOR (Noten-Modus): eine eingeschaltete Akkordfolge spielt dort NICHT mit
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModGenerator);
         p.setParamIndex ("mode", 0);
         setFloat (p, "arpOn", 0.0f);
@@ -251,7 +251,7 @@ static int runMidiTests()
         check (r.sounding.empty(), "Generator: Note-Off sauber");
     }
     {   // 4) KOSMOS: Taste stumm, Muster spielt; Wechsel zu STIMMEN (alle aus) = Stille
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
         p.setParamIndex ("arpMuster", 1);
         setFloat (p, "arpOn", 0.0f);
@@ -269,7 +269,7 @@ static int runMidiTests()
     {   // 5) STIMMEN: gemeinsamer Tempo-Faktor (2x = doppelt so viele Noten)
         auto count = [&] (int mul)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             p.setParamIndex ("module", FractalKeysProcessor::ModVoices);
             for (int v = 2; v <= 5; ++v) setFloat (p, ("v" + std::to_string (v) + "On").c_str(), 0.0f);
             setFloat (p, "v1On", 1.0f); setFloat (p, "v1Prob", 1.0f); setFloat (p, "v1Dens", 1.0f);
@@ -293,7 +293,7 @@ static int runMidiTests()
         p.setProgression ({ { 6, true }, { 7, false }, { 2, false }, { 1, false } });
     };
     {   // 6) Melodie STATT der Akkorde: nur eine Stimme gleichzeitig, sauberes Ende
-        FractalKeysProcessor p; chordProc (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); chordProc (p);
         p.setParamIndex ("progMelMode", 1);
         p.setParamIndex ("progMelody", 2);
         MidiRun r (p);
@@ -306,7 +306,7 @@ static int runMidiTests()
         check (r.sounding.empty(), "Melodie statt Akkorde: Note-Off sauber");
     }
     {   // 7) Zufalls-Längen + Triolen + Übergänge + Reise: alles klingt, nichts bleibt hängen
-        FractalKeysProcessor p; chordProc (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); chordProc (p);
         p.setParamIndex ("progLenMode", 2);
         setFloat (p, "progLenRand", 1.0f);
         p.setParamIndex ("progRhythm", psy::harmony::RTriplets);
@@ -324,7 +324,7 @@ static int runMidiTests()
     {   // 8) Chord-Length-Knob: 1/4 Takt wechselt viel öfter als 4 Takte
         auto changes = [&] (float knob)
         {
-            FractalKeysProcessor p; chordProc (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); chordProc (p);
             setFloat (p, "progLenK", knob);
             MidiRun r (p);
             r.block ({ on (66) });
@@ -337,12 +337,12 @@ static int runMidiTests()
         std::printf ("      Akkordwechsel bei 1/4 Takt: %d, bei 4 Takten: %d\n", fast, slow);
         check (fast > slow * 4, "Chord Length Knob wirkt (kurz = viele Wechsel)");
         // alte Auswahl „Länge pro Akkord“ stellt den Knob ein
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("chordLen", 2);
         check (psy::chordplus::knobToBeats (p.value ("progLenK")) == 8.0, "Alte Auswahl 'Laenge pro Akkord' stellt den Knob (2 Takte)");
     }
     {   // 9) Library-Vorschau: spielt ohne Taste, STOP beendet alles
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         MidiRun r (p);
         p.libPreviewStart (psy::library::factoryPresets()[0], 0);
         r.run (200);   // ~2 Sekunden
@@ -360,7 +360,7 @@ static int runMidiTests()
         check (on > 4, "Library: Melodie im Pattern");
     }
     {   // 10) Polarität pro Zuweisung: unipolar bleibt >= 0, bipolar geht in beide Richtungen
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         const int slot = p.assignLfoToParam (0, "progSpread");
         setFloat (p, "lfo1Shape", 0.0f);
         float mn = 1.0f, mx = -1.0f;
@@ -378,7 +378,7 @@ static int runMidiTests()
         struct Ev { int64_t t; int n; bool operator< (const Ev& o) const { return t < o.t || (t == o.t && n < o.n); } };
         auto runLayer = [&] (int muster, int helixMode, const char* pre, bool on, std::multiset<Ev>& evs, bool& clean, psy::Key& key)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", 1); setFloat (p, "kosmosOn", 1.0f);
             p.setParamIndex ("arpMuster", muster);
@@ -426,7 +426,7 @@ static int runMidiTests()
     {   // Phase 4: Orgelpunkt und rhythmische Variation in der echten Ausgabe
         auto chordRun = [&] (int pedal, float rv, int& lowCount, int& ons, bool& clean)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f);
             std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
@@ -465,7 +465,7 @@ static int runMidiTests()
         }
         for (int which : { plain, rolled })
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.loadBassPreset (which);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
@@ -477,7 +477,7 @@ static int runMidiTests()
             else check (full > 0 && less > 0, "Bass: Preset mit Rolls - normale Noten 100 %, Roll-Rampe bleibt");
         }
         {   // Lead bleibt unverändert (nicht alles auf 127)
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
             MidiRun r (p);
@@ -487,11 +487,26 @@ static int runMidiTests()
             check (r.ons > 0 && anyLess, "Lead: Velocity unveraendert (nicht auf 100 % gesetzt)");
         }
     }
+    {   // 11.12.: Standard „Velocity fest 100“ – Bassline und Akkorde im MIDI-Clip alle mit Velocity 100
+        for (int what = 0; what < 2; ++what)
+        {
+            FractalKeysProcessor vp;   // vel100 bleibt an (Standard)
+            if (what == 0) { vp.setParamIndex ("module", 0); vp.setParamIndex ("mode", 2); vp.setParamIndex ("cat", 1); vp.regeneratePreview(); vp.commitPreview(); }
+            else { vp.setParamIndex ("module", FractalKeysProcessor::ModChords); vp.setProgression ({ { 9, true }, { 5, false } }); vp.setParamIndex ("progRhythm", psy::harmony::TranceGate); }
+            const auto f = vp.writeMidiFile();
+            juce::FileInputStream in (f); juce::MidiFile mf; mf.readFrom (in);
+            int ons = 0, not100 = 0;
+            for (int t = 0; t < mf.getNumTracks(); ++t)
+                for (auto* e : *mf.getTrack (t))
+                    if (e->message.isNoteOn()) { ++ons; if (e->message.getVelocity() != 100) ++not100; }
+            check (ons > 0 && not100 == 0, what == 0 ? "Velocity fest 100: Bassline-Clip alle Noten Velocity 100" : "Velocity fest 100: Akkord-Clip (Trance-Gate) alle Noten Velocity 100");
+        }
+    }
     std::printf ("MIDI-Tests: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     {   // Phase 7b: Velocity pro ARP-Step. Ohne eigene Werte = Anschlag der Taste (wie bisher), mit Werten = eigene Velocity
         auto runArp = [&] (bool own)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", FractalKeysProcessor::ModGenerator); p.setParamIndex ("mode", 0);
             setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 4.0f);
@@ -516,7 +531,7 @@ static int runMidiTests()
     {   // Phase 11: Dichte global (1 = wie bisher) und reproduzierbarer ARP-Zufall
         auto runGen = [&] (float dens)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
             setFloat (p, "densAll", dens);
@@ -531,7 +546,7 @@ static int runMidiTests()
         check (full > 10 && half < full && half > full / 5 && none == 0, "Dichte global: 100 % = alles, 50 % = weniger, 0 % = still");
         auto runArp = [&]
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", FractalKeysProcessor::ModGenerator); p.setParamIndex ("mode", 0);
             setFloat (p, "arpOn", 1.0f); setFloat (p, "arpStepsOn", 1.0f); setFloat (p, "arpSteps", 8.0f); setFloat (p, "arpStable", 1.0f);
@@ -551,7 +566,7 @@ static int runMidiTests()
         check (! ab.first.empty() && ab.first == ab.second, "ARP-Zufall: zweiter Anschlag spielt dieselbe Folge (reproduzierbar)");
     }
     {   // Phase 13: Skalierungsquelle. Aus = wie bisher; LFO 2 aus = Verbindung stumm; LFO 2 an = Stärke folgt LFO 2
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         const int slot = p.assignLfoToParam (0, "progSpread");
         setFloat (p, "lfo1Shape", 0.0f);
         MidiRun r (p);
@@ -571,7 +586,7 @@ static int runMidiTests()
         check (p.param (("m" + juce::String (slot + 1) + "Scl").toRawUTF8()) == 0, "Verbindung entfernen setzt die Skalierung zurueck");
     }
     {   // INIT: Bereich auf Startwerte, an/aus bleibt, Rückgängig stellt alles wieder her
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         setFloat (p, "arpOn", 1.0f); setFloat (p, "arpSteps", 12.0f); setFloat (p, "arpS3C", 0.3f); setFloat (p, "arpS2V", 0.7f);
         setFloat (p, "genDensity", 0.2f);
         p.initArea (FractalKeysProcessor::InitArp);
@@ -595,7 +610,7 @@ static int runMidiTests()
         for (const auto& m : ms)
             for (int startBlock : { 0, 37 })   // Note am Songanfang und mitten im laufenden Song
             {
-                FractalKeysProcessor p; fresh (p);
+                FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
                 TestPlayHead ph; p.setPlayHead (&ph);
                 p.setParamIndex ("module", m.module); p.setParamIndex ("mode", m.mode);
                 if (m.cat >= 0) p.setParamIndex ("cat", m.cat);
@@ -619,7 +634,7 @@ static int runMidiTests()
     {   // Lead-Velocity: Velocity-Zufall und Akzente müssen hörbar wirken (vorher wurde jeder Unterschied auf Min..Max gedehnt)
         auto spread = [&] (float velRand, float accent)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
             setFloat (p, "genVelRand", velRand); setFloat (p, "genAccent", accent);
@@ -639,7 +654,7 @@ static int runMidiTests()
         const M ms[] = { { "Generator", 0, 2, false, -1 }, { "ARP", 0, 0, true, -1 }, { "Kosmos Stern", 1, 0, false, 1 } };
         for (const auto& m : ms)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; ph.bpm = 147.0; p.setPlayHead (&ph);   // krummes Tempo: Schritte fallen nicht auf Blockgrenzen
             p.setParamIndex ("module", m.module); p.setParamIndex ("mode", m.mode); p.setParamIndex ("cat", 0);
             setFloat (p, "arpOn", m.arp ? 1.0f : 0.0f);
@@ -672,7 +687,7 @@ static int runMidiTests()
         struct Hit { int64_t at; int ch, note; };
         auto runBass = [&] (std::function<void (FractalKeysProcessor&)> setup, int blocks = 600)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; p.setPlayHead (&ph);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
             setup (p);
@@ -725,7 +740,7 @@ static int runMidiTests()
         check (energy.first.size() < energyOff.first.size() && energy.second, "Zusammenspiel: Energieverlauf (Breakdown) duennt aus, keine haengenden Noten");
     }
     {   // Bass-Würfel mit Stil Rolling: immer K-B-B-B, keine langen Noten (20x würfeln, auch „frei kombinieren“)
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
         bool ok = true;
@@ -745,7 +760,7 @@ static int runMidiTests()
     {   // Schnelle Melodie: Notenanzahl 100 % = jeder Sechzehntel belegt, 50 % = die Hälfte, Auto = wie bisher
         auto count = [&] (float amt)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 2);
             setFloat (p, "genNoteAmt", amt);
             p.regeneratePreview();
@@ -757,7 +772,7 @@ static int runMidiTests()
         check (full.first == full.second && std::abs (half.first - half.second / 2) <= 1, "Schnelle Melodie: Notenanzahl 100 % = alle Sechzehntel, 50 % = die Haelfte");
     }
     {   // Hitech-Glitch (Vorlage Hitech_16): Bass-Beats in 64stel, Rampe 15 -> 106, Triller mit oberem Nachbarton, keine haengenden Noten
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
@@ -774,7 +789,7 @@ static int runMidiTests()
         check (r.sounding.empty(), "Hitech-Glitch: keine haengenden Noten");
     }
     {   // 9.12.: Bass-Fill (neue Logik) – nur die letzten Beats, Kick frei, Charaktere verschieden, Rest bitgleich
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
@@ -810,7 +825,7 @@ static int runMidiTests()
         check (sigs.size() >= 6, "Bass-Fill: Charaktere unterscheiden sich in der Ausgabe");
     }
     {   // 9.12.: Glide-Regler darf Velocity, Laenge, Position und Tonhoehe nicht veraendern (Pianoroll und MIDI-Ausgabe)
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 145.0f);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("genRoll", 0); p.setParamIndex ("patRate", 3);
@@ -836,7 +851,7 @@ static int runMidiTests()
         check (after.first == ref.first && after.second == ref.second, "Glide-Regler: MIDI-Ausgabe (Velocity und Toene) nach mehreren Aenderungen identisch");
     }
     {   // 9.12.: Flache Bassline – der MIDI-Clip spielt genau die Pianoroll (Variationen im Clip Standard aus)
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("expLoops", 2);   // 4x
         p.regeneratePreview(); p.commitPreview();
@@ -900,7 +915,7 @@ static int runMidiTests()
                                { melodic, 6, 42, "melodisches Preset, Grundton F#, Taste F#1" } };
         for (const auto& c : cases)
         {
-            FractalKeysProcessor p; setupBass (p, c.preset, c.root);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); setupBass (p, c.preset, c.root);
             const auto ex = exportPitches (p);
             MidiRun r (p);
             r.block ({ on (c.key) });
@@ -919,7 +934,7 @@ static int runMidiTests()
         // DAW-Loop: 5 Takte ab Takt 89, 150 BPM (Loop-Ende faellt auf eine Blockgrenze), Clip-Note C1, 10 Neustarts
         // Neustart abwechselnd: Note-Off vor Note-On / Note-On vor Note-Off (ueberlappende Note) / beides im selben Block
         {
-            FractalKeysProcessor p; setupBass (p, melodic, 6);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); setupBass (p, melodic, 6);
             setFloat (p, "hostSync", 1.0f);
             TestPlayHead ph; ph.bpm = 150.0; p.setPlayHead (&ph);
             const int64_t spBeat = 19200, loopStart = 352 * spBeat, loopLen = 20 * spBeat;
@@ -952,7 +967,7 @@ static int runMidiTests()
         {
             auto firstNote = [&] (bool home, int key)
             {
-                FractalKeysProcessor p; setupBass (p, flat, 0);
+                FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); setupBass (p, flat, 0);
                 setFloat (p, "bassHome", home ? 1.0f : 0.0f);
                 MidiRun r (p); r.block ({ on (key) }); r.run (40);
                 return r.onNotes.empty() ? -1 : r.onNotes.front();
@@ -962,7 +977,7 @@ static int runMidiTests()
         }
         // Alte Projekte (ohne den neuen Parameter) behalten ihr Verhalten
         {
-            FractalKeysProcessor a; fresh (a);
+            FractalKeysProcessor a; a.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (a);
             juce::MemoryBlock mb; a.getStateInformation (mb);
             auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
             bool removed = false;
@@ -970,17 +985,17 @@ static int runMidiTests()
                 for (auto* c = xml->getFirstChildElement(); c != nullptr; c = c->getNextElement())
                     if (c->getStringAttribute ("id") == "bassHome") { xml->removeChildElement (c, true); removed = true; break; }
             juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
-            FractalKeysProcessor b; fresh (b); b.setStateInformation (old.getData(), (int) old.getSize());
+            FractalKeysProcessor b; b.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (b); b.setStateInformation (old.getData(), (int) old.getSize());
             check (removed && ! b.flag ("bassHome"), "Home: alte Projekte laden mit \"Taste startet nur\" aus (Verhalten unveraendert)");
             juce::MemoryBlock cur; a.getStateInformation (cur);
-            FractalKeysProcessor c2; fresh (c2); c2.setStateInformation (cur.getData(), (int) cur.getSize());
+            FractalKeysProcessor c2; c2.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (c2); c2.setStateInformation (cur.getData(), (int) cur.getSize());
             check (c2.flag ("bassHome"), "Home: neue Projekte speichern und laden die Einstellung");
         }
     }
     {   // ===== MIDI-Bearbeitung von Hand (9.12.): Vorrang manueller Werte, Halbton, Live = Export, Undo/Redo =====
         namespace ne = psy::noteedit;
         auto presetIndex = [] (const char* name) { const auto& v = psy::bassPresets(); for (size_t i = 0; i < v.size(); ++i) if (std::string (v[i].name) == name) return (int) i; return 0; };
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2);
         p.loadBassPreset (presetIndex ("Hi-Tech 1"));
@@ -1044,12 +1059,12 @@ static int runMidiTests()
         // Speichern/Laden behält Halbton und Handmarkierung
         {
             juce::MemoryBlock mb; p.getStateInformation (mb);
-            FractalKeysProcessor q; fresh (q); q.setStateInformation (mb.getData(), (int) mb.getSize());
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q); q.setStateInformation (mb.getData(), (int) mb.getSize());
             check (q.getPattern().serialise() == edited.serialise(), "Hand: Projekt speichern und laden behaelt Halbton und Handwerte");
         }
     }
     {   // ===== Glide-Schutz (9.12.): neu erzeugte Basslines gleiten nie ueber den Kick-Platz, auch bei 100 % Glide-Anteil =====
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1);
         p.setParamIndex ("patRate", 3);
         setFloat (p, "genGlide", 1.0f); setFloat (p, "genLegato", 1.0f);
@@ -1075,12 +1090,12 @@ static int runMidiTests()
         };
         psy::Key fsPhryg; fsPhryg.root = 6; fsPhryg.scale = 0;
         {
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             fsPhryg.scale = q.param ("scale");
             check (! q.melodyActive() && q.activeModule() == FractalKeysProcessor::ModGenerator, "Melodie: neue Instanz – Modul ist aus (Generator aktiv)");
         }
         {   // ORIGINAL: unverändert, gleiche Velocity, genau ein Note-Off
-            FractalKeysProcessor q; melProc (q, 0);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 0);
             MidiRun r (q);
             r.block ({ on (61), on (66) }); r.run (4);
             std::multiset<int> ons (r.onNotes.begin(), r.onNotes.end());
@@ -1090,7 +1105,7 @@ static int runMidiTests()
             check (r.offs == 2 && r.sounding.empty(), "Melodie ORIGINAL: genau zwei Note-Offs, nichts haengt");
         }
         {   // INTERPRETATION: Original nie hörbar, genau eine neue Note pro Taste, in der Skala
-            FractalKeysProcessor q; melProc (q, 1);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 1);
             MidiRun r (q);
             r.block ({ on (60) }); r.run (4);
             const int g = r.onNotes.empty() ? -1 : r.onNotes[0];
@@ -1100,7 +1115,7 @@ static int runMidiTests()
             check (r.offs == 1 && r.sounding.empty(), "Melodie INTERPRETATION: Note-Off der Taste beendet genau die erzeugte Note");
         }
         {   // KOMBINATION: Original (Velocity x 0,8) + zweite Stimme (nie gleich, keine Sekunde)
-            FractalKeysProcessor q; melProc (q, 2);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 2);
             MidiRun r (q);
             r.block ({ on (66) }); r.run (4);
             int orig = -1, gen = -1, vo = 0, vg = 0;
@@ -1120,7 +1135,7 @@ static int runMidiTests()
         {   // Gleichzeitige Tasten: 5 Tasten -> 5 verschiedene Noten, Loslassen in anderer Reihenfolge
             for (int mode : { 1, 2 })
             {
-                FractalKeysProcessor q; melProc (q, mode);
+                FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, mode);
                 MidiRun r (q);
                 r.block ({ on (54), on (57), on (61), on (64), on (66) }); r.run (4);
                 std::set<int> uniq (r.onNotes.begin(), r.onNotes.end());
@@ -1131,7 +1146,7 @@ static int runMidiTests()
             }
         }
         {   // gleiche Taste ohne Note-Off erneut
-            FractalKeysProcessor q; melProc (q, 2);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 2);
             MidiRun r (q);
             r.block ({ on (61) }); r.block ({ on (61) }); r.run (4);
             r.block ({ off (61) }); r.run (4);
@@ -1140,7 +1155,7 @@ static int runMidiTests()
         {   // Umschalten bei gehaltenen Tasten: Eingabemodus, Modulwechsel, PANIC, Preset laden
             for (int what = 0; what < 4; ++what)
             {
-                FractalKeysProcessor q; melProc (q, 2);
+                FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 2);
                 MidiRun r (q);
                 r.block ({ on (57), on (61) }); r.run (4);
                 const int onsBefore = r.ons;
@@ -1158,7 +1173,7 @@ static int runMidiTests()
             }
         }
         {   // Akkordwechsel: klingende Note bleibt; der nächste Anschlag nutzt den neuen Akkord (Song-Position aus dem Host)
-            FractalKeysProcessor q; melProc (q, 1);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, 1);
             q.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });   // F#m D E C#
             TestPlayHead ph; q.setPlayHead (&ph);
             MidiRun r (q);
@@ -1187,7 +1202,7 @@ static int runMidiTests()
             struct Ev { double beat; int note, vel; bool on; };
             auto perform = [&] (int mode, std::vector<Ev>& sent, std::vector<FractalKeysProcessor::MelodyCapNote>& cap)
             {
-                FractalKeysProcessor q; melProc (q, mode);
+                FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); melProc (q, mode);
                 q.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
                 setFloat (q, "meSeed", 42.0f);
                 TestPlayHead ph; ph.bpm = 147.0; q.setPlayHead (&ph);
@@ -1266,7 +1281,7 @@ static int runMidiTests()
             return true;
         };
         auto stateOf = [] (FractalKeysProcessor& q) { juce::MemoryBlock mb; q.getStateInformation (mb); return mb; };
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.importVoiceFile (wavFile);
         const bool idle = p.waitForVoiceIdle (30000);
         auto v = p.getVoiceView();
@@ -1304,7 +1319,7 @@ static int runMidiTests()
         const auto st = stateOf (p);
         std::printf ("INFO  Stimme: Projektzustand mit Original (3,4 s) = %d KB\n", (int) (st.getSize() / 1024));
         {
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             const auto t0 = juce::Time::getMillisecondCounterHiRes();
             q.setStateInformation (st.getData(), (int) st.getSize());
             const auto t1 = juce::Time::getMillisecondCounterHiRes();
@@ -1326,7 +1341,7 @@ static int runMidiTests()
         {
             p.setVoiceKeepAudio (false);
             const auto st2 = stateOf (p);
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             q.setStateInformation (st2.getData(), (int) st2.getSize()); q.waitForVoiceIdle (30000);
             const auto w = q.getVoiceView();
             check (! w.hasAudio && notesOk (w.notes) && st2.getSize() < st.getSize(), "Stimme: 'Original speichern' aus -> nur die Melodie im Projekt, Projekt kleiner");
@@ -1338,13 +1353,13 @@ static int runMidiTests()
             const auto w = p.getVoiceView();
             check (! w.hasAudio && notesOk (w.notes), "Stimme: Original geloescht -> erkannte Melodie bleibt");
             const auto st3 = stateOf (p);
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             q.setStateInformation (st3.getData(), (int) st3.getSize()); q.waitForVoiceIdle (30000);
             check (! q.getVoiceView().hasAudio && notesOk (q.getVoiceView().notes), "Stimme: nach Loeschen + Speichern/Laden bleibt die Melodie erhalten");
         }
         // MIDI-Eingabe laeuft waehrend einer Analyse normal weiter
         {
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             q.setParamIndex ("module", FractalKeysProcessor::ModMelody); q.setParamIndex ("meInMode", 0);
             q.importVoiceFile (wavFile);
             MidiRun r (q);
@@ -1361,12 +1376,12 @@ static int runMidiTests()
             double tot = 0.0;
             while (tot < 118.0) { const double len = 0.25 + 0.05 * rnd.nextInt (8); longTune.push_back ({ 52 + rnd.nextInt (15), len }); tot += len + 0.12; }
             const auto big = makeHumWav (longTune, 48000.0, "fk_hum_long");
-            FractalKeysProcessor q; fresh (q);
+            FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
             const auto t0 = juce::Time::getMillisecondCounterHiRes();
             q.importVoiceFile (big); q.waitForVoiceIdle (120000);
             const auto t1 = juce::Time::getMillisecondCounterHiRes();
             const auto stBig = stateOf (q);
-            FractalKeysProcessor r2; fresh (r2);
+            FractalKeysProcessor r2; r2.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (r2);
             const auto t2 = juce::Time::getMillisecondCounterHiRes();
             r2.setStateInformation (stBig.getData(), (int) stBig.getSize());
             const auto t3 = juce::Time::getMillisecondCounterHiRes();
@@ -1403,7 +1418,7 @@ static int runMidiTests()
         {
             std::vector<Ev> out;
             juce::Random::getSystemRandom().setSeed (20261209);   // Module mit Zufalls-Start (z. B. STIMMEN) reproduzierbar machen
-            FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); p.prepareToPlay (48000.0, 512);
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             setup (p);
             juce::AudioBuffer<float> buf (2, 512);
@@ -1504,7 +1519,7 @@ static int runMidiTests()
         {   // Export: gleiche Verschiebung wie live (Bassline-Preset, ohne Zufall)
             auto exportNotes = [&] (int k)
             {
-                FractalKeysProcessor p; fresh (p);
+                FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
                 p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); setFloat (p, "octShift", (float) k);
                 std::vector<int> ns;
                 juce::FileInputStream in (p.writeMidiFile());
@@ -1575,14 +1590,14 @@ static int runMidiTests()
     // ---------------- PHASE A5: Engine-Einstellungen im Projektzustand, alte Projekte ----------------
     {
         auto stateOf = [] (FractalKeysProcessor& p) { juce::MemoryBlock mb; p.getStateInformation (mb); return mb; };
-        FractalKeysProcessor a; fresh (a);
+        FractalKeysProcessor a; a.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (a);
         const auto s0 = stateOf (a);
         check (! s0.toString().contains ("engSettings"), "Engine-Einstellungen: unveraendertes Projekt speichert kein engSettings (Zustand wie bisher)");
         psy::engine::EngineSettings es; es.weights[2] = 1700; es.seed = 99;
         a.setEngineSettings (es);
         setFloat (a, "meStrength", 0.8f); a.setParamIndex ("meProfile", 2);
         const auto s1 = stateOf (a);
-        FractalKeysProcessor b; fresh (b);
+        FractalKeysProcessor b; b.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (b);
         b.setStateInformation (s1.getData(), (int) s1.getSize());
         const auto eff = b.effectiveEngineSettings();
         check (b.engineSettings() == psy::engine::clamped (es) && eff.profile == 2 && eff.strength == 800,
@@ -1590,13 +1605,13 @@ static int runMidiTests()
         b.setStateInformation (s0.getData(), (int) s0.getSize());
         check (b.engineSettings().isDefault(), "Engine-Einstellungen: Projekt ohne engSettings laedt Standardwerte");
         // altes Projekt ohne die neuen Parameter (Master, Engine) -> Standardwerte, Oktave bleibt erhalten
-        FractalKeysProcessor c; fresh (c); setFloat (c, "octShift", 1.0f);
+        FractalKeysProcessor c; c.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (c); setFloat (c, "octShift", 1.0f);
         auto xml = juce::AudioProcessor::getXmlFromBinary (stateOf (c).getData(), (int) stateOf (c).getSize());
         if (xml != nullptr)
             for (auto* id : { "masterVol", "masterVel", "meProfile", "meStrength", "meCourage" })
                 if (auto* e = xml->getChildByAttribute ("id", id)) xml->removeChildElement (e, true);
         juce::MemoryBlock old; if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary (*xml, old);
-        FractalKeysProcessor d; fresh (d);
+        FractalKeysProcessor d; d.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (d);
         setFloat (d, "masterVol", 50.0f); setFloat (d, "masterVel", 0.3f); d.setParamIndex ("meProfile", 0);
         d.setStateInformation (old.getData(), (int) old.getSize());
         check (d.param ("masterVol") == -1 && std::abs (d.value ("masterVel") - 1.0f) < 1e-6f && d.param ("meProfile") == 1 && d.param ("octShift") == 1,
@@ -1607,7 +1622,7 @@ static int runMidiTests()
         const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
         auto liveVsOffline = [&] (int inMode, int profile, float strength, float courage, int seed, int& liveCount, bool& clean)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", inMode); p.setProgression (prog);
             p.setParamIndex ("keymap", 0);   // Tasten frei: die Engine bekommt die gespielte Tonhöhe (offline genauso)
@@ -1674,7 +1689,7 @@ static int runMidiTests()
     // ---------------- PHASE A4: Melodie offline = live ----------------
     {
         const std::vector<psy::Chord> prog { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
         p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 1); p.setProgression (prog);
         static const int seq[] = { 54, 57, 61, 59, 62, 61, 57, 54, 66, 64, 61, 59 };
@@ -1710,7 +1725,7 @@ static int runMidiTests()
         // Abstand der Anschläge in Schlägen messen; erwartet: 1/4 = 1 Schlag (Cluster zählen einmal)
         auto measure = [&] (int rateIdx, int oct, int muster, const char* what, int barsIdx = 0)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; ph.bpm = 180.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             p.setParamIndex ("module", FractalKeysProcessor::ModKosmos); setFloat (p, "kosmosOn", 1.0f);
             setFloat (p, "arpOn", 0.0f);
@@ -1762,7 +1777,7 @@ static int runMidiTests()
     {
         auto play = [&] (bool lead, std::vector<std::vector<int>>& chords)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             p.setParamIndex ("mode", 1);
             setFloat (p, "arpOn", 0.0f);
             setFloat (p, "chordLead", lead ? 1.0f : 0.0f);
@@ -1795,7 +1810,7 @@ static int runMidiTests()
     {
         auto onsets = [&] (float strum, int dir, std::vector<std::pair<double, int>>& ev)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             p.setParamIndex ("module", FractalKeysProcessor::ModChords);
             p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
@@ -1836,7 +1851,7 @@ static int runMidiTests()
     }
     // ---------------- Einzelnen Akkord als MIDI (Ziehen in die DAW) ----------------
     {
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModChords);
         p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
         const auto f = p.writeSingleChordMidiFile (1);
@@ -1869,7 +1884,7 @@ static int runMidiTests()
             juce::MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
             juce::FileOutputStream os (src); mf.writeTo (os);
         }
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("module", FractalKeysProcessor::ModMelody);
         p.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
         setFloat (p, "meIntel", 1.0f); p.setParamIndex ("meProfile", 1);
@@ -1890,7 +1905,7 @@ static int runMidiTests()
     }
     // ---------------- Melody 2.0 C1 live: Motiv-Gedächtnis (nur Anzeige) ----------------
     {
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         TestPlayHead ph; ph.bpm = 120.0; ph.sr = 48000.0; p.setPlayHead (&ph);
         p.setParamIndex ("module", FractalKeysProcessor::ModMelody);
         p.setParamIndex ("keymap", 0);
@@ -1928,7 +1943,7 @@ static int runMidiTests()
     {
         auto playChords = [&] (int voicing, float colour, std::vector<std::vector<int>>& chords)
         {
-            FractalKeysProcessor p; fresh (p);
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             p.setParamIndex ("module", FractalKeysProcessor::ModChords);
             p.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });   // Bm A D G
@@ -1988,7 +2003,7 @@ static int runMidiTests()
             for (int rh = 0; rh < nr; ++rh)
                 for (int playing = 0; playing < 2; ++playing)
                 {
-                    FractalKeysProcessor p; p.prepareToPlay (48000.0, bs);
+                    FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); p.prepareToPlay (48000.0, bs);
                     juce::Random::getSystemRandom().setSeed (20261210);
                     TestPlayHead ph; ph.bpm = 180.0; ph.sr = 48000.0; ph.playing = playing == 1; ph.samples = 4704000; p.setPlayHead (&ph);
                     p.setParamIndex ("root", 0); p.setParamIndex ("scale", 14);   // C Ungarisch Moll
@@ -2049,7 +2064,7 @@ static int runMidiTests()
     }
     // ---------------- MELODIE · IDEEN: Vorhören = genau die gewählte Idee (+ Akkorde), Loslassen beendet ----------------
     {
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         TestPlayHead ph; ph.bpm = 120.0; ph.sr = 48000.0; p.setPlayHead (&ph);
         p.setParamIndex ("root", 9); p.setParamIndex ("scale", 1);
         p.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
@@ -2087,7 +2102,7 @@ static int runMidiTests()
         check (hanging == 0, "Ideen vorhoeren: nach dem Loslassen klingt nichts nach");
         (void) keyHeard;
         // mit Akkorden: zusätzliche Akkordtöne am Anfang jedes Akkords
-        FractalKeysProcessor q; fresh (q);
+        FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
         TestPlayHead qh; qh.bpm = 120.0; qh.sr = 48000.0; q.setPlayHead (&qh);
         q.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
         q.setParamIndex ("module", FractalKeysProcessor::ModMelody);
@@ -2112,7 +2127,7 @@ static int runMidiTests()
     }
     // ---------------- KOSMOS · GEOMETRIE: Taste halten spielt die Phrase, Taste = Grundton, Loslassen beendet ----------------
     {
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
         p.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
         setFloat (p, "kosmosOn", 1.0f);
@@ -2154,7 +2169,7 @@ static int runMidiTests()
             for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* ev : *mf.getTrack (t)) notes += ev->message.isNoteOn() ? 1 : 0;
         check (notes == (int) ref.size(), "Geometrie in die DAW ziehen: MIDI-Datei mit allen Tönen der Phrase");
         // aus: KOSMOS verhält sich wie bisher (Geometrie greift nicht ein)
-        FractalKeysProcessor q; fresh (q);
+        FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (q);
         check (! q.flag ("gsPlay"), "Geometrie ist standardmaessig aus");
         // Melodie-Engine: interpretiert die Geometrie-Phrase (gleiche Anzahl Töne, gleicher Rhythmus)
         q.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
@@ -2171,7 +2186,7 @@ static int runMidiTests()
     }
     // ---------------- AKKORDE · IDEEN: Übernehmen = Akkordfolge, Export mit Bass, Orgelpunkt klingt ----------------
     {
-        FractalKeysProcessor p; fresh (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
         p.setParamIndex ("root", 6);
         p.cGenerate();
         check (p.cIdeas.size() == 4 && ! p.cIdeas[0].chords.empty(), "Akkord-Ideen: 4 Folgen erzeugt");
@@ -2192,7 +2207,7 @@ static int runMidiTests()
         check (tracks >= 2 && bassNotes == (int) want.size(), "Akkord-Ideen: Ziehen in die DAW mit Akkord- und Bass-Spur");
         // Zustand speichern/laden
         juce::MemoryBlock mb; p.getStateInformation (mb);
-        FractalKeysProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
+        FractalKeysProcessor q; q.apvts.getRawParameterValue ("vel100")->store (0.0f); q.setStateInformation (mb.getData(), (int) mb.getSize());
         bool restored = q.cIdeas.size() == 4;
         for (size_t i = 0; restored && i < 4; ++i) restored = q.cIdeas[i].entries == p.cIdeas[i].entries;
         check (restored, "Akkord-Ideen: werden mit dem Projekt gespeichert und geladen");
@@ -2238,7 +2253,7 @@ static void writeMid (const juce::File& f, const std::vector<std::pair<double, j
 static std::vector<std::pair<double, juce::MidiMessage>> capture (const std::function<void (FractalKeysProcessor&)>& setup,
                                                                   const std::vector<In>& input, double beats)
 {
-    FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+    FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); p.prepareToPlay (48000.0, 512);
     TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
     juce::Random::getSystemRandom().setSeed (20261210);
     setup (p);
@@ -2429,7 +2444,7 @@ static int runBench()
     std::printf ("BENCH: %-55s %9s %9s %9s %8s %10s %10s\n", "Szenario", "Mittel us", "99% us", "Max us", "CPU %", "Alloc/Bl.", "Alloc max");
     for (auto& s : sc)
     {
-        FractalKeysProcessor p;
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
         p.prepareToPlay (sr, bs);
         TestPlayHead ph; ph.bpm = 140.0; ph.sr = sr; p.setPlayHead (&ph);
         s.setup (p);
@@ -2552,10 +2567,10 @@ static int runMetrics()
     for (const auto& c : cfgsAll)
     {
         juce::Random::getSystemRandom().setSeed (4242);
-        FractalKeysProcessor p; c.setup (p);
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); c.setup (p);
         const auto notes = mtRender (p, bars);
         juce::Random::getSystemRandom().setSeed (4242);
-        FractalKeysProcessor p2; c.setup (p2);
+        FractalKeysProcessor p2; p2.apvts.getRawParameterValue ("vel100")->store (0.0f); c.setup (p2);
         const bool repro = mtHash (notes) == mtHash (mtRender (p2, bars));
         double varia = -1;
         if (c.dice)
@@ -2591,7 +2606,7 @@ int main (int argc, char** argv)
 
     for (int cat = 0; cat < 3; ++cat)
     {
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("mode", 2);
         proc.setParamIndex ("cat", cat);
         setFloat (proc, "genGlide", cat == 0 ? 0.0f : 0.5f);
@@ -2627,7 +2642,7 @@ int main (int argc, char** argv)
                            { "ui_21.png", 22, 1, 5, true, -1, 0, 1, -1, 1 }, { "ui_22.png", 23, 1, 5, true, -1, 0, 1, -1, 1 } };
     for (const auto& sh : shots)
     {
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("mode", 1);
         setFloat (proc, "arpOn", 1.0f);
         setFloat (proc, "arpSteps", 12.0f);
@@ -2730,7 +2745,7 @@ int main (int argc, char** argv)
     // Akkord-Erweiterungen: Längen- und Melodie-Bereich, Library-Browser
     for (int lt = 0; lt < 4; ++lt)
     {
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         {
             std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
             pr[1].ext = 3; pr[2].len = 3; pr[3].locked = true; pr[0].len = 5;
@@ -2770,7 +2785,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         LibraryBrowser lb (proc, nullptr, nullptr);
         lb.setSize (1120, 836);
         auto img = lb.createComponentSnapshot (lb.getLocalBounds(), true, 1.0f);
@@ -2780,7 +2795,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // MELODIE-Seite (Phase 1): Kombination, Akkordfolge, einige Anschläge
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         const std::vector<psy::Chord> pr { { 6, true }, { 2, false }, { 4, false }, { 1, false } };
         proc.setProgression (pr);
         proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
@@ -2803,7 +2818,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // Generator-Infozeile mit typischen Werten (Breite der Felder prüfen)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("mode", 2);
         proc.dice();
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
@@ -2828,7 +2843,7 @@ int main (int argc, char** argv)
     }
     for (int gv = 0; gv < 2; ++gv)
     {   // KOSMOS · GEOMETRIE: Stern + Blume mit Quinten- und Quarten-Linie (ui_35), gezoomt mit Spiegelung (ui_36)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
         setFloat (proc, "kosmosOn", 1.0f);
         proc.apvts.state.setProperty ("kosGeoView", true, nullptr);
@@ -2851,7 +2866,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // AKKORDE · FOLGE (Easy-Ansicht wie beim Nutzer) – ui_38
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("root", 6);
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.apvts.state.setProperty ("view", 7, nullptr);
@@ -2867,7 +2882,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // AKKORDE · IDEEN: 4 Folgen, F# phrygisch, Psytrance, Dunkelheit 0.6 (ui_37)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("root", 6);
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.apvts.state.setProperty ("view", 7, nullptr);
@@ -2884,7 +2899,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // MELODIE · IDEEN: 4 Ideen zu Am F C G
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("root", 9); proc.setParamIndex ("scale", 1);
         proc.setProgression ({ { 9, true }, { 5, false }, { 0, false }, { 7, false } });
         proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
@@ -2901,7 +2916,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // KOSMOS Stern-Reise mit Reise 2.0 (Vielfalt, Bogen, Leitmotiv, Endlos)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setParamIndex ("module", FractalKeysProcessor::ModKosmos);
         setFloat (proc, "kosmosOn", 1.0f);
         proc.setParamIndex ("arpMuster", 6);
@@ -2916,7 +2931,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // AKKORDE-Seite mit Voicing „Intelligent“ (Regler Farbe/Breite/Glätte statt Spread)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.setParamIndex ("progVoicing", psy::chordplus::VSmart);
@@ -2930,7 +2945,7 @@ int main (int argc, char** argv)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     {   // MELODIE-Seite mit „Intelligent“ an, Eingabe Interpretation (Regler Modus/Eingriff/Mut dürfen nicht überdeckt werden)
-        FractalKeysProcessor proc;
+        FractalKeysProcessor proc; proc.apvts.getRawParameterValue ("vel100")->store (0.0f);
         proc.setProgression ({ { 6, true }, { 2, false }, { 4, false }, { 1, false } });
         proc.setParamIndex ("module", FractalKeysProcessor::ModMelody);
         proc.setParamIndex ("meInMode", 1);

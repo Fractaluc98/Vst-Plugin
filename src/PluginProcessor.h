@@ -348,6 +348,7 @@ public:
     static int smartPcs (const std::vector<int>& notes, int rootPc, int* pcs);
     // ---- Melodie-Seite IDEEN (GUI-Thread) ----
     std::vector<psy::ideas::Idea> ideas;             // 4 Plätze
+    int ideasCount() const { int n = 0; for (auto& i : ideas) n += i.notes.empty() ? 0 : 1; return n; }
     std::array<bool, 4> ideaFav {};
     int ideaSel = 0;
     uint32_t ideaSeedCounter = 0;

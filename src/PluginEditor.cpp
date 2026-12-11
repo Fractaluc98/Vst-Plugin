@@ -405,13 +405,14 @@ void StepView::paint (juce::Graphics& g)
             const int key = proc.patternVersion.load() * 64 + proc.param ("expLoops") * 2 + (proc.flag ("expEvolve") ? 1 : 0);
             if (key != clipVarsKey) { clipVars = proc.clipVariantsForUi(); clipVarsKey = key; }
             shown = clipVars;
-            if (! shown.empty()) label = juce::String::fromUTF8 ("Variationen im Clip an · umrandet = Töne, die in späteren Wiederholungen anders klingen");
+            if (! shown.empty()) label = juce::String::fromUTF8 ("VARIATIONEN an · umrandet = Töne, die in späteren Wiederholungen anders klingen (Zahl = Wiederholung) – live und im Clip gleich");
         }
         bool any = false;
         const auto amber = juce::Colour (0xffffb45a);
-        for (auto& v : shown)
-            for (int i = 0; i < std::min (v.length(), p.length()); ++i)
+        for (size_t vi = 0; vi < shown.size(); ++vi)
+            for (int i = 0; i < std::min (shown[vi].length(), p.length()); ++i)
             {
+                const auto& v = shown[vi];
                 const auto& a = v.steps[(size_t) i];
                 const auto& o = p.steps[(size_t) i];
                 if (! a.on || (o.on && o.degree == a.degree)) continue;
@@ -423,6 +424,12 @@ void StepView::paint (juce::Graphics& g)
                 g.fillRoundedRectangle (r, 3.0f);
                 g.setColour (amber.withAlpha (lc > 0 ? 1.0f : 0.7f));
                 g.drawRoundedRectangle (r, 3.0f, 1.3f);
+                if (lc <= 0 && r.getHeight() >= 9.0f && r.getWidth() >= 8.0f)
+                {
+                    // in welcher Wiederholung diese Variante kommt (2, 3, …)
+                    g.setFont (juce::FontOptions (std::min (10.0f, r.getHeight() - 1.0f), juce::Font::bold));
+                    g.drawText (juce::String ((int) vi + 2), r, juce::Justification::centred);
+                }
             }
         if (label.isEmpty() && proc.isBass() && proc.flag ("relChord"))   // versteckte Transposition sichtbar machen
         {
@@ -1635,6 +1642,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("inRoot", U ("Grundton aus"));
     addKnob ("channel", "Kanal");
     addToggle ("preview", U ("Vorhören"));
+    addToggle ("vel100", U ("Fest 100"));
     addKnob ("noteLen", U ("Notenlänge"));
     addKnob ("octShift", "Oktave");
     addKnob ("densAll", "Dichte");   // Phase 11
@@ -1743,6 +1751,29 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     melGoChords.setButtonText (U ("ZUR AKKORDSEITE (ANHÖREN)"));
     melGoChords.setTooltip (U ("Die Melodie aus Akkorden klingt mit der Akkordfolge – auf der Seite AKKORDE eine Taste halten."));
     melGoChords.onClick = [this] { setPage (7); };
+    melAutoBtn.setButtonText (U ("AUTO-MELODIE: TASTE HALTEN = SPIELT"));
+    melAutoBtn.setClickingTogglesState (true);
+    melAutoBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb48cff).withAlpha (0.6f));
+    melAutoBtn.setTooltip (U ("An: Hältst du eine Taste, spielt FractalKeys selbst eine Melodie – in deiner Tonart, passend zur Akkordfolge. Höhere/tiefere Taste = höhere/tiefere Lage. Aus: die Seite korrigiert nur deine gespielten Töne (wie bisher)."));
+    melAutoBtn.onClick = [this]
+    {
+        const bool on = melAutoBtn.getToggleState();
+        if (on && proc.ideasCount() == 0) { proc.ideasGenerate(); proc.ideasSelect (0); }
+        if (auto* prm = proc.apvts.getParameter ("ideaPlay")) prm->setValueNotifyingHost (on ? 1.0f : 0.0f);
+        showInfo (on ? U ("Auto-Melodie an: eine Taste halten – FractalKeys spielt die Melodie. Mit 🎲 eine neue.") : U ("Auto-Melodie aus: die Seite korrigiert deine gespielten Töne."));
+        repaint();
+    };
+    melDiceBtn.setButtonText (U ("🎲 NEUE MELODIE"));
+    melDiceBtn.setTooltip (U ("Erzeugt neue Melodien zu deiner Akkordfolge und nimmt die erste. Die anderen findest du unter IDEEN."));
+    melDiceBtn.onClick = [this]
+    {
+        proc.ideasGenerate(); proc.ideasSelect (0);
+        if (auto* prm = proc.apvts.getParameter ("ideaPlay")) prm->setValueNotifyingHost (1.0f);
+        melAutoBtn.setToggleState (true, juce::dontSendNotification);
+        showInfo (U ("Neue Melodie – eine Taste halten zum Hören."));
+        repaint();
+    };
+    addChildComponent (melAutoBtn); addChildComponent (melDiceBtn);
     addChildComponent (melGoChords);
     auto setView = [this] (int v)
     {
@@ -1929,10 +1960,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->updateText();
     }
     addCombo ("genContour", "Motiv-Richtung");
-    addToggle ("expEvolve", "Variationen im Clip");   // 9.12.: Standard aus = Clip spielt genau die Pianoroll
+    addToggle ("expEvolve", "VARIATIONEN");   // 9.12.: Standard aus = Clip spielt genau die Pianoroll
     if (auto* tb = dynamic_cast<juce::Button*> (ctrls["expEvolve"].comp.get()))
         tb->onStateChange = [this] { stepView.repaint(); };
-    addToggle ("liveEvolve", "Entwicklung live");
+    addToggle ("liveEvolve", "Entwicklung live");   // 11.12.: in VARIATIONEN aufgegangen (wird nicht mehr angezeigt)
     addToggle ("bassHome", "Taste startet nur");   // Home/Base: Bassline spielt immer die Pianoroll, die Taste startet/stoppt nur
 
     for (int i = 0; i < 3; ++i)
@@ -3626,8 +3657,9 @@ void FractalKeysEditor::resized()
         place ("inRoot", row1.removeFromLeft (110).withTrimmedLeft (6));
 
         place ("previewVol", row1.removeFromRight (52));
-        auto pv = row1.removeFromRight (76);
-        place ("preview", pv.withTrimmedTop (18));
+        auto pv = row1.removeFromRight (82);
+        place ("vel100", pv.removeFromTop (28).withTrimmedTop (4));
+        place ("preview", pv);
         place ("masterVel", row1.removeFromRight (54));   // Master Velocity
         place ("masterVol", row1.removeFromRight (54));   // Master MIDI-Lautstärke (CC7)
         place ("channel", row1.removeFromRight (52));
@@ -3777,6 +3809,7 @@ void FractalKeysEditor::layoutDock()
     melInterpretBtn.setVisible (false);
     if (ideasView != nullptr) ideasView->setVisible (false);
     melViewPlay.setVisible (false); melViewIdeas.setVisible (false); melViewChordMel.setVisible (false); melGoChords.setVisible (false);
+    melAutoBtn.setVisible (false); melDiceBtn.setVisible (false); melAutoRect = {};
     melChordPanel = {};
     if (chordSimpleView != nullptr) chordSimpleView->setVisible (false);
     chordLowRect = {};
@@ -4121,6 +4154,19 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             for (auto* id : { "progMelody", "progMelMode", "progMelTones", "progMelDir", "progMelLen", "progMelDens", "progMelJump", "progMelRhy", "progMelGate" })
             { showCtrl (id, true); frontId (id); }
             return;
+        }
+        if (! melShowIdeas)
+        {
+            // AUTO-MELODIE (11.12.): Taste halten = FractalKeys spielt selbst eine Melodie (passend zu Tonart und Akkordfolge)
+            auto strip = area.removeFromTop (40);
+            melAutoRect = strip;
+            auto sr = strip.reduced (10, 6);
+            melAutoBtn.setBounds (sr.removeFromLeft (300)); sr.removeFromLeft (8);
+            melDiceBtn.setBounds (sr.removeFromLeft (170));
+            melAutoHint = sr.withTrimmedLeft (12);
+            melAutoBtn.setToggleState (proc.flag ("ideaPlay"), juce::dontSendNotification);
+            for (auto* b : { &melAutoBtn, &melDiceBtn }) { b->setVisible (true); front (b); }
+            area.removeFromTop (6);
         }
         if (melShowIdeas)
         {
@@ -4548,7 +4594,13 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     else if (which == 6)
     {
         const juce::Colour mc (0xffb48cff);
-        if (melShowChordMel && ! melChordPanel.isEmpty())
+        if (! melAutoRect.isEmpty())
+        {
+            g.setColour (mc.withAlpha (0.10f)); g.fillRoundedRectangle (melAutoRect.toFloat(), 7.0f);
+            Design::hint (g, proc.flag ("ideaPlay") ? U ("Taste halten = FractalKeys spielt die Melodie · Lage über die Taste · andere Melodien unter IDEEN")
+                                                    : U ("Aus: deine gespielten Töne werden in die Skala korrigiert"), melAutoHint);
+        }
+                if (melShowChordMel && ! melChordPanel.isEmpty())
         {
             drawPanel (g, melChordPanel, U ("MELODIE AUS AKKORDEN  ·  AUS DER AKKORDFOLGE WIRD EINE MELODIE"), mc);
             Design::hint (g, U ("Klingt zusammen mit der Akkordfolge auf der Seite AKKORDE (Taste halten). „Melodie (Raster)“ = Aus schaltet sie ab."),
@@ -5693,7 +5745,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         auto toggles = r.removeFromLeft (560);
         place ("patAuto", toggles.removeFromLeft (140).withTrimmedTop (22));
         place ("patRetrig", toggles.removeFromLeft (140).withTrimmedTop (22));
-        place ("liveEvolve", toggles.removeFromLeft (140).withTrimmedTop (22));
+        toggles.removeFromLeft (140); showCtrl ("liveEvolve", false);   // „Entwicklung live“ ist jetzt Teil von VARIATIONEN
         place ("bassHome", toggles.removeFromLeft (140).withTrimmedTop (22));   // nur bei Bassline sichtbar
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));
@@ -6444,10 +6496,8 @@ void FractalKeysEditor::refreshPresetList()
     }
     else
     {
-        presetBox.addSectionHeading (U ("Werks-Presets (gemeinfreie Melodien)"));
-        const auto& fm = factoryMelodies();
-        for (int i = 0; i < (int) fm.size(); ++i)
-            presetBox.addItem (U (fm[(size_t) i].name), 1 + i);
+        // 11.12.: Werks-Presets mit gemeinfreien Melodien (Ode an die Freude, Alle meine Entchen …) ausgeblendet –
+        // sie passen nicht zu FractalKeys. Die Daten bleiben im Code, die Liste zeigt sie nicht mehr.
     }
     userPresetFiles = FractalKeysProcessor::userPresets();
     presetBox.addSectionHeading (U ("Eigene Presets"));
@@ -6551,6 +6601,7 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "octShift",    "Oktave: verschiebt die gesamte MIDI-Ausgabe aller Module um ganze Oktaven (−4 bis +4)." },
         { "masterVol",   "MIDI-Vol: sendet CC7 (Lautstärke) an das externe Instrument. Aus = nichts senden." },
         { "masterVel",   "Velocity: skaliert die Anschlagstärke aller neuen Noten." },
+        { "vel100",      "Fest 100 (Standard): alle Noten mit Velocity 100, wie in Cubase gezeichnet – auch Bassline-Presets. Aus = Dynamik und Groove der Generatoren (Akzente, Zufall)." },
         { "channel",     "MIDI-Kanal, auf dem FractalKeys sendet." },
         { "previewVol",  "Lautstärke des eingebauten Vorhör-Sounds." },
         { "chordInv",    "Umkehrung: welcher Akkordton unten liegt – gleiche Töne, andere Klangfarbe." },

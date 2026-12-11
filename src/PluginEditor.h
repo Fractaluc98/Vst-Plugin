@@ -741,7 +741,8 @@ private:
     std::unique_ptr<ChordSimpleView> chordSimpleView; // AKKORDE – einfache Ansicht (Standard): Ideen, Folge, Klaviatur, Spielweise
     juce::TextButton melViewPlay, melViewIdeas;      // Umschalter SPIELEN | IDEEN
     juce::TextButton melViewChordMel, melGoChords;   // dritte Ansicht AUS AKKORDEN (früher Reiter auf der Akkord-Experten-Seite)
-    juce::Rectangle<int> melChordPanel;
+    juce::Rectangle<int> melChordPanel, melAutoRect, melAutoHint;
+    juce::TextButton melAutoBtn, melDiceBtn;   // AUTO-MELODIE auf der Seite MELODIE
     bool melShowIdeas = false;
     bool melShowChordMel = false;
     int melSeenPairs = -1, melSeenChord = -2, melSeenNext = -2, melSeenToNext = -1, melSeenMode = -1;

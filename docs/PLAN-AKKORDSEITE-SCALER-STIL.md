@@ -1,6 +1,6 @@
 # Plan: Akkordseite im Scaler-Stil, Fassung 2 (11.12.2026)
 
-**Status: nur Plan.** Vor dem Start gehen Lucas und Claude den Plan gemeinsam durch. Gebaut wird erst nach „los“.
+**Status 11.12.2026:** Lucas hat „los“ für alle Runden in einem Durchgang gegeben. Umgesetzt wurden die Runden 2 bis 8 und 10 sowie ein Teil von 9 (siehe „Stand der Umsetzung“ unten).
 
 ## Grundsätze
 - Die **einfache Akkordseite ist die Hauptseite.** Sie wird übersichtlicher, nicht voller.
@@ -87,3 +87,25 @@ Später:
 - Scaler 3 User Guide (PDF, offizieller Download des Herstellers)
 - Tests von Sound On Sound und MusicTech
 - Video „What's New in Scaler 3“ (Aufnahme von Lucas)
+
+## Stand der Umsetzung (Build nach Commit dieses Abschnitts)
+- **2:** Bereiche ①②③ nummeriert, Stufe unter jedem Akkord, Stimmungswörter auf den Karten, ↶ ↷.
+- **3:** Zeile „Akkorde der Tonart“ mit allen Skalenstufen. Klick spielt an, Ziehen fügt ein (Drittel-Regel: links/rechts einfügen, Mitte ersetzen), Doppelklick hängt hinten an.
+- **4:**
+  - Die Länge wird am Rand gezogen und rastet auf ¼, ½, ¾, 1, 1½, 2 oder 4 Takte ein; die eigene Länge ist gelb markiert.
+  - Akkorde lassen sich verschieben (Alt kopiert) und per X löschen.
+  - Ein „+“-Feld steht am Ende, Taktraster und Längenanzeige sind dabei. Maximal 16 Akkorde, das ergibt bis zu 64 Takte.
+- **5:** Rechtsklick: Art, Erweiterung, Umkehrung/Bass, Länge (inkl. doppelt/halb/automatisch), Ersetzen durch …, Was passt danach?, Duplizieren, Löschen.
+- **6:** Rhythmus mit ‹ › und Mini-Notenbild; ein Klick auf den Namen zeigt die Liste nach Stil (Psy/Hitech, Arpeggio, Grooves, Fläche).
+- **7:** 💡 „Was passt als Nächstes?“ zeigt Vorschläge in drei Gruppen (sicher, farbig, mutig) aus der vorhandenen Bewertung (`chordscore`).
+- **8:**
+  - Umschalter PIANO ROLL zeigt die Töne der Folge über die Zeit, den Bass orange; bearbeitet wird wie in den Blöcken.
+  - **Offen:** einzelne Töne frei setzen. Dafür bräuchte die Folge ein eigenes Notenmodell (heute: Akkord = Grundton/Art/Erweiterung/Bass).
+- **9:**
+  - Nur behutsam: Der Reiter „Melodie aus Akkorden“ ist entfernt (umgezogen), „TASTEN-AKKORD“ hat einen klaren Titel, der Zurück-Knopf heißt „← EINFACH“.
+  - Die große Neuordnung braucht Lucas' Freigabe, was wegfallen darf.
+- **10:** „Melodie aus Akkorden“ ist jetzt auf der Seite MELODIE als Ansicht AUS AKKORDEN, mit Knopf „Zur Akkordseite“. Die Funktion ist unverändert.
+- **Prüfung:**
+  - Lokal unter Linux mit JUCE 8.0.15 gebaut, Oberfläche per Snapshot-Werkzeug angesehen.
+  - Alle MIDI-Tests des Snapshot-Werkzeugs sind bestanden.
+  - Nicht im Host angehört.

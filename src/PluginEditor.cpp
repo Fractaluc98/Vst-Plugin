@@ -1726,7 +1726,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     ideasView = std::make_unique<IdeasView> (proc);
     addChildComponent (*ideasView);
     melShowIdeas = (bool) proc.apvts.state.getProperty ("melIdeasView", false);
-    for (auto* b : { &melViewPlay, &melViewIdeas })
+    melShowChordMel = (bool) proc.apvts.state.getProperty ("melChordView", false);
+    for (auto* b : { &melViewPlay, &melViewIdeas, &melViewChordMel })
     {
         b->setClickingTogglesState (false);
         b->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb48cff));
@@ -1737,9 +1738,22 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     melViewIdeas.setButtonText (U ("IDEEN"));
     melViewPlay.setTooltip (U ("Melodie live spielen: Eingabe, Intelligenz, Kombination, Stimme."));
     melViewIdeas.setTooltip (U ("4 Melodie-Ideen zur Akkordfolge erzeugen, vorhören, variieren und in die DAW ziehen."));
-    auto setView = [this] (bool ideas) { melShowIdeas = ideas; proc.apvts.state.setProperty ("melIdeasView", ideas, nullptr); resized(); pageBg.repaint(); repaint(); };
-    melViewPlay.onClick = [setView] { setView (false); };
-    melViewIdeas.onClick = [setView] { setView (true); };
+    melViewChordMel.setButtonText (U ("AUS AKKORDEN"));
+    melViewChordMel.setTooltip (U ("Melodie aus Akkorden: aus der Akkordfolge eine Melodie spielen lassen (Raster, Töne, Richtung, Dichte …). Zu hören auf der Seite AKKORDE."));
+    melGoChords.setButtonText (U ("ZUR AKKORDSEITE (ANHÖREN)"));
+    melGoChords.setTooltip (U ("Die Melodie aus Akkorden klingt mit der Akkordfolge – auf der Seite AKKORDE eine Taste halten."));
+    melGoChords.onClick = [this] { setPage (7); };
+    addChildComponent (melGoChords);
+    auto setView = [this] (int v)
+    {
+        melShowIdeas = v == 1; melShowChordMel = v == 2;
+        proc.apvts.state.setProperty ("melIdeasView", melShowIdeas, nullptr);
+        proc.apvts.state.setProperty ("melChordView", melShowChordMel, nullptr);
+        resized(); pageBg.repaint(); repaint();
+    };
+    melViewPlay.onClick = [setView] { setView (0); };
+    melViewIdeas.onClick = [setView] { setView (1); };
+    melViewChordMel.onClick = [setView] { setView (2); };
     // KOSMOS: Umschalter MUSTER | GEOMETRIE
     geometryView = std::make_unique<GeometryView> (proc);
     addChildComponent (*geometryView);
@@ -1765,6 +1779,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     {
         chordExpert = true;
         chordExpertBtn.setToggleState (true, juce::dontSendNotification);
+        chordExpertBtn.setButtonText (U ("← EINFACH"));
         proc.apvts.state.setProperty ("chordExpert", true, nullptr);
         resized(); pageBg.repaint(); repaint();
     };
@@ -2960,14 +2975,16 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     chordSmart.setTooltip (U ("Smart Mutation: verändert die Folge, ohne ihren Charakter zu verlieren – erster Akkord, Längen und Bass bleiben, Ersatz mit ähnlicher Funktion"));
     chordSmart.onClick = [this] { proc.smartMutateProgression(); showInfo (U ("SMART MUTATION: Folge verändert, Charakter bleibt.")); repaint(); };
     chordExpert = (bool) proc.apvts.state.getProperty ("chordExpert", false);   // Standard: einfache Ansicht
+    chordExpertBtn.setButtonText (chordExpert ? U ("← EINFACH") : U ("EXPERTE"));
     chordExpertBtn.setClickingTogglesState (true);
     chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
-    chordExpertBtn.setTooltip (U ("Aus = EASY: nur Folge, RANDOM, Stil, Rhythmus und die wichtigsten Regler. An = alle Funktionen."));
+    chordExpertBtn.setTooltip (U ("Zurück zur einfachen Ansicht (Hauptseite mit Ideen, Akkorden der Tonart und deiner Folge). Alle Werte bleiben gleich."));
     chordExpertBtn.onClick = [this]
     {
         chordExpert = chordExpertBtn.getToggleState();
         proc.apvts.state.setProperty ("chordExpert", chordExpert, nullptr);
         showInfo (chordExpert ? U ("AKKORDE: Experten-Ansicht (alle Funktionen).") : U ("AKKORDE: Easy-Ansicht – Folge, RANDOM, Stil, Rhythmus und wichtigste Regler. Nichts geht verloren."));
+        chordExpertBtn.setButtonText (chordExpert ? U ("← EINFACH") : U ("EXPERTE"));
         resized(); repaint();
     };
     addChildComponent (chordExpertBtn);
@@ -3743,7 +3760,8 @@ void FractalKeysEditor::layoutDock()
     if (stimmeView != nullptr) stimmeView->setVisible (false);
     melInterpretBtn.setVisible (false);
     if (ideasView != nullptr) ideasView->setVisible (false);
-    melViewPlay.setVisible (false); melViewIdeas.setVisible (false);
+    melViewPlay.setVisible (false); melViewIdeas.setVisible (false); melViewChordMel.setVisible (false); melGoChords.setVisible (false);
+    melChordPanel = {};
     if (chordSimpleView != nullptr) chordSimpleView->setVisible (false);
     chordLowRect = {};
     for (auto& r : chordPanels) r = {};
@@ -4053,10 +4071,40 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             melViewPlay.setBounds (sw.removeFromLeft (130));
             sw.removeFromLeft (6);
             melViewIdeas.setBounds (sw.removeFromLeft (130));
-            melViewPlay.setToggleState (! melShowIdeas, juce::dontSendNotification);
-            melViewIdeas.setToggleState (melShowIdeas, juce::dontSendNotification);
-            for (auto* b : { &melViewPlay, &melViewIdeas }) { b->setVisible (true); front (b); }
+            sw.removeFromLeft (6);
+            melViewChordMel.setBounds (sw.removeFromLeft (150));
+            melViewPlay.setToggleState (! melShowIdeas && ! melShowChordMel, juce::dontSendNotification);
+            melViewIdeas.setToggleState (melShowIdeas && ! melShowChordMel, juce::dontSendNotification);
+            melViewChordMel.setToggleState (melShowChordMel, juce::dontSendNotification);
+            for (auto* b : { &melViewPlay, &melViewIdeas, &melViewChordMel }) { b->setVisible (true); front (b); }
             area.removeFromTop (6);
+        }
+        if (melShowChordMel)
+        {
+            // MELODIE AUS AKKORDEN (unverändert, nur umgezogen): Raster, über/statt, Töne, Richtung, Notenlänge + Dichte, Sprünge, Rhythmik, Gate
+            for (auto& mp : melPanels) mp = {};
+            if (stimmeView != nullptr) stimmeView->setVisible (false);
+            for (auto* id : { "meInMode", "meIntel", "meProfile", "meStrength", "meCourage", "meOrigVel", "meGenVel", "meGenOct", "meSeed" }) showCtrl (id, false);
+            dragBox.setVisible (false); saveButton.setVisible (false); melInterpretBtn.setVisible (false);
+            melChordPanel = area.withHeight (std::min (area.getHeight(), 250));
+            auto lr = melChordPanel.reduced (12).withTrimmedTop (26);
+            auto top = lr.removeFromTop (46);
+            const int cw = top.getWidth() / 5;
+            place ("progMelody", top.removeFromLeft (cw).withTrimmedRight (6));
+            place ("progMelMode", top.removeFromLeft (cw).withTrimmedRight (6));
+            place ("progMelTones", top.removeFromLeft (cw).withTrimmedRight (6));
+            place ("progMelDir", top.removeFromLeft (cw).withTrimmedRight (6));
+            place ("progMelLen", top.withTrimmedRight (2));
+            lr.removeFromTop (6);
+            auto knobs = lr.removeFromTop (std::min (84, lr.getHeight()));
+            for (auto* id : { "progMelDens", "progMelJump", "progMelRhy", "progMelGate" }) place (id, knobs.removeFromLeft (80));
+            knobs.removeFromLeft (20);
+            melGoChords.setBounds (knobs.removeFromLeft (260).withSizeKeepingCentre (260, 30));
+            melGoChords.setVisible (true);
+            front (&melGoChords);
+            for (auto* id : { "progMelody", "progMelMode", "progMelTones", "progMelDir", "progMelLen", "progMelDens", "progMelJump", "progMelRhy", "progMelGate" })
+            { showCtrl (id, true); frontId (id); }
+            return;
         }
         if (melShowIdeas)
         {
@@ -4314,12 +4362,15 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             // ---- unterer Bereich ----
             auto lr = chordLowRect.reduced (0, 2);
             auto tabsRow = lr.removeFromTop (24);
-            for (int i = 0; i < 3; ++i)
+            // „Melodie aus Akkorden“ ist auf die Seite MELODIE umgezogen (Ansicht AUS AKKORDEN) – hier nur noch Längen und Harmonie & Stil
+            if (chordLowTab == 1) chordLowTab = 0;
+            for (int i : { 0, 2 })
             {
                 chordLowTabs[i].setBounds (tabsRow.removeFromLeft (170).reduced (0, 1));
                 tabsRow.removeFromLeft (6);
                 chordLowTabs[i].setToggleState (chordLowTab == i, juce::dontSendNotification);
             }
+            chordLowTabs[1].setVisible (false);
             lr.removeFromTop (6);
             if (chordLowTab == 0)
             {
@@ -4380,7 +4431,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             }
             }
             for (auto* c : std::initializer_list<juce::Component*> { &chordVariationBtn, &chordLibBtn }) { c->setVisible (true); front (c); }
-            if (chordExpert) for (auto* c : std::initializer_list<juce::Component*> { &chordLowTabs[0], &chordLowTabs[1], &chordLowTabs[2] }) { c->setVisible (true); front (c); }
+            if (chordExpert) for (auto* c : std::initializer_list<juce::Component*> { &chordLowTabs[0], &chordLowTabs[2] }) { c->setVisible (true); front (c); }
         }
         {
             auto r = chordPanels[2].reduced (8, 8).withTrimmedTop (18);
@@ -4481,6 +4532,12 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     else if (which == 6)
     {
         const juce::Colour mc (0xffb48cff);
+        if (melShowChordMel && ! melChordPanel.isEmpty())
+        {
+            drawPanel (g, melChordPanel, U ("MELODIE AUS AKKORDEN  ·  AUS DER AKKORDFOLGE WIRD EINE MELODIE"), mc);
+            Design::hint (g, U ("Klingt zusammen mit der Akkordfolge auf der Seite AKKORDE (Taste halten). „Melodie (Raster)“ = Aus schaltet sie ab."),
+                          melChordPanel.reduced (14).removeFromBottom (20));
+        }
         drawPanel (g, melPanels[0], U ("EINGABE"), mc);
         drawPanel (g, melPanels[1], U ("KOMBINATION  ·  AUSGABE"), mc);
         drawPanel (g, melPanels[2], U ("EXPORT  ·  LETZTE DARBIETUNG"), mc);
@@ -4624,7 +4681,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
     }
     else
     {
-        if (! panelChords.isEmpty()) drawPanel (g, panelChords, U ("AKKORD-MODUS (GENERATOR)"), green);
+        if (! panelChords.isEmpty()) drawPanel (g, panelChords, U ("TASTEN-AKKORD"), green);
         drawPanel (g, chordPanels[0], chordExpert ? U ("WIEDERGABE") : U ("WIEDERGABE & STIL  ·  EASY"), green);
         drawPanel (g, chordPanels[1], U ("AKKORDFOLGE  ·  alle Pads passen zu deiner Skala"), green);
         if (! chordLowRect.isEmpty())

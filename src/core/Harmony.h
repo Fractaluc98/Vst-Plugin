@@ -368,6 +368,7 @@ enum Rhythm { Pad = 0, PsyStabs, TranceGate, Pump, Broken, ArpUp, ArpDown, Arp8,
              // ab hier: Chord-Rhythm-Generator (neu, hinten angehängt -> alte Projekte unverändert)
              RQuarter, REighth, RSixteenth, RSyncopated, RDotted, RTriplets, RRandom, RAccentShift,
              RSkank, RSkankDouble, RSwellPad,   // 11.12.: Reggae-Skank (2 und 4), Skank doppelt (2+/4+), Atmosphäre (lange Fläche alle 2 Takte neu)
+             RCallStab,                         // 11.12. abends: einzelner Stab am Akkord-Anfang (Frage & Antwort)
              NumRhythms };
 constexpr int NumClassicRhythms = RAccentShift + 1;   // für die alten Zufalls-Funktionen (gleiches Verhalten wie vorher)
 inline const std::vector<const char*>& rhythmNames()
@@ -377,7 +378,8 @@ inline const std::vector<const char*>& rhythmNames()
                                                 "ARP (Arpeggiator spielt die Akkorde)",
                                                 "Viertel", "Achtel", "Sechzehntel", "Synkopiert", "Punktiert (3/16)", "Triolen",
                                                 "Zufalls-Rhythmus", "Akzent wandert",
-                                                "Reggae-Skank (2 und 4)", "Skank doppelt (2+ und 4+)", "Atmosphäre (lange Fläche)" };
+                                                "Reggae-Skank (2 und 4)", "Skank doppelt (2+ und 4+)", "Atmosphäre (lange Fläche)",
+                                                "Einzelner Stab (Frage & Antwort)" };
     return n;
 }
 struct Hit { double start; double len; int voice; float vel; };   // voice -1 = alle Töne
@@ -441,6 +443,9 @@ inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices, uint32_t 
             break;
         case RSkankDouble:  // doppelter Skank: 2, 2+, 4, 4+
             for (int i = 0; i < sixteenths; ++i) if (i % 8 == 4 || i % 8 == 6) out.push_back ({ i * 0.25, 0.22, -1, i % 8 == 4 ? 0.9f : 0.7f });
+            break;
+        case RCallStab:     // Frage & Antwort: ein kurzer Stab am Anfang des Akkords, danach Stille
+            out.push_back ({ 0.0, std::min (1.5, lenBeats), -1, 1.0f });
             break;
         case RSwellPad:     // Atmosphäre: lange, leise Fläche, alle 2 Takte neu angeschlagen
             for (int i = 0; i < sixteenths; i += 32) out.push_back ({ i * 0.25, std::min (7.9, lenBeats - i * 0.25), -1, 0.55f });

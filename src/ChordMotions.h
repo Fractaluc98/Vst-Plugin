@@ -19,6 +19,7 @@ struct Motion
     int pedal = -1;             // Bass (-1 = nicht ändern)
     int voicing = -1;           // Voicing (-1 = nicht ändern)
     float chaos = 0.0f;
+    bool callResp = false;      // Frage & Antwort: verteilt die Akkorde als einzelne Stabs über den Loop (mit Pausen)
 };
 struct Category { const char* name; const char* hint; std::vector<Motion> items; };
 
@@ -53,6 +54,10 @@ inline const std::vector<Category>& catalog()
         { "Bass", "Bass unter der Folge",
           { { "Grundton liegt + Pumpen", Pump, 0.0f, 0, 0, 0, 0, 0, 2 }, { "Grundton + Gate", TranceGate, 0.0f, 0, 0, 0, 0, 0, 2 },
             { "Quinte + Stabs", PsyStabs, 0.0f, 0, 0, 0, 0, 0, 3 }, { "Grundton/Quinte + Achtel", REighth, 0.0f, 0, 0, 0, 0, 0, 4 }, { "Bass wie Folge", Pad, 0.0f, 0, 0, 0, 0, 0, 0 } } },
+        { "Frage & Antwort", "wenige Akkorde im Loop, dazwischen Stille – sie antworten einander",
+          { { "Frage & Antwort – Stabs", RCallStab, 0.0f, 0, 0, 0, 0, 0, -1, -1, 0.0f, true },
+            { "Frage & Antwort – Flächen", Pad, 0.0f, 0, 0, 0, 0, 0, -1, -1, 0.0f, true },
+            { "Frage & Antwort – Stab + Melodie", RCallStab, 0.0f, 0, 0, 1, 0, 0, -1, -1, 0.0f, true } } },
     };
     return c;
 }

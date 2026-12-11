@@ -298,6 +298,45 @@ namespace HW
     }
 }
 
+// ---------------- Ein/Aus-Schalter im Apple-Stil (überall im Plugin) ----------------
+// grün = an (Knopf rechts), grau = aus (Knopf links)
+inline float switchHeight (float avail) { return juce::jlimit (10.0f, 18.0f, avail); }
+inline float switchWidth (float avail) { return switchHeight (avail) * 1.75f; }
+inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on, float alpha = 1.0f, bool over = false, bool centred = false)
+{
+    const float h = switchHeight (area.getHeight()), w = h * 1.75f;
+    const float x = centred ? area.getCentreX() - w * 0.5f : area.getX();
+    const juce::Rectangle<float> tr (x, area.getCentreY() - h * 0.5f, w, h);
+    const auto onCol = juce::Colour (0xff34c759);
+    g.setColour ((on ? (over ? onCol.brighter (0.1f) : onCol) : juce::Colour (over ? 0xff4a4e57 : 0xff383b43)).withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (tr, h * 0.5f);
+    if (! on) { g.setColour (juce::Colour (0xff5d616b).withMultipliedAlpha (alpha)); g.drawRoundedRectangle (tr.reduced (0.5f), h * 0.5f, 1.0f); }
+    const float d = h - 4.0f;
+    const float kx = on ? tr.getRight() - 2.0f - d : tr.getX() + 2.0f;
+    g.setColour (juce::Colours::black.withAlpha (0.3f * alpha)); g.fillEllipse (kx, tr.getY() + 2.6f, d, d);
+    g.setColour (juce::Colours::white.withMultipliedAlpha (alpha)); g.fillEllipse (kx, tr.getY() + 2.0f, d, d);
+}
+// Text-Taste mit Rolle „switch“: Hintergrund neutral, Schalter links, Text rechts davon
+inline bool isSwitchButton (const juce::Button& b) { return b.getProperties()["role"].toString() == "switch"; }
+inline void drawSwitchButton (juce::Graphics& g, juce::Button& b, bool over)
+{
+    auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+    const float alpha = b.isEnabled() ? 1.0f : 0.4f;
+    g.setColour ((over ? C::hover : C::raised).withMultipliedAlpha (alpha));
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (C::borderStrong.withMultipliedAlpha (alpha));
+    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    drawSwitch (g, r.reduced (6.0f, 4.0f), b.getToggleState(), alpha, over);
+}
+inline void drawSwitchButtonText (juce::Graphics& g, juce::TextButton& b)
+{
+    auto r = b.getLocalBounds().reduced (6, 2);
+    r.removeFromLeft ((int) switchWidth ((float) b.getHeight() - 10.0f) + 6);
+    g.setColour ((b.getToggleState() ? C::text : C::textDim).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.4f));
+    g.setFont (T::font (T::body, true));
+    g.drawFittedText (b.getButtonText(), r, juce::Justification::centredLeft, 1, 0.8f);
+}
+
 // ---------------- LookAndFeel: einheitliche Regler, Tasten, Menüs, Schalter ----------------
 class Look : public juce::LookAndFeel_V4
 {
@@ -394,6 +433,7 @@ public:
     // Tasten: flach, eine Linie; an = Teal-Rand und Teal-Schrift
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
     {
+        if (isSwitchButton (b)) { drawSwitchButton (g, b, over); return; }
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         const bool on = b.getToggleState();
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
@@ -418,44 +458,24 @@ public:
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return T::font (T::body); }
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
     {
+        if (isSwitchButton (b)) { drawSwitchButtonText (g, b); return; }
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
         g.setColour ((b.getToggleState() ? (hw() ? C::play : C::accent) : C::text).withMultipliedAlpha (alpha));
         g.setFont (T::font (T::body));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (S::sm, 0), juce::Justification::centred, 1, 1.0f);
     }
 
-    // Schalter: kleines Kästchen, an = Teal gefüllt mit Haken
+    // Schalter: Apple-Stil (grün = an), Text rechts daneben
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
     {
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
         const auto bounds = b.getLocalBounds().toFloat();
-        const float bs = 15.0f;
-        const juce::Rectangle<float> box (bounds.getX() + 1.0f, bounds.getCentreY() - bs * 0.5f, bs, bs);
         const bool on = b.getToggleState();
-        if (hw())
-        {
-            HW::led (g, box.getCentre(), 5.5f, on, alpha);
-            g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
-            g.setFont (T::font (T::body));
-            g.drawFittedText (b.getButtonText(), bounds.withTrimmedLeft (bs + S::sm).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
-            return;
-        }
-        g.setColour ((on ? C::accent : (over ? C::hover : C::raised)).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (box, 3.0f);
-        g.setColour ((on ? C::accent : C::borderStrong).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (box.reduced (0.5f), 3.0f, 1.0f);
-        if (on)
-        {
-            juce::Path tick;
-            tick.startNewSubPath (box.getX() + bs * 0.25f, box.getCentreY());
-            tick.lineTo (box.getX() + bs * 0.43f, box.getY() + bs * 0.70f);
-            tick.lineTo (box.getX() + bs * 0.76f, box.getY() + bs * 0.30f);
-            g.setColour (C::bg);
-            g.strokePath (tick, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-        g.setColour (C::text.withMultipliedAlpha (alpha));
+        const float h = switchHeight (std::min (16.0f, bounds.getHeight() - 4.0f));
+        drawSwitch (g, juce::Rectangle<float> (bounds.getX() + 1.0f, bounds.getCentreY() - h * 0.5f, bounds.getWidth() - 1.0f, h), on, alpha, over);
+        g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
         g.setFont (T::font (T::body));
-        g.drawFittedText (b.getButtonText(), bounds.withTrimmedLeft (bs + S::sm).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
+        g.drawFittedText (b.getButtonText(), bounds.withTrimmedLeft (h * 1.75f + 1.0f + S::sm).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     }
 
     // Menü: wie eine Taste, Pfeil rechts

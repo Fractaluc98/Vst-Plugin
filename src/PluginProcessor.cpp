@@ -1869,6 +1869,23 @@ juce::String FractalKeysProcessor::progressionString() const
     return parts.joinIntoString (",");
 }
 
+juce::String FractalKeysProcessor::progressionToString (const std::vector<Chord>& prog)
+{
+    juce::StringArray parts;
+    for (auto& c : prog)
+    {
+        juce::String t (c.pack());
+        if (c.nNotes > 0)
+        {
+            juce::StringArray ns;
+            for (int j = 0; j < juce::jlimit (0, 8, c.nNotes); ++j) ns.add (juce::String ((int) c.notes[(size_t) j]));
+            t << ":" << ns.joinIntoString (".");
+        }
+        parts.add (t);
+    }
+    return parts.joinIntoString (",");
+}
+
 std::vector<Chord> FractalKeysProcessor::progressionFromString (const juce::String& t)
 {
     std::vector<Chord> prog;
@@ -3086,6 +3103,7 @@ std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int trans
     const auto prog = getProgression();
     if (prog.empty()) return {};
     const auto& c = prog[(size_t) posMod (idx, (int) prog.size())];
+    if (c.rest) return {};   // Pause: keine Töne
     if (c.nNotes > 0)
     {
         // eigene Töne aus der Piano Roll: genau diese Noten (transponiert wie das Voicing)
@@ -6140,7 +6158,14 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
     if (! progRunning)
     {
         progRunning = true;
-        progStartBeat = std::floor (beatFrom * 4.0 + 1e-9) / 4.0;
+        progCatchUp = true;
+        {
+            // 11.12.: Start auf das 16tel-Raster legen – liegt die Note knapp daneben (DAW-Rundung, Clip-Start), gilt dieses 16tel,
+            // sonst das nächste. Vorher wurde abgerundet: der erste Akkord-Anschlag lag dann schon „in der Vergangenheit“ und
+            // der erste Akkord blieb stumm, bis der nächste Akkord kam (z. B. erst ab dem nächsten Takt).
+            const double q = beatFrom * 4.0, r = std::round (q);
+            progStartBeat = (std::abs (q - r) < 0.1 ? r : std::ceil (q)) / 4.0;
+        }
         progAutoStart = progStartBeat;
         progLastIdx = -1;
         progVoicing.clear();
@@ -6179,7 +6204,9 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
     const int journeySel = param ("progJourney");
     const int voicingSel = param ("progVoicing");
     // Raster: 16tel
-    for (double g = std::ceil (beatFrom * 4.0 - 1e-6) / 4.0; g < beatTo - 1e-9; g += 0.25)
+    double gFirst = std::ceil (beatFrom * 4.0 - 1e-6) / 4.0;
+    if (progCatchUp && progStartBeat < gFirst - 1e-9 && progStartBeat > beatFrom - 0.05) gFirst = progStartBeat;   // Startpunkt knapp vor der Note: nicht überspringen
+    for (double g = gFirst; g < beatTo - 1e-9; g += 0.25)
     {
         // Auto-Wechsel: neue Folge (frei oder in Song-Form A A B A' C B' …)
         if (autoMode > 0 && g - progAutoStart >= autoLen - 1e-6)
@@ -6228,6 +6255,12 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         Chord c = prog[(size_t) idx];
         const double L = progLens[(size_t) idx];
         const int cycle = progCycle;
+        if (c.rest)
+        {
+            // Pause: nichts spielen; der nächste Akkord führt vom letzten Klang weiter
+            playingChord = idx; progLastIdx = idx; progLastCycle = cycle;
+            continue;
+        }
         // Harmonische Reise: ruhig -> Spannung -> Höhepunkt -> Auflösung (nutzt Spannung/Chaos, keine eigenen Regler)
         const auto jr = cp::journey (journeySel, cycle);
         progJourneyPhaseUi = jr.phase;
@@ -6290,6 +6323,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 std::sort (progPlay.begin(), progPlay.end());
             }
         }
+        progCatchUp = false;   // erster Rasterpunkt nach dem Start ist verarbeitet
         if (! hear) continue;
         const float chaos = value ("progChaos");
         const int s16 = (int) std::llround (g * 4.0);
@@ -6384,7 +6418,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         {
             const int nIdx = (idx + 1) % progLensN;
             const auto& nc = prog[(size_t) nIdx];
-            if (! nc.sameHarmony (c))
+            if (! nc.sameHarmony (c) && ! nc.rest)
             {
                 const auto nextV = psy::harmony::voiceLead (nc, progVoicing, 57 + transpose);
                 for (const auto& t : cp::transition (transType, transAmt, play, nextV, currentKey(), transpose, cycle, idx, L))
@@ -6422,6 +6456,7 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
              (++k >= nl ? (k = 0, nl = std::max (1, psy::chordplus::computeLens (progv, ls, ++cyc, lens))) : 0), L = lens[(size_t) k])
         {
             const auto chord = progressionChordNotes (idx, transpose);
+            if (progv[(size_t) k].rest || chord.empty()) continue;   // Pause im Clip: Stille
             if (! arp && param ("progRhythm") != psy::harmony::Pad)
             {
                 // Rhythmus wie live (runProgression): gleiche Anschläge, Variation, Chaos, Strum und Orgelpunkt/Trance-Gate
@@ -6634,6 +6669,11 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (auto b = pos->getBpm()) bpm = *b;
             hostPlaying = pos->getIsPlaying();
             if (auto p = pos->getPpqPosition()) ppq = *p;
+            // Loop-/Cycle-Bereich der DAW (z. B. Cubase Takt 201–217 = 16 Takte) – für „Frage & Antwort“ und den großen Würfel
+            double lb = 0.0;
+            if (pos->getIsLooping())
+                if (auto lp = pos->getLoopPoints()) lb = lp->ppqEnd - lp->ppqStart;
+            hostLoopBeats.store (lb > 0.99 ? lb : 0.0, std::memory_order_relaxed);
         }
     if (! flag ("hostSync")) bpm = value ("freeBpm");   // Einstellungen: eigenes Tempo statt Host
     bpm = juce::jlimit (20.0, 400.0, bpm);

@@ -86,6 +86,7 @@ void PsyLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, f
 void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     using namespace Design;
+    if (isSwitchButton (b)) { drawSwitchButton (g, b, over); return; }
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
     const bool on = b.getToggleState();
     const float alpha = b.isEnabled() ? 1.0f : 0.4f;
@@ -162,6 +163,7 @@ void PsyLook::drawLabel (juce::Graphics& g, juce::Label& l)
 void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     using namespace Design;
+    if (isSwitchButton (b)) { drawSwitchButtonText (g, b); return; }
     const auto role = b.getProperties()["role"].toString();
     juce::Colour c = C::text;
     if (b.getToggleState())      c = hw() ? C::play : C::accent;
@@ -174,36 +176,16 @@ void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool
 
 void PsyLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
 {
+    // Ein/Aus im Apple-Stil (überall gleich, auch im Hardware-Skin)
     using namespace Design;
     auto r = b.getLocalBounds().toFloat();
-    auto box = r.removeFromLeft (r.getHeight()).reduced (6.0f);
     const bool on = b.getToggleState();
     const float alpha = b.isEnabled() ? 1.0f : 0.4f;
-    if (hw())
-    {
-        const float rad = juce::jmin (box.getWidth(), box.getHeight()) * 0.45f;
-        HW::led (g, box.getCentre(), rad, on, alpha);
-        g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
-        g.setFont (T::font (T::body));
-        g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (3), juce::Justification::centredLeft, 2);
-        return;
-    }
-    g.setColour ((on ? C::accent : (over ? C::hover : C::raised)).withMultipliedAlpha (alpha));
-    g.fillRoundedRectangle (box, 3.0f);
-    g.setColour ((on ? C::accent : C::borderStrong).withMultipliedAlpha (alpha));
-    g.drawRoundedRectangle (box, 3.0f, 1.0f);
-    if (on)
-    {
-        juce::Path tick;
-        tick.startNewSubPath (box.getX() + 3, box.getCentreY());
-        tick.lineTo (box.getCentreX() - 1, box.getBottom() - 3.5f);
-        tick.lineTo (box.getRight() - 3, box.getY() + 3);
-        g.setColour (C::bg);
-        g.strokePath (tick, juce::PathStrokeType (2.0f));
-    }
+    const float h = switchHeight (std::min (16.0f, r.getHeight() - 4.0f));
+    drawSwitch (g, r.withTrimmedLeft (2.0f).withSizeKeepingCentre (r.getWidth() - 2.0f, h), on, alpha, over);
     g.setColour ((on ? C::text : C::textDim).withMultipliedAlpha (alpha));
     g.setFont (T::font (T::body));
-    g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft (3), juce::Justification::centredLeft, 2);
+    g.drawFittedText (b.getButtonText(), r.toNearestInt().withTrimmedLeft ((int) (h * 1.75f) + 8), juce::Justification::centredLeft, 2);
 }
 
 void PsyLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
@@ -1933,6 +1915,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         arpShapeNext.onClick = [this] { stepParam ("arpMode", 1); };
         for (auto* b : { &arpBankPrev, &arpBankNext, &arpShapePrev, &arpShapeNext }) addChildComponent (*b);
         arpPower.setClickingTogglesState (true);
+    arpPower.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
         arpPower.setColour (juce::TextButton::buttonOnColourId, StepCol::on);
         arpPower.setColour (juce::TextButton::buttonColourId, StepCol::off);
         arpPower.setColour (juce::TextButton::textColourOffId, dim);
@@ -2525,6 +2508,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addToggle ("voicesThru", U ("Eigene Noten hören"));
     addToggle ("vTracks", U ("Export: 1 Spur/Stimme"));
     voicesPower.setClickingTogglesState (true);
+    voicesPower.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
     voicesPower.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff8a5c));
     voicesPower.setColour (juce::TextButton::textColourOnId, bg);
     voicesPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "voicesOn", voicesPower);
@@ -2630,6 +2614,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
     addToggle ("dlgThruCv", U ("Eigene Noten hören"));
     dlgPower.setClickingTogglesState (true);
+    dlgPower.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
     dlgPower.setColour (juce::TextButton::textColourOnId, bg);
     dlgPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "dlgOn", dlgPower);
@@ -3731,7 +3716,7 @@ void FractalKeysEditor::resized()
         auto b = dockBar.reduced (4, 2);
         // Unten: ARP · LFO (MATRIX, AKKORDE, EINSTELLUNGEN sind oben neben den Seiten)
         const int order[] = { 0, 1 };
-        const int tw[] = { 96, 80 };
+        const int tw[] = { 112, 80 };
         const char* names[] = { "ARP", "LFO" };
         for (int k = 0; k < 2; ++k)
         {
@@ -3742,7 +3727,7 @@ void FractalKeysEditor::resized()
             dockTabs[i].setButtonText (juce::String (names[k]) + (dock == i + 1 ? U ("  ▾") : U ("  ▴")));
             if (i == 0)
             {
-                arpTabPower.setBounds (r.removeFromRight (26).reduced (2, 2).translated (-2, 0));
+                arpTabPower.setBounds (r.removeFromRight (40).reduced (3, 4).translated (-2, 0));   // Apple-Schalter
                 if (arpTabPower.getParentComponent() == nullptr) addAndMakeVisible (arpTabPower);
                 arpTabPower.toFront (false);
             }

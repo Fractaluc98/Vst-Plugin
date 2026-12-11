@@ -156,6 +156,8 @@ public:
 
 class ChordSimpleView : public juce::Component, private juce::Timer
 {
+    struct Hist { std::vector<psy::Chord> prog; std::vector<float> vals; juce::var motionName, motionCat, motionItem, motionCR; };
+
 public:
     std::function<void (int, juce::Component*)> onMenu;   // Bibliothek, Favoriten, Stimmung, Variation, Verwandeln (Editor-Funktionen)
     std::function<void (const juce::String&)> onInfo;
@@ -191,7 +193,7 @@ public:
                                  "Songform (Abschnitte)" }, 1);
         changeBox.onChange = [this] { if (! updating) setChange (changeBox.getSelectedItemIndex()); };
         for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &undoBtn,
-                                                               &redoBtn, &suggestBtn, &viewBtn, &libBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
+                                                               &redoBtn, &allDice, &allUndo, &allRedo, &suggestBtn, &suggestDice, &motionInfoBtn, &penBtn, &muteBtn, &viewBtn, &libBtn, &libMoreBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
                                                                &changeBox, &voicingBox, &transBox, &bassBox, &voicing, &arpOffBtn, &tabKey, &tabExplore, &tabWheel,
                                                                &clearBtn, &arrAdd })
             addAndMakeVisible (*c);
@@ -207,6 +209,17 @@ public:
         undoBtn.onClick = [this] { stepHistory (undo, redo); };
         redoBtn.onClick = [this] { stepHistory (redo, undo); };
         suggestBtn.onClick = [this] { showSuggestMenu ((int) proc.getProgression().size() - 1, &suggestBtn); };
+        suggestDice.onClick = [this] { rollNext(); };
+        suggestDice.setTooltip (juce::String::fromUTF8 ("Zufall: hängt einen passenden Akkord hinten an (meist sicher oder farbig, selten mutig)."));
+        motionInfoBtn.onClick = [this] { gotoPage (1); };
+        allDice.onClick = [this] { rollEverything(); };
+        allDice.setTooltip (juce::String::fromUTF8 ("Würfelt alles neu: Folge, Länge, Spielweise und Voicing. ↶ daneben = zurück."));
+        allDice.setColour (juce::TextButton::buttonColourId, juce::Colour (0xffffc857).withAlpha (0.28f));
+        allUndo.onClick = [this] { stepHistory (undo, redo); };
+        allRedo.onClick = [this] { stepHistory (redo, undo); };
+        allUndo.setTooltip (juce::String::fromUTF8 ("Rückgängig (Folge und Spielweise)"));
+        allRedo.setTooltip (juce::String::fromUTF8 ("Wiederholen"));
+        motionInfoBtn.setTooltip (juce::String::fromUTF8 ("Aktive Spielweise (Motion) – Klick öffnet die Seite SPIELEN."));
         roll = (bool) proc.apvts.state.getProperty ("chordRoll", false);   // Ansicht wird mit dem Projekt gemerkt
         viewBtn.setButtonText (juce::String::fromUTF8 (roll ? "BLÖCKE" : "PIANO ROLL"));
         viewBtn.onClick = [this]
@@ -214,9 +227,19 @@ public:
             roll = ! roll;
             proc.apvts.state.setProperty ("chordRoll", roll, nullptr);
             viewBtn.setButtonText (juce::String::fromUTF8 (roll ? "BLÖCKE" : "PIANO ROLL"));
-            repaint();
+            layoutFolge(); repaint();
         };
-        libBtn.onClick = [this] { showLibraryMenu(); };
+        // Piano Roll: Zeichnen nur mit dem Stift (sonst nur auswählen + anhören), Auswahl stumm schalten
+        rollPen = (bool) proc.apvts.state.getProperty ("rollPen", false);
+        penBtn.setClickingTogglesState (true);
+        penBtn.setToggleState (rollPen, juce::dontSendNotification);
+        penBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857).withAlpha (0.6f));
+        penBtn.onClick = [this] { rollPen = penBtn.getToggleState(); proc.apvts.state.setProperty ("rollPen", rollPen, nullptr); repaint(); };
+        penBtn.setTooltip (juce::String::fromUTF8 ("Stift: an = Töne zeichnen (Klick setzt/entfernt, ziehen verschiebt). Aus = Akkorde nur auswählen und anhören."));
+        muteBtn.onClick = [this] { toggleRestAt (rollSel); };
+        muteBtn.setTooltip (juce::String::fromUTF8 ("Gewählten Akkord stumm schalten (wird zur Pause) bzw. wieder hörbar machen."));
+        libBtn.onClick = [this] { if (onMenu) onMenu (0, &libBtn); };   // öffnet direkt das Bibliotheks-Fenster
+        libMoreBtn.onClick = [this] { showLibraryMenu(); };
         tabKey.onClick = [this] { setTab (0); };
         tabExplore.onClick = [this] { setTab (1); };
         tabWheel.onClick = [this] { setTab (2); };
@@ -239,7 +262,8 @@ public:
         arrAdd.onClick = [this] { auto a = arrangement(); if (a.size() < 16) { a.add (juce::String::charToString ((juce::juce_wchar) ('A' + section))); setArrangement (a); } };
         arrAdd.setTooltip (juce::String::fromUTF8 ("Arrangement: fügt den aktuellen Abschnitt hinten an. Klick auf ein Feld = nächster Buchstabe, Rechtsklick = entfernen. Der MIDI-Clip enthält dann das ganze Arrangement."));
         clearBtn.setTooltip (juce::String::fromUTF8 ("Leeren: lässt nur den ersten Akkord stehen (↶ holt alles zurück)."));
-        libBtn.setTooltip (juce::String::fromUTF8 ("Bibliothek: viele fertige Folgen, deine Favoriten, Stimmungen, Variationen und Verwandeln."));
+        libBtn.setTooltip (juce::String::fromUTF8 ("Bibliothek öffnen: fertige Folgen nach Genre und Stimmung."));
+        libMoreBtn.setTooltip (juce::String::fromUTF8 ("Mehr: Favoriten, Folge nach Stimmung, Variationen, Verwandeln."));
         tabKey.setTooltip (juce::String::fromUTF8 ("Die Akkorde deiner Tonart als Karten."));
         tabExplore.setTooltip (juce::String::fromUTF8 ("Explore-Karte: links dunkel, rechts hell, unten sicher, oben mutig. Klick = anhören, ziehen = in die Folge."));
         tabWheel.setTooltip (juce::String::fromUTF8 ("Quintenkreis: außen Dur, innen Moll. Klick = Akkord hinten an die Folge."));
@@ -294,13 +318,22 @@ public:
         motionBrowser.curItem = (int) proc.apvts.state.getProperty ("motionItem", -1);
         if (motionBrowser.curCat >= 0) motionBrowser.cat = motionBrowser.curCat;
         motionOnBtn.setClickingTogglesState (true);
+        motionOnBtn.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
         motionOnBtn.setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.5f));
         motionOnBtn.setToggleState (proc.param ("progRhythm") != psy::harmony::Pad || proc.param ("progMelody") != 0, juce::dontSendNotification);
         motionOnBtn.onClick = [this] { setMotionOn (motionOnBtn.getToggleState()); };
         motionDice.onClick = [this] { rollMotion(); };
         motionScopeBtn.setClickingTogglesState (true);
         motionScopeBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857).withAlpha (0.45f));
-        for (auto* c : std::initializer_list<juce::Component*> { &motionOnBtn, &motionDice, &motionScopeBtn }) addChildComponent (*c);
+        for (auto* c : std::initializer_list<juce::Component*> { &motionOnBtn, &motionDice, &motionScopeBtn, &crDice, &crDens }) addChildComponent (*c);
+        crDice.onClick = [this] { buildCallResponse (true); };
+        crDice.setTooltip (juce::String::fromUTF8 ("Frage & Antwort: Akkorde neu über den Loop verteilen."));
+        crDens.setRange (0.0, 1.0, 0.0);
+        crDens.setValue ((double) proc.apvts.state.getProperty ("crDens", 0.35), juce::dontSendNotification);
+        crDens.setColour (juce::Slider::thumbColourId, accent);
+        crDens.setColour (juce::Slider::trackColourId, accent.withAlpha (0.5f));
+        crDens.onDragEnd = [this] { proc.apvts.state.setProperty ("crDens", crDens.getValue(), nullptr); buildCallResponse (false); };
+        crDens.setTooltip (juce::String::fromUTF8 ("Dichte: links 2 Akkorde im Loop, rechts bis zu 6."));
         motionOnBtn.setTooltip (juce::String::fromUTF8 ("Motion an/aus. Aus = die Akkorde klingen einfach gehalten."));
         motionDice.setTooltip (juce::String::fromUTF8 ("Zufall: eine Motion aus dem ganzen Wissen des Plugins, leicht variiert – zum Inspirieren. Gefällt sie dir, mit ♥ merken."));
         motionScopeBtn.setTooltip (juce::String::fromUTF8 ("An: der Würfel bleibt in der links gewählten Kategorie (z. B. nur Psy oder nur Melodie)."));
@@ -351,6 +384,9 @@ public:
         pageBar = pb;
         pageBtn[0].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4)); pb.removeFromLeft (6);
         pageBtn[1].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4));
+        allRedo.setBounds (pb.removeFromRight (30).withTrimmedBottom (4)); pb.removeFromRight (3);
+        allUndo.setBounds (pb.removeFromRight (30).withTrimmedBottom (4)); pb.removeFromRight (6);
+        allDice.setBounds (pb.removeFromRight (170).withTrimmedBottom (4)); pb.removeFromRight (8);
         pageHint = pb.withTrimmedLeft (14).withTrimmedBottom (4);
         for (int i = 0; i < 2; ++i) pageBtn[(size_t) i].setToggleState (page == i, juce::dontSendNotification);
         r.removeFromTop (4);
@@ -361,6 +397,7 @@ public:
                                                               &motionOnBtn, &motionDice, &motionScopeBtn, &tensionKnob, &evolveKnob, &chaosKnob })
             c->setVisible (p1);
         motionBrowser.setVisible (p1);
+        if (! p1) { crDice.setVisible (false); crDens.setVisible (false); }
         rhythmSel = {};
 
         // ③ DEINE FOLGE + Klaviatur unten (auf beiden Seiten gleich; auf SPIELEN kompakter)
@@ -387,7 +424,8 @@ public:
             mutRect = lab (top, 70); mutKnob.setBounds (mutRect.withTrimmedTop (12)); top.removeFromLeft (8);
             countRect = lab (top, 110); countBox.setBounds (countRect.withTrimmedTop (18).withHeight (28)); top.removeFromLeft (8);
             pedalBtn.setBounds (lab (top, 170).withTrimmedTop (20).withHeight (26));
-            libBtn.setBounds (top.removeFromRight (120).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
+            libMoreBtn.setBounds (top.removeFromRight (28).withTrimmedTop (18).withHeight (28)); top.removeFromRight (2);
+            libBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (8);
             varyBtn.setBounds (top.removeFromRight (100).withTrimmedTop (18).withHeight (28)); top.removeFromRight (6);
             newBtn.setBounds (top.removeFromRight (150).withTrimmedTop (14).withHeight (36));
             s1.removeFromTop (4);
@@ -412,7 +450,7 @@ public:
             layoutFolge();
         }
         const bool ideasVisible = p0 && tab == 0;
-        for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &libBtn })
+        for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &libBtn, &libMoreBtn })
             c->setVisible (ideasVisible);
         wheel.setVisible (p0 && tab == 2);
 
@@ -424,10 +462,20 @@ public:
             auto st = strip.reduced (8, 5);
             motionOnBtn.setBounds (st.removeFromLeft (120)); st.removeFromLeft (8);
             rhyPrev.setBounds (st.removeFromLeft (26)); st.removeFromLeft (4);
-            motionNameRect = st.removeFromLeft (360); st.removeFromLeft (4);
+            motionNameRect = st.removeFromLeft (300); st.removeFromLeft (4);
             rhyNext.setBounds (st.removeFromLeft (26)); st.removeFromLeft (12);
             motionDice.setBounds (st.removeFromLeft (130)); st.removeFromLeft (6);
-            motionScopeBtn.setBounds (st.removeFromLeft (190));
+            motionScopeBtn.setBounds (st.removeFromLeft (170));
+            const bool cr = callRespActive();
+            crDice.setVisible (cr); crDens.setVisible (cr);
+            if (cr)
+            {
+                st.removeFromLeft (10);
+                crDensLabel = st.removeFromLeft (52);
+                crDens.setBounds (st.removeFromLeft (90));
+                st.removeFromLeft (4);
+                crDice.setBounds (st.removeFromLeft (130));
+            }
             r.removeFromTop (8);
             // links: Motions-Browser · rechts: Voicing-Kosmos mit Reglern, darunter Bass, Übergänge, Längen, Spannung
             auto right = r.removeFromRight (std::min (500, r.getWidth() / 2));
@@ -490,9 +538,17 @@ public:
         undoBtn.setBounds (bar.removeFromLeft (30).withHeight (22)); bar.removeFromLeft (3);
         redoBtn.setBounds (bar.removeFromLeft (30).withHeight (22)); bar.removeFromLeft (3);
         clearBtn.setBounds (bar.removeFromLeft (62).withHeight (22)); bar.removeFromLeft (10);
-        lenInfoRect = bar.removeFromLeft (180).withHeight (22);
+        lenInfoRect = bar.removeFromLeft (170).withHeight (22);
         viewBtn.setBounds (bar.removeFromRight (100).withHeight (22)); bar.removeFromRight (8);
-        suggestBtn.setBounds (bar.removeFromRight (210).withHeight (22));
+        penBtn.setVisible (roll); muteBtn.setVisible (roll);
+        if (roll)
+        {
+            muteBtn.setBounds (bar.removeFromRight (70).withHeight (22)); bar.removeFromRight (3);
+            penBtn.setBounds (bar.removeFromRight (80).withHeight (22)); bar.removeFromRight (8);
+        }
+        suggestDice.setBounds (bar.removeFromRight (30).withHeight (22)); bar.removeFromRight (3);
+        suggestBtn.setButtonText (juce::String::fromUTF8 (roll ? "💡 WAS PASST?" : "💡 WAS PASST ALS NÄCHSTES?"));
+        suggestBtn.setBounds (bar.removeFromRight (roll ? 130 : 210).withHeight (22));
         dragRect = folgeRect.withTrimmedLeft (folgeRect.getWidth() - 130).withTrimmedTop (30).withTrimmedBottom (30).reduced (6, 4);
         blocksArea = folgeRect.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (30).withTrimmedRight (130);
         arpOffBtn.setBounds (folgeRect.withTrimmedTop (folgeRect.getHeight() - 26).withTrimmedLeft (folgeRect.getWidth() - 110).reduced (4, 2));
@@ -520,8 +576,8 @@ public:
             {
                 sectionTitle (g, sec1, 1, "IDEEN", "Genre und Stimmung wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge");
                 label (genreRect, "GENRE");
-                label (darkRect, "Dunkelheit", juce::Justification::centred);
-                label (mutRect, "Mut", juce::Justification::centred);
+                label (darkRect, "Mood", juce::Justification::centred);
+                label (mutRect, "Surprise", juce::Justification::centred);
                 label (countRect, juce::String::fromUTF8 ("Länge").toRawUTF8());
                 paintCards (g, prog);
                 paintChips (g, tonic);
@@ -567,7 +623,7 @@ public:
             label (lenRect, juce::String::fromUTF8 ("Akkordlänge (alle)").toRawUTF8());
             label (changeRect, "Wechsel");
             label (varRect, "Abwechslung", juce::Justification::centred);
-            label (tensionRect, "Spannung", juce::Justification::centred);
+            label (tensionRect, "Tension", juce::Justification::centred);
             label (evolveRect, "Entwicklung", juce::Justification::centred);
             label (chaosRect, "Chaos", juce::Justification::centred);
         }
@@ -745,7 +801,8 @@ public:
 
 private:
     enum DragMode { DragNone, DragResize, DragMove, DragChip, DragRollNote };
-    static constexpr int kMaxProg = 16;   // wie FractalKeysProcessor::maxProg (Folge: max. 16 Akkorde)
+    static constexpr int kMaxProg = 32;   // Akkorde pro Abschnitt
+    static constexpr int kMaxArr = 64;   // = FractalKeysProcessor::maxProg: ganzes Arrangement im Clip
 
     // ---------------------------------------------------------------- Zeichnen
     void sectionTitle (juce::Graphics& g, juce::Rectangle<int> sec, int num, const char* title, const char* hint)
@@ -917,6 +974,33 @@ private:
             blockRects.push_back (cr.toNearestInt());
             const bool on = (int) i == playing;
             const bool dragging = (drag == DragMove && (int) i == dragIdx);
+            const bool isRest = prog[i].rest;
+            if (roll && (int) i == rollSel)
+            {
+                g.setColour (juce::Colour (0xffffc857).withAlpha (0.18f)); g.fillRoundedRectangle (cr, 6.0f);
+                g.setColour (juce::Colour (0xffffc857)); g.drawRoundedRectangle (cr.reduced (1.0f), 6.0f, 2.0f);
+            }
+            if (isRest)
+            {
+                // Pause: gestrichelter, leerer Block
+                g.setColour (juce::Colours::black.withAlpha (0.25f));
+                g.fillRoundedRectangle (cr, 6.0f);
+                juce::Path pth; pth.addRoundedRectangle (cr.reduced (1.0f), 6.0f);
+                juce::Path dashed; const float dl[] = { 5.0f, 4.0f };
+                juce::PathStrokeType (1.2f).createDashedStroke (dashed, pth, dl, 2);
+                g.setColour (Design::C::text.withAlpha (0.35f)); g.fillPath (dashed);
+                g.setColour (Design::C::text.withAlpha (on ? 0.9f : 0.55f));
+                g.setFont (juce::FontOptions (cr.getWidth() < 70.0f ? 12.0f : 16.0f, juce::Font::bold));
+                const auto orig = prog[i]; auto tmp = orig; tmp.rest = false;
+                g.drawFittedText (juce::String::fromUTF8 ("Pause"), cr.reduced (6.0f, 4.0f).toNearestInt().removeFromTop (22), juce::Justification::centredLeft, 1);
+                g.setFont (juce::FontOptions (10.5f));
+                g.setColour (Design::C::text.withAlpha (0.45f));
+                g.drawFittedText (juce::String::fromUTF8 ("stumm: ") + juce::String::fromUTF8 (psy::chordName (tmp).c_str()), cr.reduced (6.0f, 4.0f).toNearestInt().withTrimmedTop (22).removeFromTop (14), juce::Justification::centredLeft, 1);
+                g.setColour (Design::C::text.withAlpha (0.55f));
+                g.drawText (barsText (i < lens.size() ? lens[i] : 4.0), cr.toNearestInt().reduced (6, 3).removeFromBottom (14), juce::Justification::centredLeft);
+                if (on) { g.setColour (accent); g.drawRoundedRectangle (cr, 6.0f, 2.5f); }
+                continue;
+            }
             if (! roll)
             {
                 const float b = psy::chordideas::brightness (prog[i], tonic);
@@ -1242,9 +1326,15 @@ private:
     // Vorschläge nach Akkord k (am Ende: zwischen letztem und erstem), drei Stile
     std::vector<psy::chordscore::Candidate> nextCandidates (int k, float surprise, float colour, float courage, size_t count) const
     {
-        const auto prog = proc.getProgression();
+        return nextCandidatesFor (proc.getProgression(), k, surprise, colour, courage, count);
+    }
+    std::vector<psy::chordscore::Candidate> nextCandidatesFor (std::vector<psy::Chord> prog, int k, float surprise, float colour, float courage, size_t count) const
+    {
         const auto key = proc.currentKey();
         psy::chordscore::Weights w; w.surprise = surprise; w.colour = colour; w.courage = courage;
+        // Pausen zählen nicht: der Vorgänger ist der letzte klingende Akkord
+        for (int i = (int) prog.size() - 1; i >= 0; --i)
+            if (prog[(size_t) i].rest) { prog.erase (prog.begin() + i); if (k >= i) --k; }
         if (prog.empty())
         {
             psy::Chord t; t.root = psy::posMod (key.root, 12); t.minor = (scaleMaskNow() >> psy::posMod (key.root + 3, 12)) & 1;
@@ -1257,6 +1347,7 @@ private:
         auto out = psy::chordscore::alternatives (&prev, prev, next, scaleMaskNow(), key.root, w, count + 2);
         if (next != nullptr) out.erase (std::remove_if (out.begin(), out.end(), [&] (const psy::chordscore::Candidate& c) { return c.chord.sameHarmony (*next); }), out.end());
         if (out.size() > count) out.resize (count);
+        for (auto& c : out) c.chord.rest = false;
         return out;
     }
     // 💡 Was passt als Nächstes? – Auswahl wird nach Akkord k eingefügt
@@ -1271,6 +1362,7 @@ private:
         static const Style styles[] = { { "Sicher – passt sofort", 0.15f, 0.05f, 0.05f },
                                         { "Farbig – mit Erweiterungen", 0.35f, 0.85f, 0.3f },
                                         { "Mutig – überraschend", 0.95f, 0.4f, 0.95f } };
+        m.addItem (999, juce::String::fromUTF8 ("Pause (Stille, 1 Takt)"));
         for (auto& st : styles)
         {
             m.addSectionHeader (juce::String::fromUTF8 (st.name));
@@ -1288,6 +1380,18 @@ private:
         opt = target != nullptr ? opt.withTargetComponent (target) : opt.withMousePosition();
         m.showMenuAsync (opt, [sp, pick, k] (int r)
         {
+            if (sp != nullptr && r == 999)
+            {
+                auto prog = sp->proc.getProgression();
+                if ((int) prog.size() >= kMaxProg) return;
+                sp->pushUndo();
+                psy::Chord p; if (! prog.empty()) p = prog[(size_t) juce::jlimit (0, (int) prog.size() - 1, k)];
+                p.rest = true; p.nNotes = 0; p.len = 2; p.locked = true;
+                prog.insert (prog.begin() + juce::jlimit (0, (int) prog.size(), k + 1), p);
+                sp->proc.setProgression (prog);
+                sp->repaint();
+                return;
+            }
             if (sp == nullptr || r <= 0 || r > (int) pick.size()) return;
             auto prog = sp->proc.getProgression();
             if ((int) prog.size() >= kMaxProg) return;
@@ -1370,6 +1474,8 @@ private:
         if (c.nNotes > 0) m.addItem (5, juce::String::fromUTF8 ("Eigene Töne zurücksetzen (wie Akkord)"));
         m.addItem (2, juce::String::fromUTF8 ("Was passt danach? …"), (int) prog.size() < kMaxProg);
         m.addSeparator();
+        m.addItem (700, c.rest ? juce::String::fromUTF8 ("Wieder hörbar machen") : juce::String::fromUTF8 ("Stumm schalten (wird zur Pause)"));
+        m.addItem (701, juce::String::fromUTF8 ("Pause danach einfügen"), (int) prog.size() < kMaxProg);
         m.addItem (3, juce::String::fromUTF8 ("Duplizieren"), (int) prog.size() < kMaxProg);
         m.addItem (4, juce::String::fromUTF8 ("Löschen"), prog.size() > 1);
         juce::Component::SafePointer<ChordSimpleView> sp (this);
@@ -1384,6 +1490,8 @@ private:
             if (r == 4) { sp->removeChord (k); return; }
             sp->pushUndo();
             if (r == 5) { c.nNotes = 0; }
+            if (r == 700) { c.rest = ! c.rest; sp->proc.setProgression (prog); sp->repaint(); return; }
+            if (r == 701) { psy::Chord p = c; p.rest = true; p.nNotes = 0; prog.insert (prog.begin() + k + 1, p); sp->proc.setProgression (prog); sp->repaint(); return; }
             if (r >= 600 && r <= 602) { static const char ops[] = { 'P', 'L', 'R' }; auto t = psy::applyPLR (c, ops[r - 600]); t.len = c.len; t.locked = c.locked; c = t; }
             if (r == 3) prog.insert (prog.begin() + k + 1, c);
             else if (r >= 100 && r < 108)
@@ -1425,6 +1533,7 @@ private:
         for (auto& c : prog)
         {
             std::vector<int> v;
+            if (c.rest) { out.push_back (v); continue; }   // Pause: keine Töne
             if (c.nNotes > 0) { for (int j = 0; j < c.nNotes; ++j) v.push_back (c.notes[(size_t) j]); std::sort (v.begin(), v.end()); prev = v; }
             else
             {
@@ -1454,9 +1563,19 @@ private:
         proc.setProgression (prog);
         repaint();
     }
+    void toggleRestAt (int k)
+    {
+        auto prog = proc.getProgression();
+        if (k < 0 || k >= (int) prog.size()) { if (onInfo) onInfo (juce::String::fromUTF8 ("Erst einen Akkord anklicken, dann STUMM.")); return; }
+        pushUndo();
+        prog[(size_t) k].rest = ! prog[(size_t) k].rest;
+        proc.setProgression (prog);
+        repaint();
+    }
     bool rollMouseDown (const juce::MouseEvent& e, int k)
     {
-        if (! roll || k < 0) return false;
+        if (roll && k >= 0) { rollSel = k; repaint(); }
+        if (! roll || k < 0 || ! rollPen) return false;   // ohne Stift: nur auswählen (und wie gewohnt verschieben/anhören)
         const int note = rollNoteAt (e.getPosition());
         if (note < 0) return false;
         const auto prog = proc.getProgression();
@@ -1637,6 +1756,11 @@ private:
     {
         arrRects.clear();
         auto r = arrRow;
+        // aktive Spielweise (nur Seite FOLGE): rechts in der Arrangement-Zeile, Klick = Seite SPIELEN
+        motionInfoBtn.setVisible (page == 0);
+        motionInfoBtn.setBounds (r.removeFromRight (std::min (260, r.getWidth() / 3)));
+        updateMotionInfo();
+        r.removeFromRight (6);
         r.removeFromLeft (92);
         for (int i = 0; i < arrangement().size(); ++i) { arrRects.push_back (r.removeFromLeft (24).reduced (1, 1)); r.removeFromLeft (2); }
         arrAdd.setBounds (r.removeFromLeft (26).reduced (1, 1));
@@ -1669,7 +1793,7 @@ private:
             const int i = juce::jlimit (0, 3, (int) (l[0] - 'A'));
             const auto part = i == section ? proc.getProgression()
                                            : FractalKeysProcessor::progressionFromString (proc.apvts.state.getProperty (secKey (i)).toString());
-            for (auto& c : part) { if ((int) out.size() >= kMaxProg) { cut = true; break; } out.push_back (c); }
+            for (auto& c : part) { if ((int) out.size() >= kMaxArr) { cut = true; break; } out.push_back (c); }
         }
         return out;
     }
@@ -1683,7 +1807,7 @@ private:
         proc.setProgressionRt (full);
         const auto f = proc.writeMidiFile();
         proc.setProgressionRt (keep);
-        if (cut && onInfo) onInfo (juce::String::fromUTF8 ("Arrangement hat mehr als 16 Akkorde – der Clip enthält die ersten 16."));
+        if (cut && onInfo) onInfo (juce::String::fromUTF8 ("Arrangement hat mehr als 64 Akkorde – der Clip enthält die ersten 64."));
         return f;
     }
 
@@ -1699,7 +1823,7 @@ private:
         m.addItem (5, juce::String::fromUTF8 ("Variationen der Folge …"));
         m.addItem (6, juce::String::fromUTF8 ("Ganze Folge verwandeln (auch halbe/doppelte Geschwindigkeit) …"));
         juce::Component::SafePointer<ChordSimpleView> sp (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&libBtn), [sp] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&libMoreBtn), [sp] (int r)
         {
             if (sp == nullptr || r <= 0) return;
             static const int map[] = { -1, 0, 1, 2, 3, 4, 5 };
@@ -1773,12 +1897,96 @@ private:
         motionOnBtn.setToggleState (true, juce::dontSendNotification);
         motionOnBtn.setButtonText (juce::String::fromUTF8 ("MOTION AN"));
     }
+    // ---------------------------------------------------------------- Frage & Antwort
+    // Loop-Länge in Takten: aus dem Cycle der DAW, sonst 8 Takte
+    int loopBars() const
+    {
+        const double lb = proc.hostLoopBeats.load (std::memory_order_relaxed);
+        return lb > 0.0 ? juce::jlimit (2, 32, (int) std::lround (lb / 4.0)) : 8;
+    }
+    bool callRespActive() const { return (bool) proc.apvts.state.getProperty ("motionCallResp", false); }
+    // verteilt wenige Akkorde als Stabs über den Loop, dazwischen Pausen. Material = deine Folge (ohne Pausen);
+    // fehlen Akkorde, kommen passende „sichere“ Nachfolger dazu, damit die Akkorde einander antworten.
+    void buildCallResponse (bool reroll, bool undoStep = true)
+    {
+        auto cur = proc.getProgression();
+        const auto curStr = FractalKeysProcessor::progressionToString (cur);
+        // Material: das Original vor dem ersten Verteilen (damit Würfeln/Dichte nicht das eigene Ergebnis weiterverarbeiten)
+        std::vector<psy::Chord> src;
+        if (curStr == proc.apvts.state.getProperty ("crOut").toString())
+            src = FractalKeysProcessor::progressionFromString (proc.apvts.state.getProperty ("crSource").toString());
+        if (src.empty())
+        {
+            for (auto c : cur) if (! c.rest) { c.len = 0; c.locked = false; src.push_back (c); }
+            proc.apvts.state.setProperty ("crSource", FractalKeysProcessor::progressionToString (src), nullptr);
+        }
+        if (src.empty()) { psy::Chord t; t.root = psy::posMod (proc.currentKey().root, 12); src.push_back (t); }
+        const int bars = loopBars();
+        const float dens = (float) (double) proc.apvts.state.getProperty ("crDens", 0.35);
+        const int stabs = juce::jlimit (2, std::max (2, bars / 2 + (bars > 2 ? 1 : 0)), 2 + (int) std::lround (dens * 4.0));
+        uint32_t seed = (uint32_t) (int) proc.apvts.state.getProperty ("crSeed", 1);
+        if (reroll) { seed = (uint32_t) juce::Random::getSystemRandom().nextInt (1 << 30) + 1u; proc.apvts.state.setProperty ("crSeed", (int) seed, nullptr); }
+        std::mt19937 rng (seed);
+        // Positionen: Takt 1 immer (Frage), die anderen zufällig, bevorzugt auf geraden Takten (Antwort klingt „auf Zeit“)
+        std::vector<int> pos { 0 };
+        std::vector<int> pool;
+        for (int b = 1; b < bars; ++b) { pool.push_back (b); if (b % 2 == 0) pool.push_back (b); if (b % 4 == 0) pool.push_back (b); }
+        while ((int) pos.size() < stabs && ! pool.empty())
+        {
+            const int b = pool[(size_t) (rng() % pool.size())];
+            pool.erase (std::remove (pool.begin(), pool.end(), b), pool.end());
+            pos.push_back (b);
+        }
+        std::sort (pos.begin(), pos.end());
+        // Akkorde: erst die eigenen, dann passende Nachfolger
+        std::vector<psy::Chord> chords;
+        for (size_t j = 0; j < pos.size(); ++j)
+        {
+            if (j < src.size()) { chords.push_back (src[j]); continue; }
+            psy::Chord next = src[j % src.size()];
+            const auto cands = nextCandidatesFor (chords, (int) chords.size() - 1, 0.15f, 0.25f, 0.1f, 4);   // nach dem bisher Gesetzten
+            if (! cands.empty()) next = cands[(size_t) (rng() % cands.size())].chord;
+            next.len = 0; next.locked = false;
+            chords.push_back (next);
+        }
+        // Folge bauen: Stab = 1 Takt, Rest = Pausen (4/2/1 Takte)
+        std::vector<psy::Chord> out;
+        auto addRest = [&] (int nBars, const psy::Chord& like)
+        {
+            while (nBars > 0)
+            {
+                psy::Chord r = like; r.rest = true; r.nNotes = 0; r.locked = true;
+                const int take = nBars >= 4 ? 4 : nBars >= 2 ? 2 : 1;
+                r.len = take == 4 ? 4 : take == 2 ? 3 : 2;   // Längen-Code: 4 = 4 Takte, 3 = 2 Takte, 2 = 1 Takt
+                out.push_back (r);
+                nBars -= take;
+            }
+        };
+        for (size_t j = 0; j < pos.size(); ++j)
+        {
+            auto c = chords[j]; c.rest = false; c.len = 2; c.locked = true;
+            out.push_back (c);
+            const int nextBar = j + 1 < pos.size() ? pos[j + 1] : bars;
+            addRest (nextBar - pos[j] - 1, c);
+        }
+        if ((int) out.size() > kMaxProg) out.resize ((size_t) kMaxProg);
+        if (undoStep) pushUndo();
+        proc.setProgression (out);
+        proc.apvts.state.setProperty ("crOut", FractalKeysProcessor::progressionToString (out), nullptr);
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Frage & Antwort: ") + juce::String ((int) pos.size()) + juce::String::fromUTF8 (" Akkorde über ")
+                            + juce::String (bars) + juce::String::fromUTF8 (" Takte verteilt")
+                            + (proc.hostLoopBeats.load() > 0.0 ? juce::String::fromUTF8 (" (Loop aus der DAW)") : juce::String::fromUTF8 (" (kein Loop aktiv – 8 Takte)")));
+        repaint();
+    }
     void applyMotion (int c, int i)
     {
         const auto& cats = motions::catalog();
         if (c < 0 || c >= (int) cats.size() || i < 0 || i >= (int) cats[(size_t) c].items.size()) return;
         const auto& m = cats[(size_t) c].items[(size_t) i];
+        pushUndo();
         applyMotionValues (m);
+        proc.apvts.state.setProperty ("motionCallResp", m.callResp, nullptr);
+        if (m.callResp) buildCallResponse (false, false);
         proc.apvts.state.setProperty ("motionCat", c, nullptr);
         proc.apvts.state.setProperty ("motionItem", i, nullptr);
         proc.apvts.state.setProperty ("motionName", juce::String::fromUTF8 (m.name), nullptr);
@@ -1794,8 +2002,9 @@ private:
             return;
         }
         setP ("progRhythm", (float) psy::harmony::Pad); setP ("progMelody", 0.0f); setP ("progTrans", 0.0f); setP ("progStrum", 0.0f);
+        proc.apvts.state.setProperty ("motionCallResp", false, nullptr);
         motionOnBtn.setButtonText (juce::String::fromUTF8 ("MOTION AUS"));
-        repaint();
+        resized(); repaint();
     }
     void stepMotion (int dir)
     {
@@ -1808,13 +2017,18 @@ private:
         applyMotion (c, i);
     }
     // 🎲 Zufall: Motion aus dem ganzen Katalog (oder nur der gewählten Kategorie), dazu kleine Variationen
-    void rollMotion()
+    void rollMotion (bool audition = true, bool allowCallResp = true)
     {
         const auto& cats = motions::catalog();
         auto& rnd = juce::Random::getSystemRandom();
         int c = motionScopeBtn.getToggleState() && motionBrowser.cat >= 0 ? motionBrowser.cat : rnd.nextInt ((int) cats.size());
         c = juce::jlimit (0, (int) cats.size() - 1, c);
-        const int i = rnd.nextInt ((int) cats[(size_t) c].items.size());
+        int i = rnd.nextInt ((int) cats[(size_t) c].items.size());
+        for (int guard = 0; ! allowCallResp && guard < 50 && (cats[(size_t) c].items[(size_t) i].callResp || cats[(size_t) c].items[(size_t) i].rhythm == psy::harmony::ArpRhythm); ++guard)
+        {
+            c = rnd.nextInt ((int) cats.size());
+            i = rnd.nextInt ((int) cats[(size_t) c].items.size());
+        }
         auto m = cats[(size_t) c].items[(size_t) i];
         if (m.rhythm != psy::harmony::ArpRhythm)
         {
@@ -1824,26 +2038,123 @@ private:
             if (m.strum > 0.0f) m.strum = juce::jlimit (0.1f, 0.8f, m.strum + (rnd.nextFloat() - 0.5f) * 0.3f);
             if (m.voicing < 0 && rnd.nextFloat() < 0.25f) m.voicing = rnd.nextInt (6);
         }
+        pushUndo();
         applyMotionValues (m);
+        proc.apvts.state.setProperty ("motionCallResp", m.callResp, nullptr);
+        if (m.callResp) buildCallResponse (true, false);
         motionBrowser.cat = c; motionBrowser.curCat = c; motionBrowser.curItem = i;
         proc.apvts.state.setProperty ("motionCat", c, nullptr);
         proc.apvts.state.setProperty ("motionItem", i, nullptr);
         proc.apvts.state.setProperty ("motionName", juce::String::fromUTF8 ("🎲 ") + juce::String::fromUTF8 (m.name) + juce::String::fromUTF8 (" (variiert)"), nullptr);
-        auditionMotion (c, i);
+        if (audition) auditionMotionValues (m);
         motionBrowser.repaint(); resized(); repaint();
     }
     void auditionMotion (int c, int i)
     {
         const auto& cats = motions::catalog();
         if (c < 0 || c >= (int) cats.size() || i < 0 || i >= (int) cats[(size_t) c].items.size()) return;
-        const auto& m = cats[(size_t) c].items[(size_t) i];
-        // Vorhören: der Rhythmus-Teil mit deiner Folge (Melodie-Motions als Einzelton-Linie angedeutet)
-        int r = m.rhythm;
-        if (m.melody > 0 && (m.melMode == 1 || r == psy::harmony::Pad)) r = m.melody == 1 ? psy::harmony::Arp8 : psy::harmony::Broken;
-        auditionRhythm (r);
+        auditionMotionValues (cats[(size_t) c].items[(size_t) i]);
+    }
+    // Vorhören einer Motion mit deiner Folge (erste zwei Akkorde, je 1 Takt): Rhythmus wie live und – bei Melodie-Motions –
+    // die echte Melodie aus den Akkorden (gleicher Melodie-Algorithmus wie live)
+    void auditionMotionValues (const motions::Motion& m)
+    {
+        auto prog = proc.getProgression();
+        prog.erase (std::remove_if (prog.begin(), prog.end(), [] (const psy::Chord& x) { return x.isRest(); }), prog.end());
+        if (prog.empty()) { psy::Chord t; t.root = psy::posMod (proc.currentKey().root, 12); prog.push_back (t); }
+        if (prog.size() > 2) prog.resize (2);
+        const auto vs = proc.voicingsFor (prog);
+        const bool melInstead = m.melody > 0 && m.melMode == 1;
+        std::vector<psy::stargeo::Note> notes;
+        int prev = -1;
+        for (size_t k = 0; k < vs.size(); ++k)
+        {
+            const double t0 = 4.0 * (double) k;
+            std::vector<int> upper (vs[k].begin() + (vs[k].size() > 1 ? 1 : 0), vs[k].end());
+            if (! melInstead)
+            {
+                if (m.rhythm == psy::harmony::Pad || m.rhythm == psy::harmony::ArpRhythm)
+                    for (size_t j = 0; j < vs[k].size(); ++j) notes.push_back ({ t0, 3.8, vs[k][j], j == 0 ? 0.85f : 0.7f, 0 });
+                else
+                    for (auto& h : psy::harmony::hits (m.rhythm, 4.0, (int) upper.size(), (uint32_t) k + 1u))
+                    {
+                        if (h.voice < 0) { for (int nn : vs[k]) notes.push_back ({ t0 + h.start, h.len, nn, 0.8f * h.vel, 0 }); }
+                        else if (h.voice < (int) upper.size()) notes.push_back ({ t0 + h.start, h.len, upper[(size_t) h.voice], 0.8f * h.vel, 0 });
+                    }
+            }
+            if (m.melody > 0)
+            {
+                const int rate = m.melody;   // 1 = 8tel, 2 = 16tel
+                for (int s16 = 0; s16 < 16; s16 += (rate == 1 ? 2 : 1))
+                {
+                    const int gs = (int) k * 16 + s16;
+                    const int step = rate == 1 ? gs / 2 : gs;
+                    const int mn = psy::chordplus::melodyNote (upper.empty() ? vs[k] : upper, psy::posMod (prog[k].root, 12), prev, 0, proc.currentKey(), step, 0, m.chaos, {});
+                    if (mn < 0) continue;
+                    prev = mn;
+                    notes.push_back ({ t0 + s16 * 0.25, rate == 1 ? 0.45 : 0.22, mn, step % 2 == 0 ? 0.9f : 0.72f, 0 });
+                }
+            }
+        }
+        proc.gsAudition (notes);
+    }
+    // 🎲 ALLES: neue Folge (Ideen), Länge, Spielweise (Motion) und Voicing auf einmal – ein Schritt zurück mit ↶
+    void rollEverything()
+    {
+        auto& rnd = juce::Random::getSystemRandom();
+        pushUndo();
+        suppressUndo = true;
+        proc.cGenerate();
+        proc.cSelect (rnd.nextInt (4), false);
+        proc.cApply();
+        static const int lenPick[] = { 0, 1, 1, 1, 2, 2, 3 };   // meist 1–2 Takte
+        setLength (lenPick[rnd.nextInt (7)]);
+        rollMotion (false, false);
+        setP ("progVoicing", (float) rnd.nextInt (6));
+        suppressUndo = false;
+        updating = true; readBack(); updating = false;
+        proc.auditionChords (proc.getProgression(), proc.getProgression().size() > 4 ? 2.0 : 4.0);
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Alles gewürfelt: Folge, Länge, Spielweise und Voicing – ↶ holt den vorigen Stand zurück."));
+        resized(); repaint();
+    }
+    // Seite FOLGE: aktive Spielweise anzeigen
+    void updateMotionInfo()
+    {
+        auto name = proc.apvts.state.getProperty ("motionName").toString();
+        if (name.isEmpty()) name = rhythmName (proc.param ("progRhythm"));
+        const bool off = proc.param ("progRhythm") == psy::harmony::Pad && proc.param ("progMelody") == 0;
+        const auto t = juce::String::fromUTF8 ("▶ Spielweise: ") + (off ? juce::String::fromUTF8 ("gehalten") : name);
+        if (motionInfoBtn.getButtonText() != t) motionInfoBtn.setButtonText (t);
+    }
+    // ein Klick = sofort zur Seite SPIELEN
+    void gotoPage (int p) { page = p; proc.apvts.state.setProperty ("chordPage", page, nullptr); resized(); repaint(); }
+    // Würfel neben „Was passt als Nächstes?“: meist sicher/farbig, selten mutig – hängt hinten an
+    void rollNext()
+    {
+        auto prog = proc.getProgression();
+        if ((int) prog.size() >= kMaxProg) return;
+        auto& rnd = juce::Random::getSystemRandom();
+        const float r = rnd.nextFloat();
+        const auto cands = r < 0.45f ? nextCandidates ((int) prog.size() - 1, 0.15f, 0.05f, 0.05f, 5)
+                         : r < 0.9f  ? nextCandidates ((int) prog.size() - 1, 0.35f, 0.85f, 0.3f, 5)
+                                     : nextCandidates ((int) prog.size() - 1, 0.95f, 0.4f, 0.95f, 5);
+        if (cands.empty()) return;
+        pushUndo();
+        auto ch = cands[(size_t) rnd.nextInt ((int) cands.size())].chord; ch.len = 0; ch.locked = false;
+        prog.push_back (ch);
+        proc.setProgression (prog);
+        proc.auditionChords ({ ch }, 2.0);
+        repaint();
     }
     void paintMotionName (juce::Graphics& g)
     {
+        if (crDens.isVisible())
+        {
+            g.setColour (Design::C::text.withAlpha (0.6f)); g.setFont (juce::FontOptions (11.0f));
+            g.drawText (juce::String::fromUTF8 ("Dichte"), crDensLabel.withTrimmedBottom (crDensLabel.getHeight() / 2), juce::Justification::bottomRight);
+            g.setColour (accent.withAlpha (0.8f)); g.setFont (juce::FontOptions (10.0f));
+            g.drawText (juce::String (loopBars()) + juce::String::fromUTF8 (" Takte"), crDensLabel.withTrimmedTop (crDensLabel.getHeight() / 2), juce::Justification::topRight);
+        }
         auto box = motionNameRect.toFloat();
         g.setColour (Design::C::text.withAlpha (0.06f)); g.fillRoundedRectangle (box, 5.0f);
         g.setColour (accent.withAlpha (0.4f)); g.drawRoundedRectangle (box.reduced (0.5f), 5.0f, 1.0f);
@@ -1881,21 +2192,22 @@ private:
     }
     void pushUndoQuiet()   // für Änderungen, die schon passiert sind (Quintenkreis): Stand vor dem Klick
     {
-        undo.push_back (prevSnapshot);
+        undo.push_back (snapshot (prevSnapshot));
         if (undo.size() > 50) undo.erase (undo.begin());
         redo.clear();
     }
     void pushUndo()
     {
-        undo.push_back (proc.getProgression());
+        if (suppressUndo) return;
+        undo.push_back (snapshot (proc.getProgression()));
         if (undo.size() > 50) undo.erase (undo.begin());
         redo.clear();
     }
-    void stepHistory (std::vector<std::vector<psy::Chord>>& from, std::vector<std::vector<psy::Chord>>& to)
+    void stepHistory (std::vector<Hist>& from, std::vector<Hist>& to)
     {
         if (from.empty()) return;
-        to.push_back (proc.getProgression());
-        proc.setProgression (from.back()); from.pop_back();
+        to.push_back (snapshot (proc.getProgression()));
+        restore (from.back()); from.pop_back();
         repaint();
     }
 
@@ -1955,6 +2267,14 @@ private:
             const bool smart = proc.param ("progVoicing") == psy::chordplus::VSmart;
             if (smart != lastSmart) { lastSmart = smart; if (page == 1) { resized(); repaint(); } }
         }
+        updateMotionInfo();
+        if (roll)
+        {
+            const auto pr = proc.getProgression();
+            if (rollSel >= (int) pr.size()) rollSel = -1;
+            const auto mt = juce::String::fromUTF8 (rollSel >= 0 && pr[(size_t) rollSel].rest ? "HÖRBAR" : "STUMM");
+            if (muteBtn.getButtonText() != mt) muteBtn.setButtonText (mt);
+        }
         if (drag == DragNone) prevSnapshot = proc.getProgression();
         if (drag != DragNone) return;
         // nur neu zeichnen, wenn sich etwas Sichtbares geändert hat
@@ -1976,8 +2296,8 @@ private:
     juce::ToggleButton pedalBtn { juce::String::fromUTF8 ("Orgelpunkt (Bass bleibt)") };
     juce::TextButton newBtn { juce::String::fromUTF8 ("4 NEUE IDEEN") }, varyBtn { juce::String::fromUTF8 ("VARIIEREN") },
                      undoBtn { juce::String::fromUTF8 ("↶") }, redoBtn { juce::String::fromUTF8 ("↷") },
-                     suggestBtn { juce::String::fromUTF8 ("💡 WAS PASST ALS NÄCHSTES?") }, viewBtn { juce::String::fromUTF8 ("PIANO ROLL") },
-                     libBtn { juce::String::fromUTF8 ("BIBLIOTHEK ▾") }, tabKey { juce::String::fromUTF8 ("TONART") },
+                     suggestBtn { juce::String::fromUTF8 ("💡 WAS PASST ALS NÄCHSTES?") }, suggestDice { juce::String::fromUTF8 ("🎲") }, motionInfoBtn, allDice { juce::String::fromUTF8 ("🎲 ALLES WÜRFELN") }, allUndo { juce::String::fromUTF8 ("↶") }, allRedo { juce::String::fromUTF8 ("↷") }, penBtn { juce::String::fromUTF8 ("✎ STIFT") }, muteBtn { juce::String::fromUTF8 ("STUMM") }, viewBtn { juce::String::fromUTF8 ("PIANO ROLL") },
+                     libBtn { juce::String::fromUTF8 ("BIBLIOTHEK") }, libMoreBtn { juce::String::fromUTF8 ("▾") }, tabKey { juce::String::fromUTF8 ("TONART") },
                      tabExplore { juce::String::fromUTF8 ("EXPLORE") }, tabWheel { juce::String::fromUTF8 ("QUINTENKREIS") },
                      clearBtn { juce::String::fromUTF8 ("LEEREN") }, arrAdd { "+" }, rhyPrev { juce::String::fromUTF8 ("‹") }, rhyNext { juce::String::fromUTF8 ("›") },
                      arpOffBtn { juce::String::fromUTF8 ("ARP AUS") };
@@ -1988,7 +2308,9 @@ private:
     std::array<juce::TextButton, 2> pageBtn;
     MotionBrowser motionBrowser;
     juce::TextButton motionOnBtn { juce::String::fromUTF8 ("MOTION AN") }, motionDice { juce::String::fromUTF8 ("🎲 ZUFALL") },
-                     motionScopeBtn { juce::String::fromUTF8 ("🎲 nur diese Kategorie") };
+                     motionScopeBtn { juce::String::fromUTF8 ("🎲 nur diese Kategorie") },
+                     crDice { juce::String::fromUTF8 ("🎲 NEU VERTEILEN") };
+    juce::Slider crDens { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Slider spreadKnob, colorKnob, widthKnob, smoothKnob, tensionKnob, evolveKnob, chaosKnob;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> knobAtts;
     juce::Rectangle<int> pageBar, pageHint, motionStrip, motionNameRect, vKnobArea, tensionRect, evolveRect, chaosRect;
@@ -2005,10 +2327,40 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> pedalAtt;
     std::array<juce::Rectangle<int>, 4> cardRect {};
     std::vector<juce::Rectangle<int>> blockRects, chipRects;
+    juce::Rectangle<int> crDensLabel;
     juce::Rectangle<int> sec1, sec2, chipsArea, genreRect, darkRect, mutRect, countRect, folgeRect, blocksArea, plusRect, lenInfoRect, expertGap,
                          keysRect, playRect, dragRect, rhythmRect, rhythmSel, transRect, lenRect, changeRect, varRect, voicingRect;
-    std::vector<std::vector<psy::Chord>> undo, redo;
-    bool updating = false, dragStarted = false, roll = false, dropReplace = false;
+    // Rückgängig/Wiederholen auf der Akkordseite: Folge + Spielweise (Motion, Voicing, Längen, Regler)
+    static const std::vector<const char*>& histParams()
+    {
+        static const std::vector<const char*> ids { "progRhythm", "progRhyVar", "progStrum", "progStrumDir", "progMelody", "progMelMode", "progTrans",
+                                                    "progPedal", "progVoicing", "progChaos", "progTension", "progEvolve", "progSpread",
+                                                    "progLenK", "progLenMode", "progLenRand" };
+        return ids;
+    }
+    Hist snapshot (const std::vector<psy::Chord>& prog) const
+    {
+        Hist h; h.prog = prog;
+        for (auto* id : histParams()) h.vals.push_back (proc.apvts.getParameter (id) != nullptr ? proc.apvts.getParameter (id)->getValue() : 0.0f);
+        h.motionName = proc.apvts.state.getProperty ("motionName"); h.motionCat = proc.apvts.state.getProperty ("motionCat");
+        h.motionItem = proc.apvts.state.getProperty ("motionItem"); h.motionCR = proc.apvts.state.getProperty ("motionCallResp");
+        return h;
+    }
+    void restore (const Hist& h)
+    {
+        proc.setProgression (h.prog);
+        const auto& ids = histParams();
+        for (size_t i = 0; i < ids.size() && i < h.vals.size(); ++i)
+            if (auto* prm = proc.apvts.getParameter (ids[i])) if (std::abs (prm->getValue() - h.vals[i]) > 1e-6f) prm->setValueNotifyingHost (h.vals[i]);
+        proc.apvts.state.setProperty ("motionName", h.motionName, nullptr); proc.apvts.state.setProperty ("motionCat", h.motionCat, nullptr);
+        proc.apvts.state.setProperty ("motionItem", h.motionItem, nullptr); proc.apvts.state.setProperty ("motionCallResp", h.motionCR, nullptr);
+        motionBrowser.curCat = (int) h.motionCat; motionBrowser.curItem = (int) h.motionItem; motionBrowser.repaint();
+        resized();
+    }
+    std::vector<Hist> undo, redo;
+    bool suppressUndo = false;
+    bool updating = false, dragStarted = false, roll = false, dropReplace = false, rollPen = false;
+    int rollSel = -1;
     DragMode drag = DragNone;
     int dragIdx = -1, dropIndex = -1, hoverIdx = -1;
     double pxPerBeat = 1.0, resizeStartBeats = 4.0;

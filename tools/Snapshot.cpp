@@ -487,6 +487,90 @@ static int runMidiTests()
             check (r.ons > 0 && anyLess, "Lead: Velocity unveraendert (nicht auf 100 % gesetzt)");
         }
     }
+    {   // 11.12. abends: Akkorde starten sofort mit der Note (auch knapp vor dem Raster und mitten im Akkord), Pausen, 64 Akkorde
+        auto firstOn = [&] (double noteBeat, int rhythm, std::vector<psy::Chord> prog, double& atBeat) -> int
+        {
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
+            TestPlayHead ph; ph.bpm = 140.0; p.setPlayHead (&ph);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            p.setProgression (prog);
+            p.setParamIndex ("progRhythm", rhythm);
+            const double spb = 48000.0 * 60.0 / ph.bpm;
+            const int64_t s0 = (int64_t) std::llround (noteBeat * spb);
+            int ons = 0; atBeat = -1.0;
+            for (int b = 0; b < 300; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 512);
+                juce::MidiBuffer midi;
+                if (s0 >= ph.samples && s0 < ph.samples + 512) midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), (int) (s0 - ph.samples));
+                p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                    if (meta.getMessage().isNoteOn() && meta.getMessage().getNoteNumber() != 57)
+                    {
+                        if (atBeat < 0.0) atBeat = (double) (ph.samples + meta.samplePosition) / spb;
+                        ++ons;
+                    }
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            return ons;
+        };
+        double at = 0.0;
+        firstOn (4.0 - 20.0 / (48000.0 * 60.0 / 140.0), psy::harmony::Pad, { { 9, true, 0, 0, 2, true }, { 5, false, 0, 0, 2, true } }, at);
+        check (at >= 0.0 && at < 4.05, "Akkorde: Note 20 Samples vor dem Takt -> Akkord sofort (nicht erst im naechsten Takt)");
+        firstOn (5.5, psy::harmony::Pad, { { 9, true, 0, 0, 4, true }, { 5, false, 0, 0, 4, true } }, at);
+        std::printf ("      Start 5.5: erster Akkordton bei Beat %.3f\n", at);
+        check (at >= 0.0 && at < 5.6, "Akkorde: Start mitten im Akkord (Flaeche) -> klingt sofort");
+        firstOn (6.1, psy::harmony::PsyStabs, { { 9, true, 0, 0, 2, true } }, at);
+        check (at >= 0.0 && at < 6.8, "Akkorde: Start mitten im Takt (Stabs) -> naechster Stab, kein Warten auf den Takt");
+        // Pause: im Clip keine Noten waehrend der Pause
+        {
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            psy::Chord a { 9, true, 0, 0, 2, true }, r = a, f { 5, false, 0, 0, 2, true };
+            r.rest = true;
+            p.setProgression ({ a, r, f });
+            check (p.getProgression().size() == 3 && p.getProgression()[1].rest, "Pause: wird gespeichert (Folge mit Pause)");
+            const auto back = FractalKeysProcessor::progressionFromString (FractalKeysProcessor::progressionToString (p.getProgression()));
+            check (back.size() == 3 && back[1].rest && ! back[0].rest, "Pause: Projekt speichern/laden behaelt die Pause");
+            const auto file = p.writeMidiFile();
+            juce::FileInputStream in (file); juce::MidiFile mf; mf.readFrom (in); mf.convertTimestampTicksToSeconds();
+            int inRest = 0, total = 0;
+            const double tpq = 960.0;
+            juce::FileInputStream in2 (file); juce::MidiFile mt; mt.readFrom (in2);
+            for (int t = 0; t < mt.getNumTracks(); ++t)
+                for (auto* e : *mt.getTrack (t))
+                    if (e->message.isNoteOn())
+                    {
+                        ++total;
+                        const double beat = e->message.getTimeStamp() / tpq;
+                        if (std::fmod (beat, 12.0) >= 4.0 - 1e-6 && std::fmod (beat, 12.0) < 8.0 - 1e-6) ++inRest;
+                    }
+            check (total > 0 && inRest == 0, "Pause: im MIDI-Clip ist der Pausen-Takt still");
+        }
+        {
+            FractalKeysProcessor p; fresh (p);
+            std::vector<psy::Chord> many;
+            for (int i = 0; i < 40; ++i) many.push_back ({ (i * 5) % 12, (i % 2) == 0 });
+            p.setProgression (many);
+            check (p.getProgression().size() == 40, "Folge: mehr als 16 Akkorde moeglich (40 gespeichert)");
+        }
+        {
+            const auto hs = psy::harmony::hits (psy::harmony::RCallStab, 4.0, 3, 1u);
+            check (hs.size() == 1 && hs[0].start == 0.0, "Frage & Antwort: genau ein Stab am Akkord-Anfang");
+        }
+        {
+            const auto& all = psy::library::factoryPresets();
+            int emptyGenres = 0;
+            for (auto* g : psy::library::chordGenres())
+            {
+                bool any = false;
+                for (auto& pr : all) any = any || (pr.genre == g && pr.kind != psy::library::KMelody);
+                if (! any) ++emptyGenres;
+            }
+            check (all.size() >= 100 && emptyGenres == 0, "Bibliothek: ueber 100 Werks-Eintraege, kein leeres Akkord-Genre");
+        }
+    }
     {   // 11.12.: Standard „Velocity fest 100“ – Bassline und Akkorde im MIDI-Clip alle mit Velocity 100
         for (int what = 0; what < 2; ++what)
         {
@@ -1992,7 +2076,8 @@ static int runMidiTests()
         check (movement (smart) <= movement (std0), "Voicing Intelligent: nicht mehr Bewegung als die Standard-Stimmfuehrung");
         check (mean (bright) - mean (dark) >= 8.0, "Voicing Intelligent: Farbe hell liegt deutlich hoeher als dunkel");
         // Live = Export: Akkord 2 der zweiten Runde wie im Export-Weg (smartChordNotes)
-        check (smart.size() > 5 && smart[5] == exp1, "Voicing Intelligent: live (2. Runde) = Export/Ziehen");
+        // 11.12.: der erste Akkord klingt jetzt sofort mit der Taste (vorher blieb er stumm) -> derselbe Akkord der 2. Runde steht eine Stelle später
+        check (smart.size() > 6 && smart[6] == exp1, "Voicing Intelligent: live (2. Runde) = Export/Ziehen");
     }
     // ---------------- Akkordfolge wie in Ableton: Transport steht, Taste E3 drücken/loslassen, Blockgrößen 64..1024 ----------------
     {
@@ -2601,6 +2686,7 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--hoertest") return runHoertest (argc > 2 ? juce::String (argv[2]) : juce::String ("hoertest"));
     if (argc > 1 && juce::String (argv[1]) == "--platform") return runPlatformCheck();
     if (argc > 1 && juce::String (argv[1]) == "--midi") return runMidiTests() == 0 ? 0 : 1;   // nur die MIDI-Tests (ohne Screenshots)
+
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 

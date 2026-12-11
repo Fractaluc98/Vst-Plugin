@@ -204,7 +204,7 @@ public:
         tb (loadBtn, "LADEN", juce::Colour (0xff2b6e3a));
         closeBtn.getProperties().set ("role", "danger");   // D3: Rollen statt Einzelfarben (Hardware-Skin)
         loadBtn.getProperties().set ("role", "primary");
-        loadBtn.onClick = [this] { loadSelected(); };
+        loadBtn.onClick = [this] { loadAndClose(); };
         tb (prevBtn, "<", Design::C::raised);
         tb (nextBtn, ">", Design::C::raised);
         prevBtn.onClick = [this] { step (-1); };
@@ -307,6 +307,12 @@ public:
     void resized() override
     {
         panel = getLocalBounds().withSizeKeepingCentre (std::min (getWidth() - 20, 900), std::min (getHeight() - 20, 600));
+        {
+            // verschiebbar: an der Titelzeile ziehen (bleibt im Fenster)
+            const int mx = (getWidth() - panel.getWidth()) / 2, my = (getHeight() - panel.getHeight()) / 2;
+            dragOff.x = juce::jlimit (-mx, mx, dragOff.x); dragOff.y = juce::jlimit (-my, my, dragOff.y);
+            panel.translate (dragOff.x, dragOff.y);
+        }
         auto r = panel.reduced (14, 10);
         auto top = r.removeFromTop (24);
         closeBtn.setBounds (top.removeFromRight (30));
@@ -354,7 +360,20 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (! panel.contains (e.getPosition())) { proc.libPreviewStop(); if (onClose) onClose(); }
+        dragging = false;
+        if (! panel.contains (e.getPosition())) { proc.libPreviewStop(); if (onClose) onClose(); return; }
+        if (e.getPosition().y < panel.getY() + 34) { dragging = true; dragStart = dragOff; }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! dragging) return;
+        dragOff = dragStart + e.getOffsetFromDragStart();
+        resized(); repaint();
+    }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (panel.contains (e.getPosition()) && e.getPosition().y < panel.getY() + 34 ? juce::MouseCursor::DraggingHandCursor
+                                                                                                 : juce::MouseCursor::NormalCursor);
     }
 
 private:
@@ -382,7 +401,7 @@ private:
         g.drawText (p.factory ? kind : kind + juce::String::fromUTF8 (" · eigen"), w - 66, 0, 64, h, juce::Justification::centredLeft, true);
     }
     void selectedRowsChanged (int) override { showDetail(); }
-    void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { loadSelected(); }
+    void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { loadAndClose(); }
 
     const psy::library::Preset* selected() const
     {
@@ -406,9 +425,12 @@ private:
         {
             genreBox.clear (juce::dontSendNotification);
             genreBox.addItem (juce::String::fromUTF8 ("Alle Genres"), 1);
+            // nur Genres, die in dieser Liste auch Einträge haben (keine leeren Ordner)
             juce::StringArray gs;
-            for (auto* x : (list == 0 ? psy::library::melodyGenres() : psy::library::chordGenres())) gs.addIfNotAlreadyThere (juce::String::fromUTF8 (x));
-            for (auto& p : all) gs.addIfNotAlreadyThere (juce::String::fromUTF8 (p.genre.c_str()));
+            psy::library::Filter lf; lf.list = list;
+            auto has = [&] (const std::string& g) { for (auto& p : all) if (p.genre == g && psy::library::matches (p, lf, false)) return true; return false; };
+            for (auto* x : (list == 0 ? psy::library::melodyGenres() : psy::library::chordGenres())) if (has (x)) gs.addIfNotAlreadyThere (juce::String::fromUTF8 (x));
+            for (auto& p : all) if (psy::library::matches (p, lf, false)) gs.addIfNotAlreadyThere (juce::String::fromUTF8 (p.genre.c_str()));
             genreBox.addItemList (gs, 2);
             genreBox.setSelectedItemIndex (0, juce::dontSendNotification);
             lastList = list;
@@ -470,6 +492,14 @@ private:
                                                  ts[juce::jlimit (0, 2, tempoBox.getSelectedItemIndex())]);
         status.setText (msg, juce::dontSendNotification);
         if (onInfo) onInfo (msg);
+    }
+
+    void loadAndClose()
+    {
+        if (selected() == nullptr) return;
+        loadSelected();
+        proc.libPreviewStop();
+        if (onClose) onClose();   // nach „Laden“ zurück zur Folge
     }
 
     void step (int dir)
@@ -558,6 +588,8 @@ private:
     int list = 0, lastList = -1;
     bool lastPlaying = false;
     juce::Rectangle<int> panel;
+    juce::Point<int> dragOff, dragStart;
+    bool dragging = false;
     juce::TextButton tabMel, tabChd, closeBtn, playBtn, favBtn, loadBtn, prevBtn, nextBtn, importBtn, saveBtn, folderBtn;
     fk::StepComboBox genreBox, keyBox, bpmBox, moodBox, whatBox, keyModeBox, octBox, tempoBox;
     juce::Label lWhat, lKey, lOct, lTempo, status, detail;

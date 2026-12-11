@@ -140,6 +140,7 @@ public:
     void setProgressionRt (const std::vector<psy::Chord>& prog);
     juce::String progressionString() const;
     static std::vector<psy::Chord> progressionFromString (const juce::String& t);
+    static juce::String progressionToString (const std::vector<psy::Chord>& prog);   // gleiches Format wie progressionString()
     psy::harmony::RandomSettings chordRandomSettings() const;
     std::vector<psy::Chord> makeNewProgression (const std::vector<psy::Chord>& current, std::mt19937& rng, juce::String* label);
     juce::String randomProgression();        // RANDOM-Knopf (Message-Thread)
@@ -398,7 +399,8 @@ public:
     void cRestore();
     std::vector<std::vector<int>> cVoicings (int i) const;   // Lagen (inkl. Bass) wie beim Vorhören/Export
     std::vector<std::vector<int>> voicingsFor (const std::vector<psy::Chord>& chords) const;   // Lagen mit Bass, für Anzeige/Vorhören
-    void auditionChords (const std::vector<psy::Chord>& chords, double beatsEach);              // einmal anhören (MIDI-Ausgang + Vorhören)
+    void auditionChords (const std::vector<psy::Chord>& chords, double beatsEach);
+    std::atomic<double> hostLoopBeats { 0.0 };   // Länge des DAW-Loops (Cycle) in Vierteln, 0 = kein Loop aktiv
     std::array<std::atomic<uint32_t>, 4> uiNotes {};   // nur Anzeige: gerade klingende Töne (Bit je MIDI-Note)
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
@@ -570,7 +572,7 @@ private:
     double arpBarAnchor = 0.0;
     std::vector<int> journeyNotes;      // was die Stern-Reise gerade "hält" (Quelle für den Arp)
     bool arpRunning = false;
-    static constexpr int maxProg = 16;
+    static constexpr int maxProg = 64;   // 11.12.: bis 64 Akkorde (Arrangement bis 64 Takte im Clip)
     std::array<std::atomic<int>, maxProg> progData {};
     std::array<std::array<std::atomic<int>, 8>, maxProg> progNoteData {};   // eigene Töne pro Akkord (Piano Roll)
     std::array<std::atomic<int>, maxProg> progNoteN {};
@@ -578,6 +580,7 @@ private:
     int progIndex = 0;
     double progStartBeat = 0.0, progNextBeat = 0.0, progAutoStart = 0.0;
     bool progRunning = false;
+    bool progCatchUp = false;   // Start mitten im Akkord/kurz neben dem Raster: laufende Anschläge sofort nachholen
     int progLastIdx = -1, progSongStep = 0;
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)

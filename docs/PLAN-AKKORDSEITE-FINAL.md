@@ -180,7 +180,7 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - Tests: alle MIDI-Tests bestanden (lokal), dazu 2 neue Tests „Velocity fest 100“ (Bassline- und Akkord-Clip).
 - Offen: Vorhören von Melodie-Motions nur über den Rhythmus angenähert; Instrument laden auf Windows noch ungetestet.
 
-## Liste nächste Runde (11.12. abends, gesammelt per Sprache – noch NICHT freigegeben)
+## Liste Runde 11.12. abends (freigegeben mit „los“, umgesetzt – siehe unten)
 
 1. Fehler: Clip mit langer Note startet → Akkorde setzen erst ab dem nächsten Takt ein. Sollen sofort mit der Note starten.
 2. Neue Motion „Frage & Antwort“ (Seite SPIELEN): wenige Akkord-Stabs im Loop, dazwischen Stille, die Akkorde antworten einander; Loop-Länge aus Cubase, Würfel verteilt neu, Regler „Dichte“ (2 … 6 Stabs).
@@ -199,3 +199,24 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 15. DIALOG „Gegenstimmen live“: rein visuelle Animation (fliegende Noten/Grain Cloud, fraktale Muster, Stil wie die fliegenden Würfel), reagiert aufs Spiel; keine Klang-/Funktionsänderung.
 
 Für später gemerkt: Melodie-Ideen-Karten als Startpunkte für die Auto-Melodie (oder Ideen-Ansicht ganz weg).
+
+## Stand der Umsetzung (11.12. abends)
+
+1. Akkord-Start: Start wird auf das 16tel gelegt, auf dem die Note liegt (knapp daneben = dieses 16tel, sonst das nächste). Vorher wurde abgerundet und der erste Akkord blieb bis zum nächsten Akkord stumm. Test: Note 20 Samples vor dem Takt, Start mitten im Takt.
+2. Motion-Kategorie „Frage & Antwort“ (3 Motions, neuer Rhythmus „Einzelner Stab“): verteilt 2–6 Akkorde der eigenen Folge über den DAW-Loop (Cycle; ohne Loop 8 Takte), Rest = Pausen-Blöcke. Regler „Dichte“, „🎲 NEU VERTEILEN“.
+3. Vorhören einer Melodie-Motion spielt die echte Melodie (gleicher Algorithmus wie live) über die ersten zwei Akkorde.
+4. Seite FOLGE: Feld „▶ Spielweise: …“ in der Arrangement-Zeile, Klick = Seite SPIELEN.
+5. BIBLIOTHEK öffnet direkt das Fenster (▾ daneben = Favoriten/Stimmung/Variationen/Verwandeln), Fenster an der Titelzeile verschiebbar, LADEN/Doppelklick schließt es.
+6. Bibliothek: 70+ neue eigene Akkordfolgen (u. a. Hi-Tech/Darkpsy, Forest, Progressive, Techno, Melodic Techno, Trance, Reggae, Jazz, Pop, Rock) und 29 Melodien (Psy, Hi-Tech, Arpeggios, Motive, Experimental …); Genre-Liste zeigt nur Ordner mit Einträgen. Datei core/ChordLibraryGen.h.
+7. 🎲 neben „Was passt als Nächstes?“ (45 % sicher, 45 % farbig, 10 % mutig).
+8. Folge: bis 32 Akkorde pro Abschnitt, Clip/Arrangement bis 64 Akkorde (maxProg 64, HarmonyContext 64).
+9. Alle Ein/Aus-Schalter als Apple-Schalter (ToggleButtons in beiden LookAndFeels, ARP-Schalter unten, ARP/STIMMEN/DIALOG-Power, MOTION AN).
+10. Regler heißen Mood / Surprise / Tension.
+11. Piano Roll: „✎ STIFT“ (nur dann wird gezeichnet), ohne Stift Akkord anklicken = auswählen (gelb), „STUMM“ macht ihn zur Pause. Offen: Noten mit eigener Länge/Rhythmus im 16tel-Raster (das Modell kennt pro Akkord nur Tonhöhen).
+12. Pausen-Blöcke (Chord.rest, Bit 19 im gespeicherten Wert): Rechtsklick „Stumm schalten“/„Pause danach einfügen“, „+“-Menü „Pause“. Live und Clip still.
+13. „🎲 ALLES WÜRFELN“ oben (Folge, Länge, Motion, Voicing) mit ↶ ↷.
+14. Rückgängig/Wiederholen der Akkordseite merkt jetzt Folge + Spielweise (Motion, Voicing, Längen, Regler). Generator hatte schon ↶ ↷.
+15. DIALOG „Gegenstimme live“: Fraktal-Mandala + fliegende Noten/Körner/Würfel (nur Anzeige).
+
+Tests: alle MIDI-Tests bestanden, neu: Akkord-Start (3), Pause (3), 40 Akkorde, Frage-&-Antwort-Stab, Bibliothek ohne leere Genres. Voicing-Test zählt jetzt ab dem ersten (jetzt hörbaren) Akkord.
+REGDUMP: Akkord-Zeilen ändern sich (erster Akkord klingt jetzt), Referenz war schon seit der letzten Runde nicht mehr aktuell.

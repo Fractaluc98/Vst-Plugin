@@ -54,8 +54,10 @@ inline const std::vector<const char*>& melodyGenres()
 }
 inline const std::vector<const char*>& chordGenres()
 {
-    static const std::vector<const char*> g { "Einzelne Akkorde", "Chord Progressions", "Psytrance Chords", "Dark Chords", "Cinematic Chords",
-                                              "Emotional Chords", "Experimental Chords", "Complex Harmonies", "Arpeggiated Chords", "Extended Chords" };
+    static const std::vector<const char*> g { "Einzelne Akkorde", "Chord Progressions", "Psytrance Chords", "Hi-Tech / Darkpsy", "Forest Psytrance",
+                                              "Progressive Psytrance", "Techno", "Melodic Techno", "Trance", "Reggae", "Jazz", "Pop", "Rock",
+                                              "Dark Chords", "Cinematic Chords", "Emotional Chords", "Experimental Chords", "Complex Harmonies",
+                                              "Arpeggiated Chords", "Extended Chords" };
     return g;
 }
 inline const std::vector<const char*>& moodNames()
@@ -94,6 +96,10 @@ inline std::vector<LNote> grid (std::initializer_list<int> notes, float vel = 0.
 inline Chord mk (int root, bool minor, int kind = 0, int ext = 0) { Chord c; c.root = root; c.minor = minor; c.kind = kind; c.ext = ext; return c; }
 inline LChord lc (Chord c, double beats) { c.len = chordplus::codeForBeats (beats); return { c, beats }; }
 
+} // namespace psy::library
+#include "ChordLibraryGen.h"
+namespace psy::library
+{
 // ---------------------------------------------------------------- Werks-Presets
 // Alle Melodien und Akkordfolgen sind eigene Kompositionen für FractalKeys (bzw. gemeinfreie Volksweisen).
 inline const std::vector<Preset>& factoryPresets()
@@ -199,6 +205,7 @@ inline const std::vector<Preset>& factoryPresets()
             x.melody = line ({ { 69, 8 }, { 74, 8 },  { 72, 4 }, { 69, 4 }, { 65, 8 },  { 70, 6 }, { 69, 2 }, { 65, 8 },  { 67, 4 }, { 64, 4 }, { 72, 8 } });
             v.push_back (x);
         }
+        gen::appendGenerated (v);   // 11.12.: viele weitere eigene Folgen und Melodien, für alle Genres
         return v;
     }();
     return p;

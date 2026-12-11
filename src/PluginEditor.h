@@ -283,6 +283,13 @@ public:
         const auto c = on ? col : juce::Colour (0xff4a5270);
         if (icon)
         {
+            // Ein/Aus im Apple-Stil (statt Power-Symbol)
+            Design::drawSwitch (g, r, on, 1.0f, over, true);
+            juce::ignoreUnused (down);
+            return;
+        }
+        if (false)
+        {
             const float d = std::min (r.getWidth(), r.getHeight());
             auto cr = r.withSizeKeepingCentre (d, d);
             if (on) { g.setColour (col.withAlpha (0.25f)); g.fillEllipse (cr.expanded (3.0f)); }

@@ -198,13 +198,15 @@ struct Chord
 {
     int root = 0; bool minor = false;
     int kind = 0, ext = 0, len = 0; bool locked = false; int bass = -1;
+    bool rest = false;   // Pause (leerer Platzhalter): spielt nichts, hat nur eine Länge
     // eigene Töne (Piano Roll, „von Hand“): nNotes > 0 -> genau diese MIDI-Noten statt des Voicings (pack() speichert sie nicht)
     std::array<int8_t, 8> notes {}; int nNotes = 0;
     // kompakt speichern (alte Projekte: nur root*2+minor -> gleiches Ergebnis)
     int pack() const
     {
         return posMod (root, 12) * 2 + (minor ? 1 : 0) + (std::clamp (kind, 0, 7) << 5) + (std::clamp (ext, 0, 3) << 8)
-               + (std::clamp (len, 0, 7) << 10) + ((locked ? 1 : 0) << 13) + ((bass < 0 ? 0 : posMod (bass, 12) + 1) << 14);
+               + (std::clamp (len, 0, 7) << 10) + ((locked ? 1 : 0) << 13) + ((bass < 0 ? 0 : posMod (bass, 12) + 1) << 14)
+               + ((rest ? 1 : 0) << 19);
     }
     static Chord unpack (int v)
     {
@@ -212,9 +214,11 @@ struct Chord
         c.root = (v & 31) / 2; c.minor = (v & 1) == 1;
         c.kind = (v >> 5) & 7; c.ext = (v >> 8) & 3; c.len = (v >> 10) & 7; c.locked = ((v >> 13) & 1) == 1;
         const int b = (v >> 14) & 31; c.bass = b == 0 ? -1 : b - 1;
+        c.rest = ((v >> 19) & 1) == 1;
         return c;
     }
-    bool sameHarmony (const Chord& o) const { return root == o.root && minor == o.minor && kind == o.kind && ext == o.ext; }
+    bool sameHarmony (const Chord& o) const { return root == o.root && minor == o.minor && kind == o.kind && ext == o.ext && rest == o.rest; }
+    bool isRest() const { return rest; }
 };
 
 // Intervalle über dem Grundton
@@ -249,6 +253,7 @@ inline std::vector<int> chordNotes (const Chord& c, int baseNote)
 
 inline std::string chordName (const Chord& c)
 {
+    if (c.rest) return "Pause";
     static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     std::string n = names[posMod (c.root, 12)];
     switch (c.kind)

@@ -1416,7 +1416,12 @@ class DialogView : public juce::Component
 {
 public:
     explicit DialogView (FractalKeysProcessor& p) : proc (p) {}
-    void tick() { phase += 0.033f; if (isShowing()) repaint(); }
+    void tick()
+    {
+        phase += 0.033f;
+        if (proc.param ("dlgMode") == 2) tickParticles();
+        if (isShowing()) repaint();
+    }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
@@ -1506,13 +1511,15 @@ public:
 
         if (mode == 2)
         {
-            g.setFont (juce::FontOptions (13.0f));
-            g.setColour (dimC);
-            g.drawFittedText (juce::String::fromUTF8 ("Spiel eine Note oder eine Melodie – eine zweite Stimme läuft im eingestellten Tempo in Gegenbewegung "
-                                                      "(Terzen, Sexten, Quinten). Mit Chaos wird sie freier."),
-                              area.reduced (40.0f).toNearestInt(), juce::Justification::centred, 3);
-            const int n = proc.lastOutputNote.load();
-            if (n >= 0) glowDot (g, area.getCentre().translated (0.0f, 60.0f), 8.0f + 2.0f * std::sin (phase * 6.0f), juce::Colour (0xff9b7bff), 1.3f);
+            // rein visuell: fraktale Muster und fliegende Noten/Körner, die auf das Gespielte reagieren (Klang unverändert)
+            paintFractal (g, area, chaos);
+            paintParticles (g);
+            g.setFont (juce::FontOptions (activity > 0.05f ? 11.0f : 13.0f));
+            g.setColour (dimC.withAlpha (activity > 0.05f ? 0.55f : 1.0f));
+            const auto hint = juce::String::fromUTF8 ("Spiel eine Note oder eine Melodie – eine zweite Stimme läuft im eingestellten Tempo in Gegenbewegung "
+                                                      "(Terzen, Sexten, Quinten). Mit Chaos wird sie freier.");
+            if (activity > 0.05f) g.drawFittedText (hint, area.removeFromBottom (30.0f).toNearestInt(), juce::Justification::centred, 2);
+            else g.drawFittedText (hint, area.reduced (40.0f).toNearestInt(), juce::Justification::centred, 3);
             return;
         }
 
@@ -1568,6 +1575,104 @@ public:
 
 private:
     FractalKeysProcessor& proc;
+    // ---------------- Gegenstimme live: Animation (nur Anzeige)
+    struct Particle { float x, y, vx, vy, life, size, rot, spin; int note, kind; };
+    std::vector<Particle> parts;
+    std::array<uint32_t, 4> lastMask {};
+    float activity = 0.0f;
+    uint32_t prng = 12345u;
+    float frand() { prng = prng * 1664525u + 1013904223u; return (float) (prng >> 8) / 16777216.0f; }
+    static juce::Colour noteColour (int note) { return juce::Colour::fromHSV ((float) psy::posMod (note, 12) / 12.0f, 0.55f, 1.0f, 1.0f); }
+    void tickParticles()
+    {
+        const auto area = getLocalBounds().toFloat().reduced (16.0f, 34.0f);
+        const auto c = area.getCentre();
+        int sounding = 0;
+        for (int w = 0; w < 4; ++w)
+        {
+            const uint32_t m = proc.uiNotes[(size_t) w].load (std::memory_order_relaxed);
+            const uint32_t fresh = m & ~lastMask[(size_t) w];
+            lastMask[(size_t) w] = m;
+            for (int b = 0; b < 32; ++b)
+            {
+                if ((m >> b) & 1u) ++sounding;
+                if (((fresh >> b) & 1u) == 0u) continue;
+                // neue Note: Ausbruch entlang einer Goldener-Winkel-Spirale (fraktale Blüte)
+                const int note = w * 32 + b;
+                const float base = frand() * juce::MathConstants<float>::twoPi;
+                for (int k = 0; k < 14 && parts.size() < 400; ++k)
+                {
+                    const float a = base + (float) k * 2.39996f;
+                    const float sp = 1.2f + 0.25f * (float) k + frand() * 1.5f;
+                    parts.push_back ({ c.x, c.y, std::cos (a) * sp, std::sin (a) * sp, 1.0f, 2.0f + frand() * 3.0f,
+                                       frand() * 6.28f, (frand() - 0.5f) * 0.3f, note, k % 3 });
+                }
+            }
+        }
+        // solange Töne klingen: feiner Körnerstrom (wie eine Grain Cloud)
+        for (int k = 0; k < std::min (4, sounding * 2) && parts.size() < 400; ++k)
+        {
+            const float a = frand() * juce::MathConstants<float>::twoPi, sp = 0.5f + frand() * 2.0f;
+            parts.push_back ({ c.x + std::cos (a) * 20.0f, c.y + std::sin (a) * 20.0f, std::cos (a) * sp, std::sin (a) * sp, 0.8f, 1.2f + frand() * 1.6f,
+                               0.0f, 0.0f, proc.lastOutputNote.load(), 1 });
+        }
+        activity = juce::jlimit (0.0f, 1.0f, activity * 0.94f + (sounding > 0 ? 0.08f : 0.0f));
+        for (auto& p : parts)
+        {
+            // leichte Wirbel um die Mitte (spiralförmig), langsam ausblenden
+            const float dx = p.x - c.x, dy = p.y - c.y;
+            p.vx += -dy * 0.0009f; p.vy += dx * 0.0009f;
+            p.x += p.vx; p.y += p.vy; p.rot += p.spin;
+            p.life -= p.kind == 1 ? 0.018f : 0.012f;
+        }
+        parts.erase (std::remove_if (parts.begin(), parts.end(), [&] (const Particle& p) { return p.life <= 0.0f || ! area.expanded (40.0f).contains (p.x, p.y); }), parts.end());
+    }
+    void branch (juce::Graphics& g, juce::Point<float> p, float ang, float len, int depth, float spread, juce::Colour col)
+    {
+        if (depth <= 0 || len < 2.0f) return;
+        const juce::Point<float> q (p.x + std::cos (ang) * len, p.y + std::sin (ang) * len);
+        g.setColour (col.withMultipliedAlpha (0.25f + 0.12f * (float) depth));
+        g.drawLine (p.x, p.y, q.x, q.y, 0.5f + 0.35f * (float) depth);
+        branch (g, q, ang - spread, len * 0.68f, depth - 1, spread, col);
+        branch (g, q, ang + spread, len * 0.68f, depth - 1, spread, col);
+    }
+    void paintFractal (juce::Graphics& g, juce::Rectangle<float> area, float chaos)
+    {
+        const auto c = area.getCentre();
+        const float a = 0.12f + 0.55f * activity;
+        const int arms = 6;
+        const float len = std::min (area.getWidth(), area.getHeight()) * (0.13f + 0.05f * activity);
+        const float spread = 0.42f + 0.25f * std::sin (phase * 0.7f) + 0.3f * chaos;
+        const auto col = noteColour (std::max (0, proc.lastOutputNote.load())).withAlpha (a);
+        for (int i = 0; i < arms; ++i)
+            branch (g, c, phase * 0.25f + (float) i * juce::MathConstants<float>::twoPi / (float) arms, len, 5, spread, col);
+        // Mandala-Ringe
+        for (int k = 1; k <= 3; ++k)
+        {
+            const float rr = len * (0.6f + 0.55f * (float) k) * (1.0f + 0.04f * std::sin (phase * 2.0f + (float) k));
+            g.setColour (col.withMultipliedAlpha (0.35f));
+            g.drawEllipse (c.x - rr, c.y - rr, rr * 2.0f, rr * 2.0f, 0.7f);
+        }
+    }
+    void paintParticles (juce::Graphics& g)
+    {
+        for (auto& p : parts)
+        {
+            const auto col = noteColour (p.note).withAlpha (juce::jlimit (0.0f, 1.0f, p.life));
+            if (p.kind == 1) { ArpLook::glowDot (g, { p.x, p.y }, p.size, col, p.life); continue; }
+            if (p.kind == 2)
+            {
+                // kleiner Würfel
+                juce::Path d; d.addRoundedRectangle (-p.size * 1.6f, -p.size * 1.6f, p.size * 3.2f, p.size * 3.2f, 1.5f);
+                g.setColour (col.withMultipliedAlpha (0.8f));
+                g.fillPath (d, juce::AffineTransform::rotation (p.rot).translated (p.x, p.y));
+                continue;
+            }
+            g.setColour (col);
+            g.setFont (juce::FontOptions (9.0f + p.size * 2.5f, juce::Font::bold));
+            g.drawText (juce::String::fromUTF8 (p.note % 2 == 0 ? "♪" : "♫"), juce::Rectangle<float> (p.x - 12.0f, p.y - 12.0f, 24.0f, 24.0f), juce::Justification::centred);
+        }
+    }
     float phase = 0.0f, laneH = 40.0f, lanesTop = 0.0f;
 };
 

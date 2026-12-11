@@ -18,7 +18,7 @@
 
 namespace psy::hctx
 {
-constexpr int kMaxSpans = 16;   // = maxProg im Processor
+constexpr int kMaxSpans = 64;   // = maxProg im Processor
 
 struct Span
 {

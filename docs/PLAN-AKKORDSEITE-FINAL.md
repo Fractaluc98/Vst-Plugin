@@ -118,5 +118,6 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 ## Liste für die nächste Runde (gesammelt, noch nicht gebaut)
 - **Velocity:** Standard ist bei allen Noten (Bassline, Lead, Akkorde, Arps, MIDI-Clips) Velocity 100, wie in Cubase.
   - Optional lässt sich Groove/Zufall zuschalten, dann kommt die Dynamik wie bisher zurück.
-  - Umsetzung zentral am Velocity-Ausgang (live und `masterVelocity` für Exporte). Generatoren und Bassline-Presets bleiben unverändert.
+  - Ausdrücklich gewünscht: Auch geladene Bassline-Presets spielen automatisch mit 100.
+  - Umsetzung zentral am Velocity-Ausgang (live und `masterVelocity` für Exporte). Damit kommt auch alles aus den Bassline-Presets mit 100 heraus, ohne die Preset-Daten anzufassen.
 - **Akkordseite:** Lucas ist noch nicht zufrieden (nicht so übersichtlich wie Scaler 3). Nächster Schritt: Screenshot der Seite, Bereich für Bereich durchgehen, Störpunkte sammeln.

@@ -4139,6 +4139,7 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             for (auto& r : chordPanels) r = {};
             panelChords = {};
             chordLowRect = {};
+            dragBox.setVisible (false);   // die einfache Ansicht hat ihr eigenes Ziehfeld
             chordSimpleView->setBounds (area);
             chordSimpleView->setVisible (true);
             front (chordSimpleView.get());
@@ -4387,6 +4388,14 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             chordExpertBtn.setBounds (bottom.removeFromLeft (92).reduced (0, 1));
             chordExpertBtn.setToggleState (chordExpert, juce::dontSendNotification);
             wheelToggle.setBounds (bottom.withSizeKeepingCentre (120, 24));
+            if (chordExpert)
+            {
+                // Experte: ganze Akkordfolge als MIDI-Clip in die DAW ziehen (wie auf der einfachen Seite)
+                dragBox.setBounds (r.removeFromBottom (50));
+                r.removeFromBottom (4);
+                dragBox.setVisible (true);
+                front (&dragBox);
+            }
             chordWheel.setBounds (r);
             chordExpertBtn.setVisible (true);
             front (&chordExpertBtn);

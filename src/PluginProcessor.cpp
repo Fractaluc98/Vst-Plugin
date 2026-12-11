@@ -4239,7 +4239,17 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     }
     else if (arpExport)
     {
-        notes = renderArp (4.0 * loops, seed);   // 1 Takt pro Wiederholung
+        double arpBeats = 4.0 * loops;           // 1 Takt pro Wiederholung
+        if (progressionActive())
+        {
+            // Akkordfolge: immer die ganze Folge (auch länger als 4 Takte), auf volle Durchläufe aufgerundet
+            std::array<double, maxProg> lens {};
+            const int nl = psy::chordplus::computeLens (getProgression(), lenSettings(), 0, lens);
+            double folge = 0.0;
+            for (int i = 0; i < nl; ++i) folge += lens[(size_t) i];
+            if (folge > 1e-6) arpBeats = std::max (folge, std::ceil (arpBeats / folge - 1e-9) * folge);
+        }
+        notes = renderArp (arpBeats, seed);
         unitBeats = 1.0;                         // Arp-Noten sind schon in Vierteln
     }
     else if (evolve)
@@ -6354,6 +6364,55 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
              (++k >= nl ? (k = 0, nl = std::max (1, psy::chordplus::computeLens (progv, ls, ++cyc, lens))) : 0), L = lens[(size_t) k])
         {
             const auto chord = progressionChordNotes (idx, transpose);
+            if (! arp && param ("progRhythm") != psy::harmony::Pad)
+            {
+                // Rhythmus wie live (runProgression): gleiche Anschläge, Variation, Chaos, Strum und Orgelpunkt/Trance-Gate
+                const double strumStep = 0.0625 * (double) value ("progStrum");
+                const int strumDir = param ("progStrumDir");
+                const float chaos = value ("progChaos");
+                const uint32_t rseed = (uint32_t) cyc * 131u + (uint32_t) k * 7u + 1u;
+                const auto hitList = psy::harmony::varyHits (psy::harmony::hits (param ("progRhythm"), L, (int) chord.size(), rseed), value ("progRhyVar"), cyc, k);
+                const bool gated = ! hitList.empty() && std::all_of (hitList.begin(), hitList.end(), [] (const psy::harmony::Hit& h) { return h.voice < 0; });
+                const int pedalPc = psy::harmony::pedalBass (param ("progPedal"), progv[(size_t) k], currentKey(), k);
+                int pedalNote = -1;
+                if (pedalPc >= 0 && ! chord.empty())
+                {
+                    pedalNote = *std::min_element (chord.begin(), chord.end()) - 12;
+                    pedalNote -= posMod (pedalNote - pedalPc, 12);
+                    pedalNote = juce::jlimit (0, 127, pedalNote);
+                }
+                int hitNo = -1;
+                for (const auto& h : hitList)
+                {
+                    ++hitNo;
+                    const double at = b0 + h.start;
+                    if (at >= totalBeats - 1e-6) continue;
+                    float v = juce::jlimit (0.05f, 1.0f, 0.85f * h.vel);
+                    if (chaos > 0.001f)
+                    {
+                        const int s16 = (int) std::floor (at * 4.0 + 1e-6);
+                        const double off = at - (double) s16 * 0.25;
+                        const uint32_t hh = psy::chordfx::hash ((uint32_t) s16 * 2246822519u + 77u + (uint32_t) std::llround (off * 12.0));
+                        if (h.start > 1e-6 && psy::chordfx::unit (hh) < chaos * 0.2f) continue;
+                        v = juce::jlimit (0.05f, 1.0f, v * (1.0f - chaos * 0.25f * psy::chordfx::unit (hh >> 7)));
+                    }
+                    const double len = std::min (h.len, L - h.start);
+                    if (h.voice < 0 && strumStep > 0.0 && chord.size() > 1)
+                    {
+                        const bool down = strumDir == 1 || (strumDir == 2 && ((k + hitNo) & 1) != 0);
+                        for (size_t i = 0; i < chord.size(); ++i)
+                        {
+                            const double d = strumDelay (chord, i, down, strumStep);
+                            out.push_back ({ at + d, std::max (0.05, len - d), chord[i], v });
+                        }
+                    }
+                    else if (h.voice < 0) for (int n : chord) out.push_back ({ at, len, n, v });
+                    else if (h.voice < (int) chord.size()) out.push_back ({ at, len, chord[(size_t) h.voice], v });
+                    if (gated && pedalNote >= 0 && h.voice < 0) out.push_back ({ at, len, pedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f) });
+                }
+                if (! gated && pedalNote >= 0) out.push_back ({ b0, L * 0.97, pedalNote, 0.85f * 0.9f });   // Orgelpunkt einmal pro Akkord
+                continue;
+            }
             if (! arp)
             {
                 const double strumStep = 0.0625 * (double) value ("progStrum");   // wie live (runProgression)

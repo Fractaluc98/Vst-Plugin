@@ -33,6 +33,43 @@ Weitere Bausteine:
 5. „Melodie aus Akkorden“ zieht auf die Seite MELODIE um. Die Funktion bleibt dabei unverändert.
 6. Piano Roll in DEINE FOLGE, bis 64 Takte, einzelne Noten editierbar.
 
+## Erkenntnisse aus dem Scaler-3-Handbuch und aus Tests (für uns relevant)
+- **A | B | C:** Die Grenze zwischen den Bereichen lässt sich ziehen, Doppelklick setzt sie zurück. Jeder Bereich hat im Kopf Abspielen, Bind (Keyboard), ‹ › und Transponieren.
+- **Akkord-Blöcke in C:**
+  - Einfügen per Ziehen aus A oder B. Wo man loslässt, entscheidet, ob eingefügt oder ersetzt wird.
+  - Die Länge ändert man durch Ziehen am Rand, im Raster. Neue Akkorde sind 1 Takt lang.
+  - Alt-Ziehen dupliziert, das X oben rechts löscht.
+  - Rechtsklick bietet: Edit Chord (Töne an- und abklicken), doppelte/halbe Länge, Löschen, Stumm.
+- **Glühbirne „Suggest“:**
+  - Zeigt passende nächste Akkorde als Blasen, je größer, desto passender.
+  - Filter: Alle / Leitereigen / Geborgt / Abenteuerlich, dazu Würfel und „Wenig Bewegung“.
+  - Darunter eine Variationen-Zeile mit Voicings: Umkehrungen, Open, Drop 2/3.
+- **Explore:**
+  - Links liegen dunklere Akkorde, rechts hellere, außen die mutigeren.
+  - Das entspricht genau unseren Reglern Dunkelheit und Mut und wäre eine schöne grafische Darstellung dafür.
+- **Motions:**
+  - Spielweisen in Kategorien: Arpeggios, Strumming, Chord Follow, Bass Follow, Rhythms, Sequences.
+  - Jede hat eine Mini-Notenvorschau, gedrückt halten zum Reinhören.
+  - Das ist das Vorbild für unsere Rhythmus-Auswahl.
+- **Bass Follow:** Eine eigene Spur spielt den Grundton der Akkorde. Das passt zu unserem Orgelpunkt.
+- **Notenbearbeitung (MIDI-Editor):**
+  - Noten, die man von Hand ändert, werden rot und sind von der Akkordfolge gelöst. „Re-attach“ verbindet sie wieder.
+  - Das ist das Vorbild für unser Piano Roll.
+- **Scenes:** Akkorde lassen sich zu Teilen gruppieren (Verse, Chorus). Interessant für lange Folgen bis 64 Takte.
+- **Einführung beim ersten Start:** Eine geführte Tour wird von Nutzern ausdrücklich gelobt.
+- **Kritik aus Tests:** Manche Funktionen sind zu technisch. Das bestätigt unseren Grundsatz, die einfache Seite nicht zu überladen.
+
+## Daraus abgeleitet für unsere Runden
+- **Runde 2:** Bereiche 1 bis 3 mit Nummer, Stufe unter dem Akkord, Rhythmus-Auswahl mit ‹ › und Mini-Notenbild.
+- **Runde 3:**
+  - „Akkorde der Tonart“, ziehbar oder klickbar in DEINE FOLGE.
+  - Akkordlänge per Ziehen am Rand, Löschen per X.
+  - Rechtsklick-Menü: Umkehrung, Erweiterung, Ersatzakkord, doppelte/halbe Länge.
+- **Später:**
+  - Glühbirne „Was passt als Nächstes?“ mit Filtern (passend / geborgt / mutig).
+  - Dunkelheit und Mut grafisch als Fläche statt als zwei Regler.
+  - Teile (Strophe/Refrain) für lange Folgen.
+
 ## Idee, noch nicht freigegeben
 - Synths direkt im Plugin laden (wie Scaler „Sounds“). Technisch geht das, JUCE kann VST3-Plugins hosten.
 - Der Aufwand ist aber groß: Plugin-Scan, Absturzschutz und Fenster. Deshalb kommt das frühestens nach den Runden oben.

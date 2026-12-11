@@ -160,3 +160,7 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - **Mischpult: nicht** (passt nicht zu FractalKeys, die Mischung bleibt in Cubase).
 - **Instrumente laden (Serum, Kontakt, VCV Rack …):** ist seit `ca0fe15` gebaut, noch von Lucas in Cubase zu testen.
 - Weitere Punkte der Liste: Velocity 100 als Standard (auch Bassline-Presets), Werks-Melodie-Presets ausblenden, Variationen live+Clip zusammenlegen, Seite MELODIE spielt automatisch.
+- **Nachtrag:** Lucas meint, es braucht vielleicht nur 1–2 Seiten statt 3, Claude entscheidet. **Entscheidung: 2 Seiten.**
+  1. **FOLGE:** Finden und Bauen wie Scalers Browse-Seite (A Ideen/Bibliothek · B Tonart/Explore/Quintenkreis · C deine Folge mit Abschnitten).
+  2. **SPIELEN:** Motions-Browser mit Würfel, Bass, Tension & Release, Piano Roll/Arrangement und **Voicing-Kosmos (bleibt, Lucas findet ihn cool, bekommt mehr Platz)**.
+  - Unten auf beiden Seiten: Folge-Leiste mit Klaviatur und MIDI-Clip.

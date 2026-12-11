@@ -138,3 +138,25 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   3. **SPIELWEISE:** Rhythmus-Browser mit Vorhören (wie „Motions“), Bass, Übergänge, Akkordlänge/Abwechslung, Wechsel, Voicing-Kosmos, Lebendig.
   - Die Folge-Leiste mit Klaviatur ist auf allen drei Seiten unten gleich, damit man nie den Überblick verliert.
   - Vorbild aus dem Scaler-Tutorial: Skala wählen → 7 Akkorde der Tonart → Voicing-Menü (7, 9, vollere Lagen) für alle auf einmal → in die Spur ziehen; wer es eilig hat, nimmt fertige Folgen (Bibliothek).
+
+## Plan Fassung 4 – Ausrichtung der Akkord-Sektion (11.12.2026 abends)
+**Ziel (Lucas):** übersichtlich und professionell wie Scaler 3, aber für **Hitech und Psytrance**, keine Klavierstücke.
+- Man lässt sich für ein paar coole Chords inspirieren.
+- Tension und Release lassen sich bauen.
+- Man kann auch mal Reggae- oder andere Akkorde im Hintergrund als Melodie oder Atmosphäre einspielen.
+
+- **3 Seiten:**
+  - FINDEN (Ideen + Akkorde der Tonart/Explore/Quintenkreis, Voicing-Menü)
+  - ARRANGIEREN (Abschnitte A–D, Arrangement, Piano Roll)
+  - SPIELWEISE (Motions-Browser)
+  - Die Folge-Leiste mit Klaviatur ist überall unten.
+- **Motions-Browser:**
+  - Kategorien: Rhythmen/Gate, Arpeggios, Strumming, Passagen, Akkorde+Melodie, nur Melodie, Bass, **Atmosphäre** (lange, leise Flächen im Hintergrund), **Offbeat/Reggae** (Skank-Akkorde auf der Zwei und Vier als Hintergrund-Ebene).
+  - Gedrückt halten = Vorhören, ♥, Suche.
+  - **🎲 Zufall** aus dem ganzen Plugin-Wissen (optional innerhalb einer Kategorie).
+- **Tension & Release:**
+  - Ein Regler/Schalter in FINDEN, der Folgen bewusst Spannung aufbauen lässt (Dominante, verminderte, sus, phrygisch bII) und am Abschnittsende auflöst.
+  - Im Arrangement z. B. A = ruhig, B = Spannung, Rückkehr = Auflösung.
+- **Mischpult: nicht** (passt nicht zu FractalKeys, die Mischung bleibt in Cubase).
+- **Instrumente laden (Serum, Kontakt, VCV Rack …):** ist seit `ca0fe15` gebaut, noch von Lucas in Cubase zu testen.
+- Weitere Punkte der Liste: Velocity 100 als Standard (auch Bassline-Presets), Werks-Melodie-Presets ausblenden, Variationen live+Clip zusammenlegen, Seite MELODIE spielt automatisch.

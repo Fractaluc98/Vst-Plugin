@@ -27,6 +27,22 @@
 | Varianten A–D | werden die **Abschnitte** (Teil 2) |
 | MIDI-Clip ziehen | in ③ (gibt es schon) |
 
+### Entscheidung Lucas (11.12.)
+- Die Experte-Ansicht darf verschwinden. Umziehen sollen nur Funktionen, die musikalisch Sinn machen.
+- Die Tabelle oben wird deshalb verkleinert.
+
+**Vorschlag, was umzieht:**
+- Bibliothek/Favoriten, P/L/R (Rechtsklick), Quintenkreis (Reiter in ②)
+- Abwechslung der Längen, Evolution und Chaos (ein Fenster „LEBENDIG“), Varianten A–D als Abschnitte
+- Voicing und Spread, Übergänge
+
+**Vorschlag, was nur von der Oberfläche verschwindet:**
+- Tonnetz, Fraktal, Transformieren, Harmonische Reise
+- Längen-Feineinstellungen (Modus, Raster, Min/Max), die Regler Überraschung/Farbig (ersetzt durch Explore-Karte und Mut)
+- Das Feld Tasten-Akkord auf dieser Seite
+
+Die Parameter bleiben im Hintergrund erhalten. Alte Projekte und Presets klingen deshalb gleich.
+
 ## Teil 2: Neue Mechaniken nach Scaler-Vorbild
 
 1. **② mit Reitern:**

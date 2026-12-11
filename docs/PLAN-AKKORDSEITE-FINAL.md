@@ -128,7 +128,7 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   - Geplante Lösung: **ein** Schalter „VARIATIONEN“ für live und Clip gleich. Was orange markiert ist, ist live zu hören, in der Wiederholung, in der es auch im Clip kommt.
   - Die Markierung zeigt, in welcher Wiederholung eine Variante kommt (z. B. „2“, „3“). Die Wiederholung, die gerade klingt, leuchtet.
   - Aus = Clip und live spielen genau die Pianoroll.
-- **Seite MELODIE spielt nicht selbst:** Heute wird jede gespielte Taste einzeln in die Skala übersetzt (z. B. C2 → A2 bei Grundton A), es entsteht keine eigene Melodie. Lucas will, dass die Seite automatisch eine Melodie spielt.
+- **Seite MELODIE spielt nicht selbst:** Heute korrigiert sie nur, was man spielt: Jede Taste wird einzeln in die Skala übersetzt (z. B. C2 → A2 bei Grundton A), so war es ursprünglich gedacht. Lucas sagt, das bringt ihn nicht weiter. Die Seite soll automatisch eine Melodie spielen, die Korrektur bleibt als Option.
   - **Taste halten:** FractalKeys spielt selbst eine passende Melodie-Phrase im Takt, in Tonart und Skala, passend zur Akkordfolge. Die Taste bestimmt die Lage, mehrere Tasten erzeugen eine Variation, Loslassen beendet.
   - **Melodie spielen:** FractalKeys spielt eine Melodie dazu bzw. darauf aufbauend (Ausbau der bestehenden Eingabe-Modi Interpretation/Kombination).
   - Die bisherigen Eingabe-Modi bleiben wählbar.

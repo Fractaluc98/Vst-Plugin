@@ -6252,7 +6252,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         if (! melInstead && rhythm != psy::harmony::Pad)
         {
             const auto hs = psy::harmony::hits (rhythm, L, (int) play.size(), (uint32_t) cycle * 131u + (uint32_t) idx * 7u + 1u);
-            gatedPedal = ! hs.empty() && std::all_of (hs.begin(), hs.end(), [] (const psy::harmony::Hit& h) { return h.voice < 0; });
+            gatedPedal = ! hs.empty();   // jeder Rhythmus (auch Arpeggio/Gebrochen): Bass wird zerhackt statt gehalten
         }
         if (! melInstead)
         {
@@ -6267,6 +6267,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 gatePedalNote = progVoicing.front() - 12;
                 gatePedalNote = gatePedalNote - posMod (gatePedalNote - gatePedalPc, 12);
             }
+            const int lowVoice = play.empty() ? -1 : (int) (std::min_element (play.begin(), play.end()) - play.begin());   // Arpeggio: Bass mit dem tiefsten Ton
             for (const auto& h : hitList)
             {
                 ++hitNo;
@@ -6293,7 +6294,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
                 }
                 else if (h.voice < 0) for (int n : play) playAt (n, v, len, off);
                 else if (h.voice < (int) play.size()) playAt (play[(size_t) h.voice], v, len, off);
-                if (gatePedalNote >= 0 && h.voice < 0) playAt (gatePedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f), len, off);
+                if (gatePedalNote >= 0 && (h.voice < 0 || h.voice == lowVoice)) playAt (gatePedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f), len, off);
             }
         }
         // Melodie aus den Akkorden (über bzw. statt der Akkorde)
@@ -6372,7 +6373,8 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
                 const float chaos = value ("progChaos");
                 const uint32_t rseed = (uint32_t) cyc * 131u + (uint32_t) k * 7u + 1u;
                 const auto hitList = psy::harmony::varyHits (psy::harmony::hits (param ("progRhythm"), L, (int) chord.size(), rseed), value ("progRhyVar"), cyc, k);
-                const bool gated = ! hitList.empty() && std::all_of (hitList.begin(), hitList.end(), [] (const psy::harmony::Hit& h) { return h.voice < 0; });
+                const bool gated = ! hitList.empty();
+                const int lowVoice = chord.empty() ? -1 : (int) (std::min_element (chord.begin(), chord.end()) - chord.begin());
                 const int pedalPc = psy::harmony::pedalBass (param ("progPedal"), progv[(size_t) k], currentKey(), k);
                 int pedalNote = -1;
                 if (pedalPc >= 0 && ! chord.empty())
@@ -6408,7 +6410,7 @@ std::vector<NoteEvent> FractalKeysProcessor::renderArp (double totalBeats, uint3
                     }
                     else if (h.voice < 0) for (int n : chord) out.push_back ({ at, len, n, v });
                     else if (h.voice < (int) chord.size()) out.push_back ({ at, len, chord[(size_t) h.voice], v });
-                    if (gated && pedalNote >= 0 && h.voice < 0) out.push_back ({ at, len, pedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f) });
+                    if (gated && pedalNote >= 0 && (h.voice < 0 || h.voice == lowVoice)) out.push_back ({ at, len, pedalNote, juce::jlimit (0.05f, 1.0f, v * 0.9f) });
                 }
                 if (! gated && pedalNote >= 0) out.push_back ({ b0, L * 0.97, pedalNote, 0.85f * 0.9f });   // Orgelpunkt einmal pro Akkord
                 continue;

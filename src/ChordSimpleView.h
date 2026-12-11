@@ -273,10 +273,11 @@ public:
         if (introOn)
         {
             intro = std::make_unique<ChordIntroOverlay>();
-            intro->onClose = [this]
+            juce::Component::SafePointer<ChordSimpleView> self (this);
+            intro->onClose = [this, self]
             {
                 proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
-                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<ChordSimpleView> (this)] { if (sp != nullptr) sp->intro.reset(); });
+                juce::MessageManager::callAsync ([self] { if (self != nullptr) self->intro.reset(); });
             };
             addAndMakeVisible (*intro);
         }
@@ -1588,7 +1589,8 @@ private:
         b.nameOf = [this] (int r) { return rhythmName (r); };
         b.onPick = [this] (int r) { setP ("progRhythm", (float) r); repaint(); };
         b.onAudition = [this] (int r) { auditionRhythm (r); };
-        b.onClose = [this] { juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<ChordSimpleView> (this)] { if (sp != nullptr) { sp->rhythmBrowser.reset(); sp->repaint(); } }); };
+        juce::Component::SafePointer<ChordSimpleView> self (this);
+        b.onClose = [self] { juce::MessageManager::callAsync ([self] { if (self != nullptr) { self->rhythmBrowser.reset(); self->repaint(); } }); };
         addAndMakeVisible (b);
         b.setBounds (getLocalBounds());
     }

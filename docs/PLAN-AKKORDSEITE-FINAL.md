@@ -124,3 +124,7 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - **Werks-Presets mit gemeinfreien Melodien** (Kategorien Lead und Schnelle Melodie, z. B. Ode an die Freude, Alle meine Entchen, Eine kleine Nachtmusik; Abschnitt „Werks-Presets (gemeinfreie Melodien)“ in der Preset-Liste, `factoryMelodies()`) verschwinden aus der Liste.
   - Bassline-Presets und eigene Presets bleiben.
   - Die Daten bleiben im Code, damit nichts anderes bricht; nur die Liste zeigt sie nicht mehr.
+- **Variationen im Clip** (Generator-Seite, `expEvolve`) überzeugen nicht: Man sieht orange Noten, hört sie aber nicht, weil sie nur im exportierten Clip ab der 2. Wiederholung gelten. Live gibt es den getrennten Schalter `liveEvolve`. Lucas überlässt Claude die Lösung.
+  - Geplante Lösung: **ein** Schalter „VARIATIONEN“ für live und Clip gleich. Was orange markiert ist, ist live zu hören, in der Wiederholung, in der es auch im Clip kommt.
+  - Die Markierung zeigt, in welcher Wiederholung eine Variante kommt (z. B. „2“, „3“). Die Wiederholung, die gerade klingt, leuchtet.
+  - Aus = Clip und live spielen genau die Pianoroll.

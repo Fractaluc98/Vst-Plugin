@@ -164,3 +164,7 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   1. **FOLGE:** Finden und Bauen wie Scalers Browse-Seite (A Ideen/Bibliothek · B Tonart/Explore/Quintenkreis · C deine Folge mit Abschnitten).
   2. **SPIELEN:** Motions-Browser mit Würfel, Bass, Tension & Release, Piano Roll/Arrangement und **Voicing-Kosmos (bleibt, Lucas findet ihn cool, bekommt mehr Platz)**.
   - Unten auf beiden Seiten: Folge-Leiste mit Klaviatur und MIDI-Clip.
+- **Voicing-Kosmos mit Knöpfen zurück:** Die früheren Regler der Experte-Seite kommen direkt neben den Kosmos.
+  - Bei normalem Voicing: **Spread** (`progSpread`).
+  - Bei Voicing „Intelligent“: **Farbe, Breite, Glätte** (`progVColor`, `progVWidth`, `progVSmooth`).
+  - Wie bisher wird je nach Voicing automatisch umgeschaltet. Der Kosmos zeigt die Änderung sofort.

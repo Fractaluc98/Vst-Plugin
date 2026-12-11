@@ -114,3 +114,9 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
 - **Geprüft:**
   - Lokal unter Linux gebaut, die Ansichten per Snapshot angesehen, alle MIDI-Tests bestanden.
   - Das Laden eines echten Instruments ist nicht geprüft, weil hier keine VST3-Instrumente installiert sind. Erst unter Windows.
+
+## Liste für die nächste Runde (gesammelt, noch nicht gebaut)
+- **Velocity:** Standard ist bei allen Noten (Bassline, Lead, Akkorde, Arps, MIDI-Clips) Velocity 100, wie in Cubase.
+  - Optional lässt sich Groove/Zufall zuschalten, dann kommt die Dynamik wie bisher zurück.
+  - Umsetzung zentral am Velocity-Ausgang (live und `masterVelocity` für Exporte). Generatoren und Bassline-Presets bleiben unverändert.
+- **Akkordseite:** Lucas ist noch nicht zufrieden (nicht so übersichtlich wie Scaler 3). Nächster Schritt: Screenshot der Seite, Bereich für Bereich durchgehen, Störpunkte sammeln.

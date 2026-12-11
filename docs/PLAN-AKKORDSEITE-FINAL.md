@@ -132,3 +132,9 @@ Danach ist die Akkordseite fertig. Weiter geht es mit anderen Teilen des Plugins
   - **Taste halten:** FractalKeys spielt selbst eine passende Melodie-Phrase im Takt, in Tonart und Skala, passend zur Akkordfolge. Die Taste bestimmt die Lage, mehrere Tasten erzeugen eine Variation, Loslassen beendet.
   - **Melodie spielen:** FractalKeys spielt eine Melodie dazu bzw. darauf aufbauend (Ausbau der bestehenden Eingabe-Modi Interpretation/Kombination).
   - Die bisherigen Eingabe-Modi bleiben wählbar.
+- **Akkordseite auf 3 Seiten (wie Scaler 3):** Statt einer vollen Seite gibt es drei Reiter oben in der Akkordseite. Jede Seite hat genau eine Aufgabe.
+  1. **FINDEN:** Bereich A (Ideen nach Genre, Bibliothek, Favoriten, Stimmung) und Bereich B (Akkorde der Tonart mit Voicing-Menü, Explore, Quintenkreis) oben. Unten die Folge-Leiste (wie Scaler „Main Track“) zum Hineinziehen, mit Klaviatur.
+  2. **ARRANGIEREN:** Abschnitte A–D, Arrangement bis 64 Takte, große Piano Roll mit Einzelnoten und Längen, MIDI-Clip ziehen.
+  3. **SPIELWEISE:** Rhythmus-Browser mit Vorhören (wie „Motions“), Bass, Übergänge, Akkordlänge/Abwechslung, Wechsel, Voicing-Kosmos, Lebendig.
+  - Die Folge-Leiste mit Klaviatur ist auf allen drei Seiten unten gleich, damit man nie den Überblick verliert.
+  - Vorbild aus dem Scaler-Tutorial: Skala wählen → 7 Akkorde der Tonart → Voicing-Menü (7, 9, vollere Lagen) für alle auf einmal → in die Spur ziehen; wer es eilig hat, nimmt fertige Folgen (Bibliothek).

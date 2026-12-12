@@ -2175,6 +2175,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   auto f = fc.getResult();
                                   if (f == juce::File()) return;
                                   showInfo (proc.saveUserPreset (f) ? U ("Preset gespeichert: ") + f.getFileNameWithoutExtension()
+                                                                     + (proc.host.hasInstrument() ? U (" (mit Instrument ") + proc.host.currentName() + U (" – lädt beides)") : juce::String())
                                                                     : U ("Preset konnte nicht gespeichert werden."));
                                   refreshPresetList();
                               });
@@ -2253,6 +2254,17 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         for (auto& s : pat.steps) if (! s.locked) s.on = false;
         proc.setPattern (pat, true);
     };
+    sliceButton.setButtonText (U ("✂ SLICE"));
+    sliceButton.setTooltip (U ("Slice & Shuffle: Muster an den Noten zerschneiden und die Stücke zufällig neu ordnen (wie ein Loop-Slicer). Gesperrte Steps bleiben. ↶ = zurück."));
+    sliceButton.onClick = [this] { showInfo (proc.sliceShuffle()); stepView.repaint(); };
+    jamBtn.setButtonText (U ("JAM  ▴"));
+    jamBtn.setTooltip (U ("JAM: Loop festhalten, MIDI-Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Pan-Jitter und Makros fürs geladene Instrument."));
+    jamBtn.onClick = [this] { showJamPanel(); };
+    addAndMakeVisible (jamBtn);
+    jamLoopQuick.setButtonText (U ("LOOP"));
+    jamLoopQuick.setTooltip (U ("LOOP festhalten: wiederholt die letzten Takte, solange an (Länge im JAM-Fenster). Auch per DAW automatisierbar."));
+    addAndMakeVisible (jamLoopQuick);
+    jamLoopAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "jamLoop", jamLoopQuick);
     melInterpretBtn.setButtonText (U ("MIDI-Datei interpretieren …"));
     melInterpretBtn.setTooltip (U ("Wählt eine MIDI-Datei, nimmt die höchste Linie als Melodie und schickt sie mit den aktuellen Einstellungen "
                                    "durch die Melodie-Engine. Das Ergebnis (Original + Ergebnis als zwei Spuren) liegt danach neben der Datei."));
@@ -2280,7 +2292,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton,
+    for (auto* b : { &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton, &sliceButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
     addAndMakeVisible (diceButton);
@@ -3122,6 +3134,7 @@ FractalKeysEditor::~FractalKeysEditor()
 {
     stopTimer();
     tipWindow.reset();
+    jamPanel.reset();
     for (auto* c : designComps()) c->setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
@@ -3625,6 +3638,7 @@ void FractalKeysEditor::resized()
 {
     genLowerTitle = {};
     if (libBrowser != nullptr) { libBrowser->setBounds (getLocalBounds()); libBrowser->toFront (false); }
+    if (jamPanel != nullptr) { jamPanel->setBounds (getLocalBounds()); jamPanel->toFront (false); }
     auto area = getLocalBounds();
     header = area.removeFromTop (106);
 
@@ -3733,6 +3747,11 @@ void FractalKeysEditor::resized()
             }
             b.removeFromLeft (6);
         }
+        // JAM + LOOP-Schnelltaste (gilt für alle Seiten)
+        jamBtn.setBounds (b.removeFromLeft (80));
+        b.removeFromLeft (6);
+        jamLoopQuick.setBounds (b.removeFromLeft (84).reduced (0, 2));
+        b.removeFromLeft (6);
         auto hz = b.removeFromRight (4 * 88);
         for (int i = 0; i < 4; ++i)
         {
@@ -5792,7 +5811,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
+                                                             &unlockButton, &clearButton, &sliceButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
@@ -6315,6 +6334,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
     buttons.removeFromLeft (4);
     clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    sliceButton.setBounds (buttons.removeFromLeft (76).reduced (0, 2));
     if (bassView)
     {
         buttons.removeFromLeft (10);
@@ -6489,7 +6510,17 @@ void FractalKeysEditor::refreshPresetList()
     if (userPresetFiles.isEmpty())
         presetBox.addItem (U ("(noch keine – „Preset speichern…“)"), 999);
     for (int i = 0; i < userPresetFiles.size(); ++i)
-        presetBox.addItem (userPresetFiles[i].getFileNameWithoutExtension(), 1000 + i);
+    {
+        // Kombi-Preset (wie R-Konnekt): enthält das Preset ein Instrument, steht es dabei („♪ Serum“) – Laden lädt beides
+        juce::String inst;
+        juce::MemoryBlock mb;
+        if (userPresetFiles[i].getSize() < 64 * 1024 * 1024 && userPresetFiles[i].loadFileAsData (mb))
+            if (auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+                if (xml->hasAttribute ("hostDesc"))
+                    if (auto d = juce::XmlDocument::parse (xml->getStringAttribute ("hostDesc")))
+                        inst = d->getStringAttribute ("name");
+        presetBox.addItem (userPresetFiles[i].getFileNameWithoutExtension() + (inst.isNotEmpty() ? U ("   ♪ ") + inst : juce::String()), 1000 + i);
+    }
     presetBox.setItemEnabled (999, false);
 }
 
@@ -6665,6 +6696,7 @@ void FractalKeysEditor::timerCallback()
         static thread_local juce::String lastInst ("\x01");
         const auto n = proc.host.currentName();
         if (n != lastInst) { lastInst = n; updateInstrumentBtn(); }
+        updateJamBtn();
     }
     if (noteEditActive && juce::Time::getMillisecondCounter() - noteEditTime > 450)   // Mausrad ruht -> ein Rückgängig-Schritt
     {
@@ -6996,6 +7028,17 @@ void FractalKeysEditor::chordVariationMenu()
     });
 }
 
+void FractalKeysEditor::showJamPanel()
+{
+    if (jamPanel != nullptr) { jamPanel.reset(); return; }
+    juce::Component::SafePointer<FractalKeysEditor> safe (this);
+    jamPanel = std::make_unique<JamPanel> (proc);
+    jamPanel->onClose = [safe] { juce::MessageManager::callAsync ([safe] { if (safe != nullptr) { safe->jamPanel.reset(); safe->repaint(); } }); };
+    addAndMakeVisible (*jamPanel);
+    jamPanel->setBounds (getLocalBounds());
+    jamPanel->toFront (true);
+}
+
 void FractalKeysEditor::showChordLibrary()
 {
     if (libBrowser != nullptr) { libBrowser.reset(); return; }
@@ -7213,6 +7256,18 @@ void FractalKeysEditor::applyTooltips (bool on)
 // ============================================================================
 //  Instrument im Plugin (VST3-Host, wie Scaler „Sounds“)
 // ============================================================================
+void FractalKeysEditor::updateJamBtn()
+{
+    {   // JAM-Knopf leuchtet, wenn etwas davon an ist
+        const auto js = proc.jamSettings();
+        const bool on = ! js.midiNeutral() || js.audioGlitch > 0.0f || js.pan > 0.0f;
+        const auto col = on ? juce::Colour (0xffb8552a) : juce::Colour (0xff2a2f3a);
+        if (jamBtn.findColour (juce::TextButton::buttonColourId) != col) jamBtn.setColour (juce::TextButton::buttonColourId, col);
+        const auto t = jamPanel != nullptr ? U ("JAM  ▾") : U ("JAM  ▴");
+        if (jamBtn.getButtonText() != t) jamBtn.setButtonText (t);
+    }
+}
+
 void FractalKeysEditor::updateInstrumentBtn()
 {
     const auto n = proc.host.currentName();

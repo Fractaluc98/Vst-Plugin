@@ -47,11 +47,45 @@ public:
         work.clear();
         midiCopy.clear();
         midiCopy.addEvents (midi, 0, n, 0);
+        // JAM-Makros: gewählte Parameter des Instruments (nur bei Änderung setzen)
+        {
+            const auto& ps = inst->getParameters();
+            for (int m = 0; m < kMacros; ++m)
+            {
+                const int idx = macroTarget[(size_t) m].load (std::memory_order_relaxed);
+                const float v = macroValue[(size_t) m].load (std::memory_order_relaxed);
+                if (idx < 0 || idx >= ps.size() || v < 0.0f) continue;
+                if (std::abs (v - macroSent[(size_t) m]) < 1e-4f && idx == macroSentIdx[(size_t) m]) continue;
+                ps[idx]->setValue (juce::jlimit (0.0f, 1.0f, v));
+                macroSent[(size_t) m] = v; macroSentIdx[(size_t) m] = idx;
+            }
+        }
         inst->processBlock (work, midiCopy);
         for (int c = 0; c < buffer.getNumChannels(); ++c)
             buffer.addFrom (c, 0, work, std::min (c, std::max (0, inst->getTotalNumOutputChannels() - 1)), 0, n, gain);
     }
     bool hasInstrument() const { return loaded.load(); }
+
+    // ---------------------------------------------------------------- JAM-Makros (wie R-Konnekt: ein Regler steuert einen Synth-Parameter)
+    static constexpr int kMacros = 4;
+    void setMacroValue (int m, float v) { if (m >= 0 && m < kMacros) macroValue[(size_t) m].store (v, std::memory_order_relaxed); }
+    void setMacroTarget (int m, int paramIndex) { if (m >= 0 && m < kMacros) { macroTarget[(size_t) m].store (paramIndex); macroSentIdx[(size_t) m] = -2; } }
+    int macroTargetOf (int m) const { return m >= 0 && m < kMacros ? macroTarget[(size_t) m].load() : -1; }
+    // Liste der automatisierbaren Parameter des geladenen Instruments (Nachrichten-Thread)
+    juce::StringArray parameterNames() const
+    {
+        juce::StringArray out;
+        const juce::SpinLock::ScopedLockType sl (lock);
+        if (inst == nullptr) return out;
+        for (auto* p : inst->getParameters()) out.add (p->getName (60));
+        return out;
+    }
+    juce::String parameterName (int idx) const
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        if (inst == nullptr || idx < 0 || idx >= inst->getParameters().size()) return {};
+        return inst->getParameters()[idx]->getName (40);
+    }
 
     // ---------------------------------------------------------------- Nachrichten-Thread
     juce::String currentName() const { return currentDesc.name; }
@@ -223,9 +257,13 @@ private:
     juce::KnownPluginList known;
     juce::StringArray favs;
     std::unique_ptr<juce::AudioPluginInstance> inst;
+    std::array<std::atomic<int>, kMacros> macroTarget { { -1, -1, -1, -1 } };
+    std::array<std::atomic<float>, kMacros> macroValue { { -1.0f, -1.0f, -1.0f, -1.0f } };
+    std::array<float, kMacros> macroSent { { -1.0f, -1.0f, -1.0f, -1.0f } };
+    std::array<int, kMacros> macroSentIdx { { -2, -2, -2, -2 } };
     juce::PluginDescription currentDesc;
     std::atomic<bool> loaded { false };
-    juce::SpinLock lock;
+    mutable juce::SpinLock lock;
     juce::AudioBuffer<float> scratch;
     juce::MidiBuffer midiCopy;
     double sr = 44100.0; int bs = 512;

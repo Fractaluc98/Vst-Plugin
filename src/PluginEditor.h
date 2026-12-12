@@ -10,6 +10,7 @@
 #include "PluginProcessor.h"
 #include "ArpPages.h"
 #include "ChordPlusViews.h"
+#include "JamPanel.h"
 #include "FractalArt.h"
 #include "Design.h"
 #include <map>
@@ -880,6 +881,13 @@ private:
     juce::TextButton importButton { "MIDI laden..." };
     juce::TextButton savePresetButton { "Preset speichern..." };
     juce::TextButton instrumentBtn;   // Instrument im Plugin laden (VST3)
+    // JAM (12.12.): Fenster über die untere Leiste, LOOP-Schnelltaste daneben, ✂ SLICE auf der Generator-Seite
+    juce::TextButton jamBtn, sliceButton;
+    juce::ToggleButton jamLoopQuick;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> jamLoopAtt;
+    std::unique_ptr<JamPanel> jamPanel;
+    void showJamPanel();
+    void updateJamBtn();
     void instrumentMenuShow();
     juce::Component* menuAnchor = nullptr;   // Anker für Akkord-Menüs, die von der Hauptseite geöffnet werden
     void updateInstrumentBtn();

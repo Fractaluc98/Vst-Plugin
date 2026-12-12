@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "InstrumentHost.h"
+#include "JamEngine.h"
 #include "core/Melody.h"
 #include "core/StepArp.h"
 #include "core/Density.h"
@@ -400,7 +401,11 @@ public:
     std::vector<std::vector<int>> cVoicings (int i) const;   // Lagen (inkl. Bass) wie beim Vorhören/Export
     std::vector<std::vector<int>> voicingsFor (const std::vector<psy::Chord>& chords) const;   // Lagen mit Bass, für Anzeige/Vorhören
     void auditionChords (const std::vector<psy::Chord>& chords, double beatsEach);
-    std::atomic<double> hostLoopBeats { 0.0 };   // Länge des DAW-Loops (Cycle) in Vierteln, 0 = kein Loop aktiv
+    std::atomic<double> hostLoopBeats { 0.0 };
+    JamSettings jamSettings() const;
+    juce::String sliceShuffle();   // JAM: Muster an den Noten zerschneiden und neu ordnen
+    void setJamMacroTarget (int m, int paramIndex);   // -1 = keiner
+    bool jamLooping() const { return jam.isLooping(); }   // Länge des DAW-Loops (Cycle) in Vierteln, 0 = kein Loop aktiv
     std::array<std::atomic<uint32_t>, 4> uiNotes {};   // nur Anzeige: gerade klingende Töne (Bit je MIDI-Note)
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
@@ -795,6 +800,7 @@ private:
     PreviewSynth preview;
 public:
     InstrumentHost host;   // geladenes Instrument (VST3), spielt die erzeugten Noten direkt
+    JamEngine jam;         // JAM: Loop, Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Pan-Jitter
 private:
 
     // Hilfsfunktionen Audio

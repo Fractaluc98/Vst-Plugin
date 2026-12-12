@@ -193,6 +193,129 @@ struct DesignGallery : juce::Component
     }
 };
 
+static int runJamTests()
+{
+    int fails = 0;
+    auto check = [&fails] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "OK  " : "FAIL", what); if (! ok) ++fails; };
+    auto fresh = [] (FractalKeysProcessor& p) { p.prepareToPlay (48000.0, 512); };
+    {   // 12.12.: JAM (Loop, Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Slice & Shuffle)
+        struct Ev { int64_t t; juce::MidiMessage m; };
+        auto runJam = [&] (std::function<void (FractalKeysProcessor&)> setup, double beats, std::function<void (FractalKeysProcessor&, double)> during = {}) -> std::vector<Ev>
+        {
+            FractalKeysProcessor p; fresh (p);
+            TestPlayHead ph; ph.bpm = 140.0; p.setPlayHead (&ph);
+            setup (p);
+            const double spb = 48000.0 * 60.0 / ph.bpm;
+            std::vector<Ev> out;
+            const int blocks = (int) (beats * spb / 512.0);
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::AudioBuffer<float> buf (2, 512); buf.clear();
+                juce::MidiBuffer midi;
+                if (b == 1) midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+                if (b == blocks - 40) midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
+                if (during) during (p, (double) ph.samples / spb);
+                p.processBlock (buf, midi);
+                for (const auto meta : midi) out.push_back ({ ph.samples + meta.samplePosition, meta.getMessage() });
+                ph.samples += 512;
+            }
+            p.setPlayHead (nullptr);
+            return out;
+        };
+        auto balanced = [] (const std::vector<Ev>& ev)
+        {
+            int open[16][128] = {};
+            for (auto& e : ev)
+                if (e.m.isNoteOn()) open[e.m.getChannel() - 1][e.m.getNoteNumber()] = 1;
+                else if (e.m.isNoteOff()) open[e.m.getChannel() - 1][e.m.getNoteNumber()] = 0;
+            for (auto& c : open) for (int v : c) if (v) return false;
+            return true;
+        };
+        auto ons = [] (const std::vector<Ev>& ev) { int n = 0; for (auto& e : ev) n += e.m.isNoteOn() ? 1 : 0; return n; };
+        auto base = [] (FractalKeysProcessor& p) { p.apvts.getRawParameterValue ("vel100")->store (0.0f); p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); };
+        const auto plain = runJam (base, 24.0);
+        {
+            int open[16][128] = {};
+            for (auto& e : plain) { if (e.m.isNoteOn()) open[e.m.getChannel() - 1][e.m.getNoteNumber()] = 1; else if (e.m.isNoteOff()) open[e.m.getChannel() - 1][e.m.getNoteNumber()] = 0; }
+            for (int c = 0; c < 16; ++c) for (int n = 0; n < 128; ++n) if (open[c][n]) std::printf ("      offen: Kanal %d Note %d\n", c + 1, n);
+            std::printf ("      Noten: %d, letztes Ereignis bei Beat %.2f\n", ons (plain), plain.empty() ? 0.0 : (double) plain.back().t / (48000.0 * 60.0 / 140.0));
+        }
+        check (ons (plain) > 10 && balanced (plain), "JAM aus: Generator spielt normal, nichts haengt");
+        const auto jump = runJam ([&] (FractalKeysProcessor& p) { base (p); p.apvts.getRawParameterValue ("jamJump")->store (1.0f); }, 24.0);
+        int jumped = 0;
+        for (auto& e : jump) if (e.m.isNoteOn()) { bool same = false; for (auto& q : plain) same = same || (q.m.isNoteOn() && q.t == e.t && q.m.getNoteNumber() == e.m.getNoteNumber()); jumped += same ? 0 : 1; }
+        check (jumped > 0 && balanced (jump), "JAM Tonspruenge: einzelne Noten springen, kein Haenger");
+        const auto gl = runJam ([&] (FractalKeysProcessor& p) { base (p); p.apvts.getRawParameterValue ("jamGlitch")->store (1.0f); }, 24.0);
+        check (ons (gl) > ons (plain) && balanced (gl), "JAM MIDI-Glitch: zusaetzliche schnelle Wiederholungen, kein Haenger");
+        const auto sc = runJam ([&] (FractalKeysProcessor& p) { base (p); p.apvts.getRawParameterValue ("jamScatter")->store (1.0f); }, 24.0);
+        int64_t maxShift = 0; int shifted = 0;
+        {
+            std::vector<int64_t> a, b;
+            for (auto& e : plain) if (e.m.isNoteOn()) a.push_back (e.t);
+            for (auto& e : sc) if (e.m.isNoteOn()) b.push_back (e.t);
+            for (size_t i = 0; i < std::min (a.size(), b.size()); ++i) { maxShift = std::max (maxShift, b[i] - a[i]); shifted += b[i] != a[i] ? 1 : 0; }
+        }
+        check (shifted > 0 && maxShift <= (int64_t) (0.041 * 48000) + 512 && balanced (sc), "JAM Scatter: Noten bis 40 ms spaeter, kein Haenger");
+        const auto cc = runJam ([&] (FractalKeysProcessor& p) { base (p); p.apvts.getRawParameterValue ("jamCcOn")->store (1.0f); }, 12.0);
+        int ccs = 0; for (auto& e : cc) ccs += (e.m.isController() && e.m.getControllerNumber() == 74) ? 1 : 0;
+        check (ccs > 5, "JAM CC-Zufall: CC 74 wird gesendet");
+        // LOOP: nach 8 Beats festhalten (1 Takt), danach muss sich die Ausgabe exakt alle 4 Beats wiederholen
+        const double spb = 48000.0 * 60.0 / 140.0;
+        const auto lp = runJam ([&] (FractalKeysProcessor& p) { base (p); p.setParamIndex ("jamLoopLen", 0);
+                                  auto pat = p.getPattern();
+                                  for (int i = 0; i < pat.length(); ++i) { pat.steps[(size_t) i].on = i % 2 == 0; pat.steps[(size_t) i].degree = i / 2; pat.steps[(size_t) i].prob = 1.0f; }
+                                  p.setPattern (pat, false); },
+                                40.0, [] (FractalKeysProcessor& p, double beat) { p.apvts.getRawParameterValue ("jamLoop")->store (beat >= 8.0 && beat < 30.0 ? 1.0f : 0.0f); });
+        std::vector<std::pair<int64_t, int>> r1, r2, l1, l2;
+        for (auto& e : lp)
+            if (e.m.isNoteOn())
+            {
+                const double b = (double) e.t / spb;
+                // ½ Takt festgehalten: die Ausgabe wiederholt sich alle 2 Beats (das Muster selbst hat 4 Beats)
+                if (b >= 12.0 && b < 14.0) r1.push_back ({ (int64_t) std::llround ((b - 12.0) * 100.0), e.m.getNoteNumber() });
+                if (b >= 22.0 && b < 24.0) r2.push_back ({ (int64_t) std::llround ((b - 22.0) * 100.0), e.m.getNoteNumber() });
+                if (b >= 2.0 && b < 4.0) l1.push_back ({ (int64_t) std::llround ((b - 2.0) * 100.0), e.m.getNoteNumber() });
+                if (b >= 4.0 && b < 6.0) l2.push_back ({ (int64_t) std::llround ((b - 4.0) * 100.0), e.m.getNoteNumber() });
+            }
+        std::printf ("      LOOP: Takt A %d Noten, Takt B %d Noten, sauber %d\n", (int) r1.size(), (int) r2.size(), balanced (lp) ? 1 : 0);
+        std::printf ("      vor dem LOOP: Halbtakte gleich = %d (sollte 0 sein, sonst ist der Test zu leicht)\n", l1 == l2 ? 1 : 0);
+        check (! r1.empty() && r1 == r2 && balanced (lp), "JAM LOOP: festgehaltener Takt wiederholt sich exakt, kein Haenger");
+        // Slice & Shuffle: gleiche Länge, gleich viele Noten
+        {
+            FractalKeysProcessor p; fresh (p);
+            auto pat = p.getPattern();
+            for (int i = 0; i < pat.length(); ++i) { pat.steps[(size_t) i].on = i % 3 == 0; pat.steps[(size_t) i].degree = i; }
+            p.setPattern (pat, true);
+            int before = 0; for (auto& st : p.getPattern().steps) before += st.on ? 1 : 0;
+            p.sliceShuffle();
+            int after = 0; for (auto& st : p.getPattern().steps) after += st.on ? 1 : 0;
+            check (p.getPattern().length() == pat.length() && after == before, "JAM Slice & Shuffle: gleiche Laenge und Notenzahl");
+        }
+        // Audio-Glitch: aus = unverändert, an = verändert, keine NaN
+        {
+            JamEngine je; je.prepare (48000.0);
+            JamSettings off, on; on.audioGlitch = 1.0f; on.pan = 1.0f;
+            bool same = true, changed = false, finite = true;
+            for (int b = 0; b < 200; ++b)
+            {
+                juce::AudioBuffer<float> x (2, 512), y (2, 512);
+                for (int i = 0; i < 512; ++i) { const float v = std::sin ((b * 512 + i) * 0.03f); x.setSample (0, i, v); x.setSample (1, i, v); }
+                y.makeCopyOf (x);
+                je.processAudio (y, b * 512 / 20571.4, 20571.4, b < 100 ? off : on);
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float d = std::abs (y.getSample (0, i) - x.getSample (0, i));
+                    if (b < 100 && d > 1e-6f) same = false;
+                    if (b >= 100 && d > 1e-3f) changed = true;
+                    if (! std::isfinite (y.getSample (0, i))) finite = false;
+                }
+            }
+            check (same && changed && finite, "JAM Audio-Glitch/Pan: aus = unveraendert, an = veraendert, sauber");
+        }
+    }
+    return fails;
+}
+
 static int runMidiTests()
 {
     int fails = 0;
@@ -571,6 +694,7 @@ static int runMidiTests()
             check (all.size() >= 100 && emptyGenres == 0, "Bibliothek: ueber 100 Werks-Eintraege, kein leeres Akkord-Genre");
         }
     }
+    fails += runJamTests();
     {   // 11.12.: Standard „Velocity fest 100“ – Bassline und Akkorde im MIDI-Clip alle mit Velocity 100
         for (int what = 0; what < 2; ++what)
         {
@@ -2686,6 +2810,7 @@ int main (int argc, char** argv)
     if (argc > 1 && juce::String (argv[1]) == "--hoertest") return runHoertest (argc > 2 ? juce::String (argv[2]) : juce::String ("hoertest"));
     if (argc > 1 && juce::String (argv[1]) == "--platform") return runPlatformCheck();
     if (argc > 1 && juce::String (argv[1]) == "--midi") return runMidiTests() == 0 ? 0 : 1;   // nur die MIDI-Tests (ohne Screenshots)
+    if (argc > 1 && juce::String (argv[1]) == "--jam") return runJamTests() == 0 ? 0 : 1;     // nur die JAM-Tests   // nur die MIDI-Tests (ohne Screenshots)
 
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();

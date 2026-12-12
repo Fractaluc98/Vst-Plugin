@@ -220,3 +220,17 @@ Für später gemerkt: Melodie-Ideen-Karten als Startpunkte für die Auto-Melodie
 
 Tests: alle MIDI-Tests bestanden, neu: Akkord-Start (3), Pause (3), 40 Akkorde, Frage-&-Antwort-Stab, Bibliothek ohne leere Genres. Voicing-Test zählt jetzt ab dem ersten (jetzt hörbaren) Akkord.
 REGDUMP: Akkord-Zeilen ändern sich (erster Akkord klingt jetzt), Referenz war schon seit der letzten Runde nicht mehr aktuell.
+
+## JAM (12.12. nachts, Ideen aus Rhythmizer 5 / R-Konnekt / RK-Cell – eigene Umsetzung)
+
+Freigegeben per Sprache („bau das bitte heute über Nacht ein … auf die jeweils richtige Seite“). Alles startet aus = Ausgabe exakt wie vorher.
+- Untere Leiste (gilt für alle Seiten): „JAM“ öffnet das JAM-Fenster (verschiebbar), daneben Schnell-Schalter „LOOP“.
+- MIDI-JAM: LOOP festhalten (½/1/2/4 Takte, wiederholt die zuletzt gespielte Ausgabe), MIDI-Glitch (Ratschen im 16tel-Raster, viel = Triolen/64tel), Scatter (bis 40 ms später), Tonsprünge (Oktave / Oktave+Quinte / Quinte).
+- CC-ZUFALL → Synth: CC 74/71/1/11/16–19, Tempo 1/4…1/32, Stärke, Mitte, Gleiten.
+- INSTRUMENT-JAM (Klang aus dem Plugin: geladenes Instrument / Vorhören): Audio-Glitch (Stutter, viel = halbe/doppelte Tonhöhe), Pan-Jitter.
+- MAKROS → Instrument: 4 automatisierbare Regler, Ziel = beliebiger Parameter des geladenen Instruments (Liste in 40er-Blöcken).
+- Generator-Seite: „✂ SLICE“ = Muster an den Noten zerschneiden und neu ordnen (gesperrte Steps bleiben, ↶ = zurück).
+- Kombi-Presets: eigene Presets speichern das geladene Instrument samt Einstellungen schon immer mit; jetzt sichtbar („♪ Serum“ in der Preset-Liste, Meldung beim Speichern).
+- Code: src/JamEngine.h (MIDI + Audio), src/JamPanel.h (Fenster), Parameter jam* am Ende der Parameterliste, InstrumentHost: Makros.
+- Tests: --jam (8 Tests), in --midi enthalten, alle bestanden.
+- Offen: Werks-Kombi-Presets für Serum/Diva/Pigments können wir nicht mitliefern (keine Synth-Presets vorhanden); MIDI-Glitch wirkt auf Noten, die schon zu Blockbeginn klingen.

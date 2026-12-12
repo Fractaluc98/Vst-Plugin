@@ -587,6 +587,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("ciPedal", "Akkord-Ideen: Orgelpunkt", true);
     real ("ciMut", "Akkord-Ideen: Mut", 0.0f, 1.0f, 0.3f);
 
+    // ---- JAM (12.12., Ideen aus Rhythmizer 5): alles aus = Ausgabe exakt wie vorher
+    boolean ("jamLoop", "JAM Loop festhalten", false);
+    choice ("jamLoopLen", "JAM Loop-Länge", { String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte", "4 Takte" }, 1);
+    real ("jamGlitch", "JAM MIDI-Glitch", 0.0f, 1.0f, 0.0f);
+    real ("jamScatter", "JAM Scatter", 0.0f, 1.0f, 0.0f);
+    real ("jamJump", "JAM Tonsprünge", 0.0f, 1.0f, 0.0f);
+    choice ("jamJumpMode", "JAM Sprung-Art", { "Oktave", "Oktave + Quinte", "Quinte" }, 0);
+    boolean ("jamCcOn", "JAM CC-Zufall", false);
+    choice ("jamCcNum", "JAM CC-Nummer", { "CC 74 Cutoff", "CC 71 Resonanz", "CC 1 Mod Wheel", "CC 11 Expression", "CC 16", "CC 17", "CC 18", "CC 19" }, 0);
+    choice ("jamCcRate", "JAM CC-Tempo", { "1/4", "1/8", "1/16", "1/32" }, 2);
+    real ("jamCcAmt", "JAM CC-Stärke", 0.0f, 1.0f, 0.5f);
+    real ("jamCcBase", "JAM CC-Mitte", 0.0f, 1.0f, 0.5f);
+    real ("jamCcGlide", "JAM CC-Gleiten", 0.0f, 1.0f, 0.3f);
+    real ("jamAGlitch", "JAM Audio-Glitch", 0.0f, 1.0f, 0.0f);
+    real ("jamPan", "JAM Pan-Jitter", 0.0f, 1.0f, 0.0f);
+    for (int m = 1; m <= 4; ++m)
+        real (("jamM" + std::to_string (m)).c_str(), ("JAM Makro " + std::to_string (m)).c_str(), 0.0f, 1.0f, 0.5f);
     return l;
 }
 
@@ -691,6 +708,7 @@ void FractalKeysProcessor::prepareToPlay (double sampleRate, int blockSize)
     sr = sampleRate;
     host.prepare (sampleRate, blockSize);
     preview.prepare (sampleRate);
+    jam.prepare (sampleRate);
     pendingOns.reserve (256);
     pendingOffs.reserve (256);
     for (auto& c : ccSent) if (c >= 0) c = -2;   // Master MIDI-Lautstärke nach Neustart der Wiedergabe erneut senden
@@ -1763,6 +1781,50 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
     lastPresetName = U8 (bp.name);
     return U8 ("Bassline-Preset „") + U8 (bp.name) + U8 ("“ – ") + U8 (bp.category)
            + U8 (", auf deinem Grundton") + scaleInfo + U8 (". Glide-Anteil drehen = Glide dazu.");
+}
+
+// JAM ✂ SLICE & SHUFFLE (12.12., wie der Transienten-Slicer in RK-Cell): das Muster an den Noten-Anfängen zerschneiden
+// und die Stücke zufällig neu ordnen. Länge und Noten bleiben, nur die Reihenfolge ändert sich. Undo wie immer.
+juce::String FractalKeysProcessor::sliceShuffle()
+{
+    auto p = getPattern();
+    const int len = p.length();
+    std::vector<std::vector<psy::Step>> parts;
+    std::vector<psy::Step> cur;
+    for (int i = 0; i < len; ++i)
+    {
+        const auto& st = p.steps[(size_t) i];
+        if (st.on && ! cur.empty() && (cur.size() >= 2 || cur.front().on)) { parts.push_back (cur); cur.clear(); }
+        cur.push_back (st);
+    }
+    if (! cur.empty()) parts.push_back (cur);
+    if (parts.size() < 2) return juce::String::fromUTF8 ("Slice & Shuffle: zu wenige Noten im Muster.");
+    // gesperrte (🔒) Steps bleiben an ihrem Platz: Stücke mit gesperrten Steps nicht verschieben
+    std::vector<size_t> movable;
+    for (size_t k = 0; k < parts.size(); ++k)
+    {
+        bool lockedPart = false;
+        for (auto& st : parts[k]) lockedPart = lockedPart || st.locked;
+        if (! lockedPart) movable.push_back (k);
+    }
+    auto& rng = juce::Random::getSystemRandom();
+    auto order = movable;
+    for (int tries = 0; tries < 8; ++tries)
+    {
+        for (size_t k = order.size(); k > 1; --k) std::swap (order[k - 1], order[(size_t) rng.nextInt ((int) k)]);
+        if (order != movable) break;
+    }
+    // Stücke tauschen nur untereinander, wenn sie gleich lang sind -> Raster bleibt erhalten; sonst ganze Kette neu legen
+    std::vector<std::vector<psy::Step>> out = parts;
+    for (size_t k = 0; k < movable.size(); ++k) out[movable[k]] = parts[order[k]];
+    std::vector<psy::Step> flat;
+    for (auto& part : out) for (auto& st : part) flat.push_back (st);
+    flat.resize ((size_t) len);
+    // gesperrte Steps exakt an ihrer alten Position
+    for (int i = 0; i < len; ++i) if (p.steps[(size_t) i].locked) flat[(size_t) i] = p.steps[(size_t) i];
+    p.steps = flat;
+    setPattern (p, true);
+    return juce::String::fromUTF8 ("Slice & Shuffle: ") + juce::String ((int) parts.size()) + juce::String::fromUTF8 (" Stücke neu geordnet (↶ = zurück).");
 }
 
 juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& selection, bool wholeHitech)
@@ -6796,9 +6858,41 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                       { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });
     writeOutput (midi, numSamples, killAll, panicNow);
 
+    // JAM: MIDI-Nachbearbeitung (Loop, Glitch, Scatter, Tonsprünge, CC-Zufall) – alles aus = unverändert
+    const auto js = jamSettings();
+    jam.processMidi (midi, numSamples, blockBeat, spb, sampleClock - numSamples, js, killAll, channel);
+    for (int m = 0; m < InstrumentHost::kMacros; ++m)
+        if (host.macroTargetOf (m) >= 0) host.setMacroValue (m, value (m == 0 ? "jamM1" : m == 1 ? "jamM2" : m == 2 ? "jamM3" : "jamM4"));
+
     if (flag ("preview"))
         preview.render (buffer, midi, value ("previewVol"));
     host.render (buffer, midi);   // geladenes Instrument spielt dieselben Noten
+    if (host.hasInstrument() || flag ("preview"))
+        jam.processAudio (buffer, blockBeat, spb, js);   // Audio-Glitch / Pan-Jitter auf den Klang aus dem Plugin
+}
+
+JamSettings FractalKeysProcessor::jamSettings() const
+{
+    JamSettings s;
+    static const double loopLens[] = { 2.0, 4.0, 8.0, 16.0 };
+    static const int ccNums[] = { 74, 71, 1, 11, 16, 17, 18, 19 };
+    static const double ccRates[] = { 1.0, 0.5, 0.25, 0.125 };
+    s.loop = flag ("jamLoop");
+    s.loopBeats = loopLens[juce::jlimit (0, 3, param ("jamLoopLen"))];
+    s.glitch = value ("jamGlitch"); s.scatter = value ("jamScatter"); s.jump = value ("jamJump");
+    s.jumpMode = param ("jamJumpMode");
+    s.ccOn = flag ("jamCcOn");
+    s.ccNum = ccNums[juce::jlimit (0, 7, param ("jamCcNum"))];
+    s.ccRateBeats = ccRates[juce::jlimit (0, 3, param ("jamCcRate"))];
+    s.ccAmt = value ("jamCcAmt"); s.ccBase = value ("jamCcBase"); s.ccGlide = value ("jamCcGlide");
+    s.audioGlitch = value ("jamAGlitch"); s.pan = value ("jamPan");
+    return s;
+}
+
+void FractalKeysProcessor::setJamMacroTarget (int m, int paramIndex)
+{
+    host.setMacroTarget (m, paramIndex);
+    apvts.state.setProperty ("jamMT" + juce::String (m), paramIndex, nullptr);
 }
 
 void FractalKeysProcessor::resetLiveState()
@@ -7036,6 +7130,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         bool hasHome = false;
         for (const auto& child : state) if (child.getProperty ("id").toString() == "bassHome") hasHome = true;
         apvts.replaceState (state);
+        for (int m = 0; m < InstrumentHost::kMacros; ++m)   // JAM-Makros: welcher Instrument-Parameter
+            host.setMacroTarget (m, (int) apvts.state.getProperty ("jamMT" + juce::String (m), -1));
         if (! hasModule)
         {
             // ältere Projekte: aktives Modul aus der zuletzt offenen Seite übernehmen

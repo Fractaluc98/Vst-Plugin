@@ -131,6 +131,7 @@ private:
         auto c = std::make_unique<fk::StepComboBox>();
         if (auto* prm = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id))) c->addItemList (prm->choices, 1);
         addAndMakeVisible (*c);
+        fkTag (*c, id);
         comboAtts.add (new juce::AudioProcessorValueTreeState::ComboBoxAttachment (proc.apvts, id, *c));
         combos[id] = std::move (c);
     }
@@ -139,6 +140,7 @@ private:
         addLabel (id, name);
         auto s = std::make_unique<juce::Slider> (percent ? juce::Slider::LinearBar : juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft);
         addAndMakeVisible (*s);
+        fkTag (*s, id);
         sliderAtts.add (new juce::AudioProcessorValueTreeState::SliderAttachment (proc.apvts, id, *s));
         if (percent)
         {
@@ -152,6 +154,7 @@ private:
     {
         auto* t = toggleOwn.add (new juce::ToggleButton (name));
         addAndMakeVisible (t);
+        fkTag (*t, id);
         buttonAtts.add (new juce::AudioProcessorValueTreeState::ButtonAttachment (proc.apvts, id, *t));
         toggles[id] = t;
     }

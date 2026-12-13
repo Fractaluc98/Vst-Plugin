@@ -11,6 +11,7 @@
 #include "ArpPages.h"
 #include "ChordPlusViews.h"
 #include "JamPanel.h"
+#include "EvolvePanel.h"
 #include "FractalArt.h"
 #include "Design.h"
 #include <map>
@@ -77,6 +78,8 @@ public:
     void setSelection (const std::vector<int>& s) { sel = { s.begin(), s.end() }; repaint(); }
     void clearSelection() { sel.clear(); repaint(); }
     void randomVelocity (int lo, int hi, bool accent);
+    // 13.12.: Schloss für die Auswahl – alle gewählten Noten sperren (oder entsperren, wenn schon alle gesperrt sind)
+    juce::String toggleLockSelection();
 
 private:
     FractalKeysProcessor& proc;
@@ -341,7 +344,7 @@ public:
     GenCard (FractalKeysProcessor& p, int slot, juce::Colour c) : proc (p), k (slot), col (c)
     {
         const juce::String pre = "g" + juce::String (k + 1);
-        onAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "On", onSw);
+        onAtt = fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "On", onSw);
         addAndMakeVisible (onSw);
         auto styleBtn = [this] (juce::TextButton& b, const char* t, const char* tip)
         {
@@ -369,7 +372,7 @@ public:
             x.setColour (juce::Slider::trackColourId, col.withAlpha (0.45f));
             x.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
             x.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-            atts[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + sl[i].suf, x);
+            atts[i] = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + sl[i].suf, x);
             const juce::String nm = juce::String::fromUTF8 (sl[i].name);
             const bool pct = i < 4;
             x.textFromValueFunction = [nm, pct] (double v) { return nm + "  " + (pct ? juce::String (juce::roundToInt (v * 100.0)) + " %" : (v > 0 ? "+" : "") + juce::String ((int) std::lround (v))); };
@@ -377,7 +380,7 @@ public:
             addAndMakeVisible (x);
         }
         rate.addItemList (proc.apvts.getParameter (pre + "Rate")->getAllValueStrings(), 1);
-        rateAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Rate", rate);
+        rateAtt = fkAttach<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Rate", rate);
         rate.setTooltip (juce::String::fromUTF8 ("Tempo dieses Generators (unabhängig von den anderen)"));
         addAndMakeVisible (rate);
     }
@@ -486,7 +489,7 @@ public:
         {
             sl[i].setSliderStyle (juce::Slider::LinearBar);
             sl[i].setColour (juce::Slider::trackColourId, juce::Colour (0xff4fe3c1).withAlpha (0.5f));
-            at[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl[i]);
+            at[i] = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl[i]);
             const juce::String n = juce::String::fromUTF8 (nm[i]);
             sl[i].textFromValueFunction = [n] (double v) { return n + "  " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
             sl[i].updateText();
@@ -566,7 +569,7 @@ public:
     {
         onToggle.setButtonText (juce::String::fromUTF8 ("Intervall-Engine an"));
         addAndMakeVisible (onToggle);
-        toggleAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (st, "ivOn", onToggle);
+        toggleAtt = fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (st, "ivOn", onToggle);
         onToggle.onClick = changed;
         const char* ids[] = { "ivSame", "ivSecond", "ivThird", "ivFourth", "ivFifth", "ivOctave" };
         const char* names[] = { "Gleich", "Sekunde", "Terz", "Quarte", "Quinte", "Oktave" };
@@ -577,7 +580,7 @@ public:
             sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
             sl.setColour (juce::Slider::trackColourId, juce::Colour (0xffb9a8ff).withAlpha (0.75f));
             addAndMakeVisible (sl);
-            atts[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl);
+            atts[i] = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (st, ids[i], sl);
             sl.onDragEnd = changed;
             labels[i].setText (juce::String::fromUTF8 (names[i]), juce::dontSendNotification);
             labels[i].setJustificationType (juce::Justification::centred);
@@ -873,7 +876,8 @@ private:
     juce::TextButton backButton { juce::String::fromUTF8 ("↶") }, fwdButton { juce::String::fromUTF8 ("↷") };
     juce::TextButton presetPrev { juce::String::fromUTF8 ("◀") }, presetNext { juce::String::fromUTF8 ("▶") };
     void stepPreset (int dir);
-    juce::TextButton unlockButton { juce::String::fromUTF8 ("Sperren lösen") };
+    juce::TextButton lockButton { juce::String::fromUTF8 ("🔒 Sperren") };   // 13.12.: Auswahl sperren/entsperren
+    juce::TextButton unlockButton { juce::String::fromUTF8 ("Alle lösen") };
     juce::TextButton clearButton { juce::String::fromUTF8 ("Leeren") };
     juce::TextButton saveButton { "MIDI speichern..." };
     juce::TextButton melInterpretBtn;   // Phase B4: MIDI-Datei durch die Melodie-Engine (Ergebnis neben der Datei)
@@ -886,6 +890,10 @@ private:
     juce::ToggleButton jamLoopQuick;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> jamLoopAtt;
     std::unique_ptr<JamPanel> jamPanel;
+    std::unique_ptr<EvolvePanel> evolvePanel;   // 13.12.: Bass-Evolve
+    juce::TextButton evolveButton;
+    void showEvolvePanel();
+    std::unique_ptr<juce::FileChooser> instrumentChooser;   // 13.12.: Instrument-Datei direkt wählen
     void showJamPanel();
     void updateJamBtn();
     void instrumentMenuShow();

@@ -35,24 +35,24 @@ public:
                 for (int i = 0; i < prm->choices.size(); ++i) b.addItem (prm->choices[i], i + 1);
         };
         fillBox (rootBox, "gsRoot"); fillBox (combineBox, "gsCombine"); fillBox (rhythmBox, "gsRhythm"); fillBox (rateBox, "gsRate");
-        rootAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "gsRoot", rootBox);
-        combineAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "gsCombine", combineBox);
-        rhythmAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "gsRhythm", rhythmBox);
-        rateAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "gsRate", rateBox);
+        rootAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "gsRoot", rootBox);
+        combineAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "gsCombine", combineBox);
+        rhythmAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "gsRhythm", rhythmBox);
+        rateAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "gsRate", rateBox);
         for (auto* s : { &stepsKnob, &gateKnob, &octKnob })
         {
             s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 52, 15);
             addAndMakeVisible (*s);
         }
-        stepsAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "gsSteps", stepsKnob);
-        gateAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "gsGate", gateKnob);
-        octAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "gsOct", octKnob);
+        stepsAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "gsSteps", stepsKnob);
+        gateAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "gsGate", gateKnob);
+        octAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "gsOct", octKnob);
         for (auto* t : { &mirrorBtn, &snapBtn, &melBtn, &playBtn }) addAndMakeVisible (*t);
-        mirrorAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "gsMirror", mirrorBtn);
-        snapAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "gsSnap", snapBtn);
-        melAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "gsMelEng", melBtn);
-        playAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "gsPlay", playBtn);
+        mirrorAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "gsMirror", mirrorBtn);
+        snapAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "gsSnap", snapBtn);
+        melAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "gsMelEng", melBtn);
+        playAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "gsPlay", playBtn);
         for (auto* b : { &listenBtn, &diceBtn, &clearBtn, &viewStar, &viewFlower, &viewBoth, &resetViewBtn, &majBtn, &minBtn })
             addAndMakeVisible (*b);
         for (auto* b : { &viewStar, &viewFlower, &viewBoth, &majBtn, &minBtn })

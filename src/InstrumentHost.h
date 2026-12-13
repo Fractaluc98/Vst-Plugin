@@ -16,6 +16,7 @@ public:
 #endif
         if (auto xml = juce::XmlDocument::parse (listFile())) known.recreateFromXml (*xml);
         loadFavourites();
+        recentIds.addLines (recentFile().loadFileAsString()); recentIds.removeEmptyStrings();
     }
     ~InstrumentHost() override { stopThread (4000); closeWindow(); }
 
@@ -137,6 +138,7 @@ public:
             }
             if (old != nullptr) old->releaseResources();
             old.reset();
+            self->rememberRecent (d);
             if (done) done (juce::String::fromUTF8 ("Instrument geladen: ") + d.name);
         });
     }
@@ -207,7 +209,47 @@ public:
     }
     std::function<void (const juce::String&)> onInfo;
 
+    // 13.12.: zuletzt benutzte Instrumente (neueste zuerst, max. 8) – gilt für alle Projekte
+    std::vector<juce::PluginDescription> recent() const
+    {
+        std::vector<juce::PluginDescription> out;
+        for (auto& id : recentIds)
+            for (auto& d : known.getTypes())
+                if (d.createIdentifierString() == id) { out.push_back (d); break; }
+        return out;
+    }
+    // 13.12.: eine einzelne Plugin-Datei (.vst3) prüfen und in die Liste aufnehmen – ohne den ganzen Ordner zu scannen.
+    // Nachrichten-Thread. Gibt die gefundenen Instrumente zurück (leer = keins / nicht lesbar).
+    std::vector<juce::PluginDescription> addFromFile (const juce::File& f)
+    {
+        std::vector<juce::PluginDescription> out;
+        for (int i = 0; i < formats.getNumFormats(); ++i)
+        {
+            auto* fmt = formats.getFormat (i);
+            if (! fmt->fileMightContainThisPluginType (f.getFullPathName())) continue;
+            juce::OwnedArray<juce::PluginDescription> found;
+            fmt->findAllTypesForFile (found, f.getFullPathName());
+            for (auto* d : found)
+            {
+                known.addType (*d);
+                if (d->isInstrument) out.push_back (*d);
+            }
+        }
+        if (auto xml = known.createXml()) xml->writeTo (listFile());
+        return out;
+    }
+
 private:
+    void rememberRecent (const juce::PluginDescription& d)
+    {
+        const auto id = d.createIdentifierString();
+        recentIds.removeString (id);
+        recentIds.insert (0, id);
+        while (recentIds.size() > 8) recentIds.remove (recentIds.size() - 1);
+        recentFile().replaceWithText (recentIds.joinIntoString ("\n"));
+    }
+    juce::StringArray recentIds;
+
     struct Window : public juce::DocumentWindow
     {
         Window (const juce::String& name, juce::AudioProcessorEditor* ed, std::function<void()> closed)
@@ -232,6 +274,7 @@ private:
     }
     static juce::File listFile() { return dir().getChildFile ("Instrumente.xml"); }
     static juce::File favFile() { return dir().getChildFile ("Instrument-Favoriten.txt"); }
+    static juce::File recentFile() { return dir().getChildFile ("Instrument-Zuletzt.txt"); }
     static juce::File deadFile() { return dir().getChildFile ("Instrument-Scan-Absturz.txt"); }
     void loadFavourites() { favs.clear(); favs.addLines (favFile().loadFileAsString()); favs.removeEmptyStrings(); }
 

@@ -1,7 +1,9 @@
 #pragma once
+#include "core/BassEvolve.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "ParamTag.h"
 #include "InstrumentHost.h"
 #include "JamEngine.h"
 #include "core/Melody.h"
@@ -117,6 +119,11 @@ public:
     psy::Pattern outputPattern (const psy::Pattern& p) const;
     juce::String lastBassDiceInfo;
     psy::Pattern withGlide (psy::Pattern p, bool full = true, bool fitVelocity = true) const;   // Glide-Anteil anwenden (+ Velocity-Fit, genau einmal pro neuem Pattern)
+    // 13.12.: Bass-Evolve
+    psy::BassEvolveSettings bassEvolveSettings() const;
+    psy::Pattern cycleVariant (const psy::Pattern& p, int cycle, bool bass, uint32_t seed) const;
+    juce::String bassEvolveStep (bool teaserOnly);
+    juce::String bassEvolveReset();
     psy::Pattern withGlideOnly (psy::Pattern p) const { return withGlide (std::move (p), false, false); }   // nur Glide: Velocity, Länge, Tonhöhe bleiben unberührt
     void applyGlideToCurrent();
     psy::BassSettings currentBassSettings() const;
@@ -536,6 +543,9 @@ private:
     psy::Pattern audioPattern;
     psy::Pattern duoPattern, audioDuo;          // Beziehungs-Engine: Lead-Partner zur Bassline (GUI schreibt unter Lock)
     std::vector<psy::Pattern> patternCycles;   // Varianten für "Entwicklung live" (GUI schreibt, unter Lock)
+    psy::Pattern evolveBase;            // 13.12.: Basis für EVOLVE / „Zur Basis“
+    std::string evolveLast;             // Pattern nach dem letzten EVOLVE (erkennt andere Änderungen)
+    int evolveStage = 0;
     uint32_t cyclesSeed = 1;                   // Seed der Varianten – MIDI-Clip mit Entwicklung nutzt denselben, damit Anzeige und Clip übereinstimmen
     std::vector<psy::Pattern> audioCycles;     // Kopie für den Audio-Thread
     static constexpr int numLiveCycles = 8;

@@ -18,13 +18,13 @@ public:
             s.setTooltip (U8::fromUTF8 (tip));
             s.onValueChange = [this] { repaint(); };
             addAndMakeVisible (s);
-            sAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, s));
+            sAtt.push_back (fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, s));
         };
         auto sw = [this] (juce::ToggleButton& b, const char* id, const char* text, const char* tip)
         {
             b.setButtonText (U8::fromUTF8 (text)); b.setTooltip (U8::fromUTF8 (tip));
             addAndMakeVisible (b);
-            bAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, b));
+            bAtt.push_back (fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, b));
         };
         auto combo = [this] (juce::ComboBox& c, const char* id, const char* tip)
         {
@@ -32,7 +32,7 @@ public:
                 c.addItemList (prm->choices, 1);
             c.setTooltip (U8::fromUTF8 (tip));
             addAndMakeVisible (c);
-            cAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c));
+            cAtt.push_back (fkAttach<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c));
         };
         sw (loopSw, "jamLoop", "LOOP festhalten",
             "Hält die letzten Takte fest, die FractalKeys gespielt hat, und wiederholt sie, solange LOOP an ist. Aus = es geht live weiter.");

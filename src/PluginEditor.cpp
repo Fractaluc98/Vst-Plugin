@@ -362,6 +362,21 @@ void StepView::paint (juce::Graphics& g)
         {
             g.setColour (gold);
             g.drawRoundedRectangle (r, 3.0f, 1.6f);
+            // 13.12.: kleines Schloss-Symbol, damit gesperrte Noten auf einen Blick erkennbar sind
+            const float sz = juce::jmin (10.0f, r.getHeight() - 2.0f, r.getWidth() - 2.0f);
+            if (sz >= 6.0f)
+            {
+                const auto ic = juce::Rectangle<float> (r.getX() + 2.0f, r.getY() + 1.0f, sz, sz);
+                const auto body = ic.withTrimmedTop (sz * 0.45f);
+                juce::Path shackle;
+                shackle.addCentredArc (ic.getCentreX(), body.getY(), sz * 0.27f, sz * 0.32f, 0.0f,
+                                       -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+                g.setColour (bg.withAlpha (0.9f));
+                g.fillRoundedRectangle (body.expanded (1.0f), 1.5f);
+                g.setColour (gold);
+                g.strokePath (shackle, juce::PathStrokeType (1.3f));
+                g.fillRoundedRectangle (body, 1.0f);
+            }
         }
         if (sel.count (i) > 0)
         {
@@ -632,6 +647,12 @@ void StepView::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isPopupMenu())                       // Rechtsklick: Step sperren
     {
         const int idx = note >= 0 ? note : step;
+        if (note >= 0 && sel.count (note) > 0 && sel.size() > 1)   // 13.12.: Rechtsklick in eine Auswahl = ganze Auswahl
+        {
+            const auto msg = toggleLockSelection();
+            if (onInfo) onInfo (msg);
+            return;
+        }
         p.steps[(size_t) idx].locked = ! p.steps[(size_t) idx].locked;
         commit (p, true);
         return;
@@ -872,6 +893,21 @@ void StepView::mouseDoubleClick (const juce::MouseEvent& e)
     commit (p, true);
 }
 
+juce::String StepView::toggleLockSelection()
+{
+    auto p = proc.getPattern();
+    std::vector<int> idx;
+    for (int i : sel) if (i >= 0 && i < p.length() && p.steps[(size_t) i].on) idx.push_back (i);
+    if (idx.empty())
+        return juce::String::fromUTF8 ("Erst Noten auswählen (Rechteck ziehen oder anklicken), dann 🔒 drücken.");
+    bool allLocked = true;
+    for (int i : idx) allLocked = allLocked && p.steps[(size_t) i].locked;
+    for (int i : idx) p.steps[(size_t) i].locked = ! allLocked;
+    commit (p, true);
+    return allLocked ? juce::String (idx.size()) + juce::String::fromUTF8 (" Noten entsperrt.")
+                     : juce::String (idx.size()) + juce::String::fromUTF8 (" Noten gesperrt – Würfeln, Evolve, Fill und Slice lassen sie stehen.");
+}
+
 bool StepView::keyPressed (const juce::KeyPress& key)
 {
     auto p = proc.getPattern();
@@ -892,6 +928,12 @@ bool StepView::keyPressed (const juce::KeyPress& key)
     if (sel.empty()) return false;
     const int n = std::max (1, proc.currentKey().size());
 
+    if (key.getTextCharacter() == 'l' || key.getTextCharacter() == 'L')   // 13.12.: L = Auswahl sperren/entsperren
+    {
+        const auto msg = toggleLockSelection();
+        if (onInfo) onInfo (msg);
+        return true;
+    }
     if (key.getTextCharacter() == 'r' || key.getTextCharacter() == 'R')
     {
         // Roll: 1 -> 2 -> 3 -> 4 -> 1
@@ -1671,7 +1713,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         const auto t2 = arpButton.getToggleState() ? U ("ON") : U ("OFF");
         if (arpPower.getButtonText() != t2) arpPower.setButtonText (t2);
     };
-    arpButtonAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpButton);
+    arpButtonAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpButton);
     arpButton.setButtonText (arpButton.getToggleState() ? U ("ARP ON") : U ("ARP OFF"));
     arpButton.onClick = [this]
     {
@@ -1679,7 +1721,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                              : U ("ARP aus."));
     };
     addChildComponent (arpButton);   // Arp wird jetzt auf der ARP-Seite / am ARP-Reiter geschaltet
-    stepsSwitchAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpStepsOn", stepsSwitch);
+    stepsSwitchAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "arpStepsOn", stepsSwitch);
     stepsSwitch.setTooltip (U ("Step-Sequenzer an/aus – aus: der Arp läuft gleichmäßig im Tempo durch die Töne"));
     stepsSwitch.onClick = [this]
     {
@@ -1692,7 +1734,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     arpMoreButton.setTooltip (U ("Profi-Regler ein-/ausblenden: Launch Quant, Hz/Triole/Punktiert, Transpose-Richtung, Thru, Offset, Repeats, Retrigger, Swing"));
     arpMoreButton.onClick = [this] { arpMore = ! arpMore; proc.apvts.state.setProperty ("arpMore", arpMore, nullptr); resized(); repaint(); };
     addChildComponent (arpMoreButton);
-    arpTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpTabPower);
+    arpTabPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpTabPower);
     arpTabPower.setTooltip (U ("Arp an/aus"));
     arpTabPower.onClick = [this] { showInfo (arpTabPower.getToggleState() ? U ("ARP an.") : U ("ARP aus.")); arpView.repaint(); };
 
@@ -1921,7 +1963,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         arpPower.setColour (juce::TextButton::textColourOffId, dim);
         arpPower.setColour (juce::TextButton::textColourOnId, bg);
         arpPower.setTooltip (U ("Arp an/aus – arbeitet mit Tasten, Akkorden, Akkordfolge und der Stern-Reise"));
-        arpPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpPower);
+        arpPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "arpOn", arpPower);
         addChildComponent (arpPower);
     }
 
@@ -2098,8 +2140,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     }
     if (const char* t = fk::tooltipFor ("velMin")) velMinSlider.setTooltip (juce::String::fromUTF8 (t));
     if (const char* t = fk::tooltipFor ("velMax")) velMaxSlider.setTooltip (juce::String::fromUTF8 (t));
-    velMinAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMin", velMinSlider);
-    velMaxAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "velMax", velMaxSlider);
+    velMinAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "velMin", velMinSlider);
+    velMaxAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "velMax", velMaxSlider);
     velMinSlider.textFromValueFunction = [] (double v) { return "Min " + juce::String ((int) v); };
     velMaxSlider.textFromValueFunction = [] (double v) { return "Max " + juce::String ((int) v); };
     velMinSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.retainCharacters ("0123456789").getIntValue(); };
@@ -2112,7 +2154,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         sl->onValueChange = [this] { if (! suppressRegen && proc.param ("cat") != 1) requestRegen (false); };
         sl->onDragEnd = [this] { if (! suppressRegen && proc.param ("cat") != 1) requestRegen (true); };
     }
-    velAccentAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "velAccent", velAccentToggle);
+    velAccentAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "velAccent", velAccentToggle);
     addAndMakeVisible (velAccentToggle);
     velRandomButton.setColour (juce::TextButton::buttonColourId, magenta.darker (0.5f));
     velRandomButton.onClick = [this]
@@ -2123,7 +2165,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     flatButton.setClickingTogglesState (true);
     flatButton.setColour (juce::TextButton::buttonOnColourId, gold);
     flatButton.setColour (juce::TextButton::textColourOnId, bg);
-    flatAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "genFlat", flatButton);
+    flatAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "genFlat", flatButton);
     flatButton.onClick = [this]
     {
         if (flatButton.getToggleState())
@@ -2242,6 +2284,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     presetNext.onClick = [this] { stepPreset (+1); };
     addAndMakeVisible (presetPrev);
     addAndMakeVisible (presetNext);
+    lockButton.setTooltip (U ("Gewählte Noten sperren (🔒): Würfeln, Evolve, Fill und Slice lassen sie stehen. Nochmal drücken = entsperren. Taste L oder Rechtsklick in die Auswahl geht auch."));
+    lockButton.onClick = [this] { showInfo (stepView.toggleLockSelection()); stepView.grabKeyboardFocus(); };
+    unlockButton.setTooltip (U ("Alle Sperren im Pattern lösen."));
     unlockButton.onClick = [this]
     {
         auto pat = proc.getPattern();
@@ -2257,6 +2302,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     sliceButton.setButtonText (U ("✂ SLICE"));
     sliceButton.setTooltip (U ("Slice & Shuffle: Muster an den Noten zerschneiden und die Stücke zufällig neu ordnen (wie ein Loop-Slicer). Gesperrte Steps bleiben. ↶ = zurück."));
     sliceButton.onClick = [this] { showInfo (proc.sliceShuffle()); stepView.repaint(); };
+    evolveButton.setButtonText (U ("EVOLVE"));
+    evolveButton.setTooltip (U ("EVOLVE: flache Bassline fein variieren (wie viele Noten, wie weit, welche) und über den Track Stufe für Stufe aufbauen."));
+    evolveButton.onClick = [this] { showEvolvePanel(); };
     jamBtn.setButtonText (U ("JAM  ▴"));
     jamBtn.setTooltip (U ("JAM: Loop festhalten, MIDI-Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Pan-Jitter und Makros fürs geladene Instrument."));
     jamBtn.onClick = [this] { showJamPanel(); };
@@ -2264,7 +2312,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     jamLoopQuick.setButtonText (U ("LOOP"));
     jamLoopQuick.setTooltip (U ("LOOP festhalten: wiederholt die letzten Takte, solange an (Länge im JAM-Fenster). Auch per DAW automatisierbar."));
     addAndMakeVisible (jamLoopQuick);
-    jamLoopAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "jamLoop", jamLoopQuick);
+    jamLoopAtt = fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "jamLoop", jamLoopQuick);
     melInterpretBtn.setButtonText (U ("MIDI-Datei interpretieren …"));
     melInterpretBtn.setTooltip (U ("Wählt eine MIDI-Datei, nimmt die höchste Linie als Melodie und schickt sie mit den aktuellen Einstellungen "
                                    "durch die Melodie-Engine. Das Ergebnis (Original + Ergebnis als zwei Spuren) liegt danach neben der Datei."));
@@ -2292,7 +2340,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
                                   proc.writeMidiFile().copyFileTo (target.withFileExtension ("mid"));
                               });
     };
-    for (auto* b : { &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &unlockButton, &clearButton, &sliceButton,
+    for (auto* b : { &glitchButton, &flatButton, &rhythmButton, &swapButton, &splitButton, &mergeButton, &notesButton, &varyButton, &backButton, &fwdButton, &lockButton, &unlockButton, &clearButton, &sliceButton, &evolveButton,
                      &saveButton, &importButton, &savePresetButton })
         addAndMakeVisible (b);
     addAndMakeVisible (diceButton);
@@ -2523,7 +2571,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     voicesPower.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
     voicesPower.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff8a5c));
     voicesPower.setColour (juce::TextButton::textColourOnId, bg);
-    voicesPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "voicesOn", voicesPower);
+    voicesPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "voicesOn", voicesPower);
     voicesNew.onClick = [this] { proc.voicesReseed = true; showInfo (U ("Alle Stimmen neu gewürfelt (wirkt sofort, solange du eine Taste hältst).")); };
     addChildComponent (voicesPower);
     addChildComponent (voicesNew);
@@ -2629,7 +2677,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     dlgPower.getProperties().set ("role", "switch");   // Ein/Aus im Apple-Stil
     dlgPower.setColour (juce::TextButton::buttonOnColourId, green);
     dlgPower.setColour (juce::TextButton::textColourOnId, bg);
-    dlgPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "dlgOn", dlgPower);
+    dlgPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "dlgOn", dlgPower);
     dlgNew.onClick = [this] { proc.regenerateDialog(); showInfo (proc.param ("dlgMode") == 1 ? U ("Neue Wege gewürfelt.") : U ("Neue Antwort auf deine letzte Phrase – kommt beim nächsten Beat.")); };
     addChildComponent (dlgPower);
     addChildComponent (dlgNew);
@@ -2726,7 +2774,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     genMasterBtn.setColour (juce::TextButton::buttonColourId, StepCol::off);
     genMasterBtn.setColour (juce::TextButton::textColourOffId, dim);
     genMasterBtn.onStateChange = [this] { const auto t = genMasterBtn.getToggleState() ? U ("MASTER ON") : U ("MASTER OFF"); if (genMasterBtn.getButtonText() != t) genMasterBtn.setButtonText (t); };
-    genMasterAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "genMaster", genMasterBtn);
+    genMasterAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "genMaster", genMasterBtn);
     genMasterBtn.setButtonText (genMasterBtn.getToggleState() ? U ("MASTER ON") : U ("MASTER OFF"));
     genMasterBtn.onClick = [this] { showInfo (genMasterBtn.getToggleState() ? U ("Generatoren AN – eine gehaltene Taste ist der Grundton, alle aktiven Generatoren spielen gleichzeitig.") : U ("Generatoren AUS – das Plugin arbeitet wieder wie vorher.")); resized(); };
     addChildComponent (genMasterBtn);
@@ -2783,7 +2831,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
             bd.b->setColour (juce::TextButton::textColourOnId, bg);
             bd.b->setColour (juce::TextButton::buttonColourId, StepCol::off);
             bd.b->setColour (juce::TextButton::textColourOffId, dim);
-            gBtnAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + bd.suf, *bd.b));
+            gBtnAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, p + bd.suf, *bd.b));
             addChildComponent (*bd.b);
         }
         gEditBtn[k].setButtonText ("G" + juce::String (k + 1));
@@ -2846,8 +2894,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         if (genDetail >= 0)
         {
             const juce::String p = "g" + juce::String (genDetail + 1);
-            gDetailAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + "Mute", gMuteDetail));
-            gDetailAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + "Solo", gSoloDetail));
+            gDetailAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, p + "Mute", gMuteDetail));
+            gDetailAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, p + "Solo", gSoloDetail));
             genRoll.only = genDetail;
         }
     }
@@ -2868,7 +2916,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         chapterButtons[c].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffc857));
         chapterButtons[c].setColour (juce::TextButton::textColourOnId, bg);
         chapterButtons[c].setTooltip (U ("Kapitel an/aus – nur eins an = dieses Kapitel in Schleife"));
-        chapterAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "jCh" + juce::String (c), chapterButtons[c]));
+        chapterAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, "jCh" + juce::String (c), chapterButtons[c]));
         addChildComponent (chapterButtons[c]);
     }
     addToggle ("progOn", U ("Akkordfolge spielen (Taste halten)"));
@@ -2923,7 +2971,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     chordFavMenu.onClick = [this] { chordFavMenuShow(); };
     chordMoods.onClick = [this] { moodMenuShow(); };
     // ---- Akkorde: Power am Reiter + KREATIV ----
-    chordTabPowerAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "progOn", chordTabPower);
+    chordTabPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "progOn", chordTabPower);
     chordTabPower.setTooltip (U ("Akkordfolge an/aus"));
     chordTabPower.onClick = [this] { showInfo (chordTabPower.getToggleState() ? U ("AKKORDE an – laufen auch zu KOSMOS, DIALOG und STIMMEN mit.") : U ("AKKORDE aus.")); repaint(); };
     addChildComponent (chordTabPower);   // Akkorde haben keinen eigenen Ausschalter mehr (Seite = an)
@@ -3135,6 +3183,7 @@ FractalKeysEditor::~FractalKeysEditor()
     stopTimer();
     tipWindow.reset();
     jamPanel.reset();
+    evolvePanel.reset();
     for (auto* c : designComps()) c->setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
@@ -3162,7 +3211,7 @@ void FractalKeysEditor::addCombo (const juce::String& id, const juce::String& te
     }
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id)))
         box->addItemList (choice->choices, 1);
-    c.ca = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, id, *box);
+    c.ca = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, id, *box);
     if (id.startsWith ("gen"))
         box->onChange = [this] { if (! suppressRegen) requestRegen (true); };
     box->addMouseListener (this, true);
@@ -3207,7 +3256,7 @@ void FractalKeysEditor::addKnob (const juce::String& id, const juce::String& tex
     }
     s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
     s->setColour (juce::Slider::rotarySliderFillColourId, id.startsWith ("gen") ? magenta : green);
-    c.sa = std::make_unique<APVTS::SliderAttachment> (proc.apvts, id, *s);
+    c.sa = fkAttach<APVTS::SliderAttachment> (proc.apvts, id, *s);
     auto* sl = s.get();
     s->onValueChange = [this, sl, id]
     {
@@ -3234,7 +3283,7 @@ void FractalKeysEditor::addToggle (const juce::String& id, const juce::String& t
 {
     Ctrl c;
     auto b = std::make_unique<juce::ToggleButton> (textLabel);
-    c.ba = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, id, *b);
+    c.ba = fkAttach<APVTS::ButtonAttachment> (proc.apvts, id, *b);
     if (id.startsWith ("gen"))
         b->onClick = [this] { requestRegen (true); };
     b->addMouseListener (this, true);
@@ -3639,6 +3688,7 @@ void FractalKeysEditor::resized()
     genLowerTitle = {};
     if (libBrowser != nullptr) { libBrowser->setBounds (getLocalBounds()); libBrowser->toFront (false); }
     if (jamPanel != nullptr) { jamPanel->setBounds (getLocalBounds()); jamPanel->toFront (false); }
+    if (evolvePanel != nullptr) { evolvePanel->setBounds (getLocalBounds()); evolvePanel->toFront (false); }
     auto area = getLocalBounds();
     header = area.removeFromTop (106);
 
@@ -4803,6 +4853,13 @@ juce::String FractalKeysEditor::ctrlIdAt (juce::Point<int> screenPos, juce::Comp
                 if (compOut != nullptr) *compOut = kv.second.comp.get();
                 return kv.first;
             }
+        // 13.12.: jeder andere an einen Parameter angebundene Regler (Akkordseite, JAM, EVOLVE, ARP, KOSMOS …)
+        const auto tagged = c->getProperties()["fkParamId"].toString();
+        if (tagged.isNotEmpty() && proc.apvts.getParameter (tagged) != nullptr)
+        {
+            if (compOut != nullptr) *compOut = c;
+            return tagged;
+        }
         c = c->getParentComponent();
     }
     // Ersatz: über die Fläche suchen (falls die Treffer-Prüfung nichts liefert)
@@ -5811,13 +5868,14 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     // ---- Unten: Generator (Seite GENERATOR) oder Arp-Sequenzer (Seite ARP) ----
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
-                                                             &unlockButton, &clearButton, &sliceButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
+                                                             &lockButton, &unlockButton, &clearButton, &sliceButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
     const bool bassView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
     fillButton.setVisible (bassView);
+    evolveButton.setVisible (bassView);
     libraryBox.setVisible (bassView);
     libFolderButton.setVisible (bassView);
     rhythmButton.setVisible (genView && ! leadView);
@@ -6331,13 +6389,17 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     fwdButton.setBounds (buttons.removeFromLeft (40).reduced (0, 2));
     historyLabel.setVisible (false);   // Zähler „x von y“ vorerst ausgeblendet
     buttons.removeFromLeft (12);
-    unlockButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
+    lockButton.setBounds (buttons.removeFromLeft (92).reduced (0, 2));
+    buttons.removeFromLeft (4);
+    unlockButton.setBounds (buttons.removeFromLeft (84).reduced (0, 2));
     buttons.removeFromLeft (4);
     clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     buttons.removeFromLeft (4);
     sliceButton.setBounds (buttons.removeFromLeft (76).reduced (0, 2));
     if (bassView)
     {
+        buttons.removeFromLeft (4);
+        evolveButton.setBounds (buttons.removeFromLeft (76).reduced (0, 2));
         buttons.removeFromLeft (10);
         libraryBox.setBounds (buttons.removeFromLeft (std::min (250, buttons.getWidth() - 80)).reduced (0, 3));
         buttons.removeFromLeft (4);
@@ -6893,8 +6955,8 @@ void FractalKeysEditor::showGenDetail (int k)
     if (genDetail >= 0)
     {
         const juce::String p = "g" + juce::String (genDetail + 1);
-        gDetailAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + "Mute", gMuteDetail));
-        gDetailAtts.push_back (std::make_unique<APVTS::ButtonAttachment> (proc.apvts, p + "Solo", gSoloDetail));
+        gDetailAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, p + "Mute", gMuteDetail));
+        gDetailAtts.push_back (fkAttach<APVTS::ButtonAttachment> (proc.apvts, p + "Solo", gSoloDetail));
         genRoll.only = genDetail;
     }
     else genRoll.only = -1;
@@ -7037,6 +7099,23 @@ void FractalKeysEditor::showJamPanel()
     addAndMakeVisible (*jamPanel);
     jamPanel->setBounds (getLocalBounds());
     jamPanel->toFront (true);
+}
+
+void FractalKeysEditor::showEvolvePanel()
+{
+    if (evolvePanel != nullptr) { evolvePanel.reset(); return; }
+    juce::Component::SafePointer<FractalKeysEditor> safe (this);
+    evolvePanel = std::make_unique<EvolvePanel> (proc);
+    evolvePanel->onClose = [safe] { juce::MessageManager::callAsync ([safe] { if (safe != nullptr) { safe->evolvePanel.reset(); safe->repaint(); } }); };
+    evolvePanel->onChanged = [safe] (const juce::String& t)
+    {
+        if (safe == nullptr) return;
+        if (t.isNotEmpty()) safe->showInfo (t);
+        safe->stepView.repaint();
+    };
+    addAndMakeVisible (*evolvePanel);
+    evolvePanel->setBounds (getLocalBounds());
+    evolvePanel->toFront (true);
 }
 
 void FractalKeysEditor::showChordLibrary()
@@ -7286,12 +7365,6 @@ void FractalKeysEditor::instrumentMenuShow()
         safe->showInfo (safe->proc.host.scanStatus() + U (" – auf INSTRUMENT klicken und eins wählen."));
     };
     const auto all = h.instruments();
-    if (all.empty() && ! h.scanning())
-    {
-        h.startScan (afterScan);
-        showInfo (U ("Suche Instrumente in den VST3-Ordnern … das dauert beim ersten Mal etwas. Danach erneut auf INSTRUMENT klicken."));
-        return;
-    }
     juce::PopupMenu m, favM, byMaker, az;
     const auto cur = h.currentName();
     m.addSectionHeader (cur.isEmpty() ? U ("Kein Instrument geladen – FractalKeys sendet nur MIDI") : U ("Geladen: ") + cur);
@@ -7318,9 +7391,17 @@ void FractalKeysEditor::instrumentMenuShow()
     for (auto& d : all) add (az, d, true);
     m.addSeparator();
     m.addSectionHeader (U ("Instrument wählen"));
+    {   // 13.12.: zuletzt benutzt direkt oben – ein Klick
+        const auto rec = h.recent();
+        for (auto& d : rec) add (m, d, true);
+    }
+    m.addItem (5, U ("Instrument-Datei wählen … (.vst3, ohne Gesamt-Suche)"));
     if (favM.getNumItems() > 0) m.addSubMenu (U ("♥ Favoriten"), favM);
-    m.addSubMenu (U ("Nach Hersteller"), byMaker);
-    m.addSubMenu (U ("Alle (A–Z)"), az);
+    if (! all.empty())
+    {
+        m.addSubMenu (U ("Nach Hersteller"), byMaker);
+        m.addSubMenu (U ("Alle (A–Z)"), az);
+    }
     m.addSeparator();
     if (cur.isNotEmpty())
     {
@@ -7343,7 +7424,25 @@ void FractalKeysEditor::instrumentMenuShow()
         if (r == 1) h.showWindow();
         else if (r == 2) { h.unload(); safe->updateInstrumentBtn(); safe->showInfo (U ("Kein Instrument – FractalKeys sendet nur MIDI (wie bisher).")); }
         else if (r == 3) { for (auto& d : all) if (d.name == h.currentName()) h.toggleFavourite (d); }
-        else if (r == 4) { h.startScan (afterScan); safe->showInfo (U ("Suche Instrumente in den VST3-Ordnern …")); }
+        else if (r == 4) { h.startScan (afterScan); safe->showInfo (U ("Suche Instrumente in den VST3-Ordnern … (das kann bei vielen Plugins dauern)")); }
+        else if (r == 5)
+        {
+            safe->instrumentChooser = std::make_unique<juce::FileChooser> (U ("Instrument wählen (.vst3)"),
+                juce::VST3PluginFormat().getDefaultLocationsToSearch().getNumPaths() > 0
+                    ? juce::File (juce::VST3PluginFormat().getDefaultLocationsToSearch()[0]) : juce::File(), "*.vst3");
+            safe->instrumentChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                                  | juce::FileBrowserComponent::canSelectDirectories,
+                                                  [safe, done] (const juce::FileChooser& fc)
+            {
+                if (safe == nullptr) return;
+                const auto f = fc.getResult();
+                if (f == juce::File()) return;
+                const auto found = safe->proc.host.addFromFile (f);
+                if (found.empty()) { safe->showInfo (U ("In „") + f.getFileName() + U ("“ wurde kein Instrument gefunden.")); return; }
+                safe->showInfo (U ("Lade ") + found.front().name + U (" …"));
+                safe->proc.host.load (found.front(), {}, done);
+            });
+        }
         else if (r >= 1000 && r - 1000 < (int) pick.size())
         {
             safe->showInfo (U ("Lade ") + pick[(size_t) (r - 1000)].name + U (" …"));

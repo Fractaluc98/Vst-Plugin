@@ -2225,28 +2225,28 @@ public:
     {
         const juce::String pre = "m" + juce::String (index + 1);
         src.addItemList (proc.apvts.getParameter (pre + "Src")->getAllValueStrings(), 1);
-        srcAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Src", src);
+        srcAtt = fkAttach<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Src", src);
         src.onChange = [this] { checkFeedback(); repaint(); };
         // Phase 13: Skalierungsquelle – die Stärke folgt einem zweiten LFO (Aus = wie bisher)
         scl.addItemList (proc.apvts.getParameter (pre + "Scl")->getAllValueStrings(), 1);
-        sclAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Scl", scl);
+        sclAtt = fkAttach<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, pre + "Scl", scl);
         scl.setTooltip (juce::String::fromUTF8 ("Skalierung: die Stärke dieser Verbindung folgt einem zweiten LFO (0 bis 100 %). Aus = feste Stärke wie bisher."));
         cc.setSliderStyle (juce::Slider::IncDecButtons);
         cc.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 36, 22);
-        ccAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "CC", cc);
+        ccAtt = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "CC", cc);
         amt.setSliderStyle (juce::Slider::LinearBar);
-        amtAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Amt", amt);
+        amtAtt = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Amt", amt);
         amt.textFromValueFunction = [] (double v) { return (v > 0 ? "+" : "") + juce::String (juce::roundToInt (v * 100)) + " %"; };
         amt.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-0123456789").getDoubleValue() / 100.0; };
         amt.updateText();
         amt.setDoubleClickReturnValue (true, 0.0);
         crv.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         crv.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        crvAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Crv", crv);
+        crvAtt = fkAttach<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, pre + "Crv", crv);
         crv.setDoubleClickReturnValue (true, 0.0);
         crv.setTooltip (juce::String::fromUTF8 ("Kurve: links = schnell, Mitte = linear, rechts = langsam (Doppelklick = linear)"));
         byp.invert = true;
-        bypAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "Byp", byp);
+        bypAtt = fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pre + "Byp", byp);
         byp.setTooltip (juce::String::fromUTF8 ("Bypass: Verbindung kurz aus, bleibt gespeichert"));
         byp.onClick = [this] { repaint(); };
         tgt.onClick = [this] { targetMenu(); };
@@ -2436,7 +2436,7 @@ public:
         name.onTextChange = [this] { proc.setLfoName (idx, name.getText()); name.setText (proc.lfoName (idx), juce::dontSendNotification); };
         name.setInterceptsMouseClicks (false, false);
         power.colour = lfoColour (index);
-        powerAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "lfo" + juce::String (index + 1) + "On", power);
+        powerAtt = fkAttach<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "lfo" + juce::String (index + 1) + "On", power);
         power.setTooltip (juce::String::fromUTF8 ("LFO an/aus"));
         addAndMakeVisible (name);
         addAndMakeVisible (power);

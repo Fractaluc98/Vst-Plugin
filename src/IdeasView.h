@@ -11,17 +11,17 @@ public:
     {
         using APVTS = juce::AudioProcessorValueTreeState;
         for (auto* n : psy::ideas::styleNames()) styleBox.addItem (juce::String::fromUTF8 (n), styleBox.getNumItems() + 1);
-        styleAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "ideaStyle", styleBox);
+        styleAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "ideaStyle", styleBox);
         for (auto* s : { &tension, &octave })
         {
             s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 16);
             addAndMakeVisible (*s);
         }
-        tensionAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "ideaTension", tension);
-        octaveAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "ideaOct", octave);
-        chordsAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "ideaChords", chordsBtn);
-        playAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "ideaPlay", playBtn);
+        tensionAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "ideaTension", tension);
+        octaveAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "ideaOct", octave);
+        chordsAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "ideaChords", chordsBtn);
+        playAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "ideaPlay", playBtn);
         for (auto* c : std::initializer_list<juce::Component*> { &styleBox, &chordsBtn, &playBtn, &newBtn, &varyBtn })
             addAndMakeVisible (*c);
         newBtn.onClick = [this] { proc.ideasGenerate(); repaint(); };

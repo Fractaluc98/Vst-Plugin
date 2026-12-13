@@ -288,3 +288,17 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - **Bedienung**: Mausrad in Auswahlfeldern (`src/WheelStep.h`, `src/core/WheelLogic.h`); überarbeitete Tooltips; **Umfang Okt.** für Schnelle Melodie und Lead (1 = exakt wie vorher, 2–4 = überwiegend unten mit Spitzen, „Sprünge“ = Häufigkeit).
 - Tests: Kern-Tests `bassfill_test`, `glide_velocity_test`, `glitch_test`, `range_test`, `wheel_test` (insgesamt 52, alle bestanden); MIDI-Tests für Fill und Glide/Velocity; Regression identisch.
 - Offen: Hörtests (Fill, Glitch, Glide, Umfang); Mausrad in der ARP-Parameterliste; `vary()`/Teil-Würfeln rechnen Velocity noch wie früher um.
+
+## 13.12.2026 – Lock, Bass-Evolve, LFO auf alle Regler, Instrument-Laden
+
+- **Velocity 100:** war schon umgesetzt (Schalter „Fest 100“, Standard an, seit 11.12.) – live, MIDI-Clip und Bassline-Presets; Preset-Dateien unverändert.
+- **Lock:** Taste „🔒 Sperren“ in der Bassline-/Pattern-Leiste sperrt bzw. entsperrt die Auswahl (Rechteck ziehen → 🔒). Auch Taste L oder Rechtsklick in eine Mehrfachauswahl. Gesperrte Noten tragen ein Schloss-Symbol und den goldenen Rahmen. „Sperren lösen“ heißt jetzt „Alle lösen“.
+- **Bass-Evolve** (`src/core/BassEvolve.h`, Fenster `src/EvolvePanel.h`, Taste EVOLVE nur bei Bassline):
+  - Fein würfeln: Noten pro Stufe (1–16), wie weit (Halbton über `chroma`, Skalenschritt, Terz, Quinte, Oktave), welche Noten (zufällig, mittlere, Offbeats, Taktende, Pattern-Ende), Richtung. Erste Note jedes Beats, gesperrte und von Hand bearbeitete Noten bleiben. Bewegungen bleiben in der Nähe der Basis (max. 2 Bewegungen bzw. 2 Halbtöne).
+  - Tasten: 🎲 EVOLVE (nächste Stufe auf die aktuelle Bassline), Vorgeschmack (nur 1–2 Änderungen am Ende), ↺ Zur Basis.
+  - Aufbau über den Track: Parameter `bevOn` schaltet „Entwicklung im Clip / live“ auf den Aufbau um (Stufe = Durchlauf / Wiederholungen pro Stufe, Zuwachs pro Stufe, Vorgeschmack in der letzten Wiederholung). Aus = exakt das bisherige `evolveCycle` (eine Stelle: `cycleVariant`).
+  - Neue Parameter nur hinten angehängt: `bevOn` (aus), `bevNotes`, `bevMove`, `bevWhere`, `bevDir`, `bevGrow`, `bevHold`, `bevTeaser`.
+  - Test: `tests/bassevolve_test.cpp` (Anzahl, Halbton nur auf mittleren Noten, Rhythmus bleibt, Sperren/Handwerte/erste Note bleiben, Richtung, Aufbau wächst, reproduzierbar, Vorgeschmack ≤ 2 Noten am Ende) – bestanden.
+- **Modulation:** Alle Regler lesen ihre Werte über `modulated()` und sind DAW-Parameter. Neu: das LFO-Ziehen findet jetzt jeden angebundenen Regler (vorher nur die der Hauptleiste) – `src/ParamTag.h` (`fkAttach`/`fkTag` merken die Parameter-ID am Regler, `ctrlIdAt` liest sie). Noch kein Parameter: Dichte-Regler von „Frage & Antwort“ auf der Akkordseite (`crDens`, Projekt-Eigenschaft).
+- **Instrument laden:** Menü zeigt „Zuletzt benutzt“ (max. 8, Datei `Instrument-Zuletzt.txt`) und „Instrument-Datei wählen …“ (eine .vst3 direkt prüfen und laden, ohne die VST3-Ordner zu scannen). Der automatische Gesamt-Scan beim ersten Klick entfällt; „Instrumente neu suchen“ bleibt im Menü.
+- Geprüft: Syntax-Kompilierung `PluginEditor.cpp`, `PluginProcessor.cpp`, `tools/Snapshot.cpp` gegen JUCE 8.0.15 (Linux, ohne Linken). Offen: Windows-Build (CI), Hörtest/Bedientest in Cubase und Ableton.

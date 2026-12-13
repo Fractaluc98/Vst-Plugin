@@ -172,19 +172,19 @@ public:
         };
         fillFrom (genreBox, "ciChar"); fillFrom (countBox, "ciCount");
         fillFrom (voicingBox, "progVoicing"); fillFrom (transBox, "progTrans"); fillFrom (bassBox, "progPedal");
-        genreAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "ciChar", genreBox);
-        countAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "ciCount", countBox);
-        voicingAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progVoicing", voicingBox);
-        transAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progTrans", transBox);
-        bassAtt = std::make_unique<APVTS::ComboBoxAttachment> (proc.apvts, "progPedal", bassBox);
+        genreAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "ciChar", genreBox);
+        countAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "ciCount", countBox);
+        voicingAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "progVoicing", voicingBox);
+        transAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "progTrans", transBox);
+        bassAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "progPedal", bassBox);
         for (auto* k : { &darkKnob, &mutKnob, &varKnob })
         {
             k->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             k->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 50, 15);
         }
-        darkAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "ciDark", darkKnob);
-        mutAtt = std::make_unique<APVTS::SliderAttachment> (proc.apvts, "ciMut", mutKnob);
-        pedalAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "ciPedal", pedalBtn);
+        darkAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "ciDark", darkKnob);
+        mutAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "ciMut", mutKnob);
+        pedalAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "ciPedal", pedalBtn);
         varKnob.setRange (0.0, 1.0, 0.01);
         varKnob.onValueChange = [this] { if (! updating) setVariation ((float) varKnob.getValue()); };
         lenBox.addItemList ({ juce::String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte", "4 Takte" }, 1);
@@ -354,7 +354,7 @@ public:
             d.k->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 50, 15);
             d.k->setTooltip (juce::String::fromUTF8 (d.tip));
             addChildComponent (*d.k);
-            knobAtts.push_back (std::make_unique<APVTS2::SliderAttachment> (proc.apvts, d.id, *d.k));
+            knobAtts.push_back (fkAttach<APVTS2::SliderAttachment> (proc.apvts, d.id, *d.k));
         }
         rhyPrev.onClick = [this] { stepMotion (-1); };
         rhyNext.onClick = [this] { stepMotion (+1); };

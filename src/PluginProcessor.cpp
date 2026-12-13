@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "core/BassEvolve.h"
 #include "core/VoiceLead.h"
 #include "core/SmartVoicing.h"
 #include "core/MelodyIdeas.h"
@@ -604,6 +605,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     real ("jamPan", "JAM Pan-Jitter", 0.0f, 1.0f, 0.0f);
     for (int m = 1; m <= 4; ++m)
         real (("jamM" + std::to_string (m)).c_str(), ("JAM Makro " + std::to_string (m)).c_str(), 0.0f, 1.0f, 0.5f);
+    // 13.12.: Bass-Evolve (nur hinten angehängt; Standard = bisheriges Verhalten)
+    boolean ("bevOn", "Bass-Aufbau (Evolve) im Clip/live", false);
+    integer ("bevNotes", "Evolve: Noten pro Stufe", 1, 16, 1);
+    choice ("bevMove", "Evolve: wie weit", { "Halbton", "Skalenschritt", "Terz", "Quinte", "Oktave" }, 1);
+    choice ("bevWhere", "Evolve: welche Noten", { String::fromUTF8 ("Zufällig"), "Mittlere Noten", "Offbeats", "Taktende", "Pattern-Ende" }, 1);
+    choice ("bevDir", "Evolve: Richtung", { "Hoch und runter", "Nur hoch", "Nur runter" }, 0);
+    integer ("bevGrow", "Evolve: Zuwachs pro Stufe", 0, 8, 1);
+    choice ("bevHold", "Evolve: Wiederholungen pro Stufe", { "1x", "2x", "4x" }, 1);
+    boolean ("bevTeaser", "Evolve: Vorgeschmack", true);
     return l;
 }
 
@@ -1237,8 +1247,61 @@ std::vector<psy::Pattern> FractalKeysProcessor::clipVariantsForUi() const
     { const juce::SpinLock::ScopedLockType sl (patternLock); p = pattern; s = cyclesSeed; }
     const bool bass = (Category) param ("cat") == Category::Bassline;
     std::vector<Pattern> out;
-    for (int l = 1; l < loops; ++l) out.push_back (evolveCycle (p, l % numLiveCycles, numLiveCycles, currentKey().size(), bass, s));
+    for (int l = 1; l < loops; ++l) out.push_back (cycleVariant (p, l, bass, s));
     return out;
+}
+
+// 13.12.: Variante für Durchlauf „cycle“ – Bass-Aufbau (Evolve), wenn eingeschaltet; sonst genau das bisherige evolveCycle
+psy::BassEvolveSettings FractalKeysProcessor::bassEvolveSettings() const
+{
+    psy::BassEvolveSettings s;
+    s.notes = param ("bevNotes"); s.move = param ("bevMove"); s.where = param ("bevWhere"); s.dir = param ("bevDir");
+    static const int holds[] = { 1, 2, 4 };
+    s.grow = param ("bevGrow"); s.hold = holds[juce::jlimit (0, 2, param ("bevHold"))]; s.teaser = flag ("bevTeaser");
+    return s;
+}
+
+Pattern FractalKeysProcessor::cycleVariant (const Pattern& p, int cycle, bool bass, uint32_t seed) const
+{
+    if (bass && flag ("bevOn")) return psy::bassEvolveCycle (p, cycle, bassEvolveSettings(), currentKey().size(), seed);
+    return evolveCycle (p, cycle % numLiveCycles, numLiveCycles, currentKey().size(), bass, seed);
+}
+
+// 13.12.: EVOLVE-Fenster – eine kleine Variation (oder nur einen Vorgeschmack) auf die aktuelle Bassline anwenden.
+// Die Basis wird gemerkt, solange nur über EVOLVE geändert wird; „Zur Basis“ holt sie zurück. Rückgängig geht wie immer.
+juce::String FractalKeysProcessor::bassEvolveStep (bool teaserOnly)
+{
+    auto cur = getPattern();
+    if (cur.length() == 0) return juce::String::fromUTF8 ("Kein Pattern.");
+    if (evolveBase.length() != cur.length() || cur.serialise() != evolveLast)
+    {
+        evolveBase = cur; evolveStage = 0;
+    }
+    const auto s = bassEvolveSettings();
+    const uint32_t seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
+    const int count = std::clamp (s.notes, 1, 16) + evolveStage * std::clamp (s.grow, 0, 8);
+    auto next = psy::bassEvolveOnce (cur, evolveBase, s, count, currentKey().size(), seed);
+    if (teaserOnly) next = psy::bassEvolveTeaser (cur, next);
+    else ++evolveStage;
+    int changed = 0;
+    for (int i = 0; i < cur.length(); ++i)
+        if (cur.steps[(size_t) i].degree != next.steps[(size_t) i].degree || cur.steps[(size_t) i].chroma != next.steps[(size_t) i].chroma) ++changed;
+    if (changed == 0)
+        return juce::String::fromUTF8 ("Keine passende Note gefunden – andere Auswahl unter „Welche Noten“ probieren (gesperrte Noten und die erste Note im Beat bleiben immer).");
+    setPattern (next, true);
+    evolveLast = getPattern().serialise();
+    return (teaserOnly ? juce::String::fromUTF8 ("Vorgeschmack: ") : juce::String::fromUTF8 ("Evolve Stufe ") + juce::String (evolveStage) + ": ")
+           + juce::String (changed) + juce::String::fromUTF8 (changed == 1 ? " Note bewegt." : " Noten bewegt.");
+}
+
+juce::String FractalKeysProcessor::bassEvolveReset()
+{
+    if (evolveBase.length() == 0 || getPattern().serialise() != evolveLast)
+        return juce::String::fromUTF8 ("Nichts zurückzuholen – die Bassline wurde seit dem letzten EVOLVE anders geändert (Rückgängig ↶ geht immer).");
+    setPattern (evolveBase, true);
+    evolveStage = 0;
+    evolveLast = getPattern().serialise();
+    return juce::String::fromUTF8 ("Zurück zur Basis-Bassline.");
 }
 
 Pattern FractalKeysProcessor::getPattern() const
@@ -1255,7 +1318,7 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     (void) bass;
     const uint32_t seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
     for (int c = 0; c < numLiveCycles; ++c)
-        cycles.push_back (evolveCycle (p, c, numLiveCycles, currentKey().size(), bass, seed));
+        cycles.push_back (cycleVariant (p, c, bass, seed));
     psy::Pattern duo;   // Beziehungs-Engine: Lead-Partner zur Bassline (nur wenn eingeschaltet)
     if (bass && flag ("relDuo")) duo = makeLeadPattern();
     {
@@ -4379,7 +4442,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
             // 11.12.: dieselben Varianten wie live (Wiederholung l = Variante l), damit man hört, was man im Clip bekommt
-            for (auto n : patternToNotes (outputPattern (evolveCycle (p, l % numLiveCycles, numLiveCycles, key.size(), bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
+            for (auto n : patternToNotes (outputPattern (cycleVariant (p, l, bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);

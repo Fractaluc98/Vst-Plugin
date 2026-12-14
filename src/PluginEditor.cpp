@@ -1757,7 +1757,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     stimmeView = std::make_unique<StimmeView> (proc);
     ideasView = std::make_unique<IdeasView> (proc);
     addChildComponent (*ideasView);
-    melShowIdeas = (bool) proc.apvts.state.getProperty ("melIdeasView", false);
+    melShowIdeas = false;   // 14.12.: IDEEN-Karten ausgeblendet (Code bleibt); Auto-Melodie + 🎲 nutzen die Ideen weiter
     melShowChordMel = (bool) proc.apvts.state.getProperty ("melChordView", false);
     for (auto* b : { &melViewPlay, &melViewIdeas, &melViewChordMel })
     {
@@ -1788,7 +1788,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         repaint();
     };
     melDiceBtn.setButtonText (U ("🎲 NEUE MELODIE"));
-    melDiceBtn.setTooltip (U ("Erzeugt neue Melodien zu deiner Akkordfolge und nimmt die erste. Die anderen findest du unter IDEEN."));
+    melDiceBtn.setTooltip (U ("Erzeugt eine neue Melodie zu deiner Akkordfolge."));
     melDiceBtn.onClick = [this]
     {
         proc.ideasGenerate(); proc.ideasSelect (0);
@@ -1807,7 +1807,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         resized(); pageBg.repaint(); repaint();
     };
     melViewPlay.onClick = [setView] { setView (0); };
-    melViewIdeas.onClick = [setView] { setView (1); };
+    melViewIdeas.onClick = [setView] { setView (0); };
     melViewChordMel.onClick = [setView] { setView (2); };
     // KOSMOS: Umschalter MUSTER | GEOMETRIE
     geometryView = std::make_unique<GeometryView> (proc);
@@ -1851,6 +1851,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     page = juce::jlimit (0, 6, (int) proc.apvts.state.getProperty ("page", 0));
     if (page == 2 || page == 5) page = 1;            // ARP / LFO sind jetzt unten in der Leiste
     if (page == 6) page = 0;                         // Generatoren-Seite entfernt
+    if (page == 1 || page == 3) page = 0;            // 14.12.: KOSMOS und DIALOG ausgeblendet
     dock = juce::jlimit (0, 5, (int) proc.apvts.state.getProperty ("dock", 0));
     if (dock >= 3) dock = 0;   // AKKORDE / MATRIX / EINSTELLUNGEN sind jetzt eigene Seiten
     view = (int) proc.apvts.state.getProperty ("view", page);
@@ -1862,7 +1863,14 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         else if (m == FractalKeysProcessor::ModMelody) { if (view != 8 && view != 9) view = 10; }
         else
         {
-            const int mp = m == FractalKeysProcessor::ModKosmos ? 1 : m == FractalKeysProcessor::ModDialog ? 3 : m == FractalKeysProcessor::ModVoices ? 4 : 0;
+            const int mp = m == FractalKeysProcessor::ModVoices ? 4 : 0;
+            if (m == FractalKeysProcessor::ModKosmos || m == FractalKeysProcessor::ModDialog)
+            {   // 14.12.: KOSMOS / DIALOG sind ausgeblendet – ein altes Projekt mit diesem Modul läuft auf GENERATOR weiter
+                for (auto id : { "dlgOn", "kosmosOn" })
+                    if (auto* prm = proc.apvts.getParameter (id)) prm->setValueNotifyingHost (0.0f);
+                if (auto* prm = proc.apvts.getParameter ("module"))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 ((float) FractalKeysProcessor::ModGenerator));
+            }
             page = mp;
             if (view != 8 && view != 9) view = mp;
         }
@@ -2973,7 +2981,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // ---- Akkorde: Power am Reiter + KREATIV ----
     chordTabPowerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "progOn", chordTabPower);
     chordTabPower.setTooltip (U ("Akkordfolge an/aus"));
-    chordTabPower.onClick = [this] { showInfo (chordTabPower.getToggleState() ? U ("AKKORDE an – laufen auch zu KOSMOS, DIALOG und STIMMEN mit.") : U ("AKKORDE aus.")); repaint(); };
+    chordTabPower.onClick = [this] { showInfo (chordTabPower.getToggleState() ? U ("AKKORDE an – laufen auch zu STIMMEN mit.") : U ("AKKORDE aus.")); repaint(); };
     addChildComponent (chordTabPower);   // Akkorde haben keinen eigenen Ausschalter mehr (Seite = an)
     addToggle ("progThru", U ("Eigene Noten hören"));
     addKnob ("progTension", U ("Spannung"));
@@ -3371,6 +3379,7 @@ void FractalKeysEditor::setPage (int p)
     if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
     if (p == 5) { if (dock != 2) setDock (2); return; }
     if (p == 6) p = 0;
+    if (p == 1 || p == 3) p = 0;   // 14.12.: KOSMOS und DIALOG ausgeblendet (Code bleibt)
     auto setP = [this] (const char* id, float v)
     {
         if (auto* prm = proc.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
@@ -3742,12 +3751,13 @@ void FractalKeysEditor::resized()
     {
         auto t = tabBar.reduced (0, 3);
         // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
-        const int order[] = { 0, 1, 3, 4 };
-        const int pw[] = { 100, 86, 82, 88 };   // D3: schmaler, damit ZUSAMMENSPIEL und MIDI-Anzeige Platz haben (Melodie: noch etwas schmaler)
-        for (int i = 0; i < 4; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
+        // 14.12.: KOSMOS und DIALOG ausgeblendet – oben nur noch GENERATOR | STIMMEN | MELODIE
+        const int order[] = { 0, 4 };
+        const int pw[] = { 100, 88 };
+        for (int i = 0; i < 2; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
         melodyPageBtn.setBounds (t.removeFromLeft (88)); t.removeFromLeft (6);
         melodyPageBtn.setToggleState (view == 10, juce::dontSendNotification);
-        for (int i : { 2, 5, 6 }) pageButtons[i].setVisible (false);
+        for (int i : { 1, 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
         initButton.setBounds (t.removeFromRight (52));
@@ -4173,13 +4183,12 @@ void FractalKeysEditor::layoutDockContent (int which, juce::Rectangle<int> rect,
             auto sw = area.removeFromTop (28);
             melViewPlay.setBounds (sw.removeFromLeft (130));
             sw.removeFromLeft (6);
-            melViewIdeas.setBounds (sw.removeFromLeft (130));
-            sw.removeFromLeft (6);
             melViewChordMel.setBounds (sw.removeFromLeft (150));
             melViewPlay.setToggleState (! melShowIdeas && ! melShowChordMel, juce::dontSendNotification);
             melViewIdeas.setToggleState (melShowIdeas && ! melShowChordMel, juce::dontSendNotification);
             melViewChordMel.setToggleState (melShowChordMel, juce::dontSendNotification);
-            for (auto* b : { &melViewPlay, &melViewIdeas, &melViewChordMel }) { b->setVisible (true); front (b); }
+            for (auto* b : { &melViewPlay, &melViewChordMel }) { b->setVisible (true); front (b); }
+            melViewIdeas.setVisible (false);   // 14.12.: IDEEN ausgeblendet
             area.removeFromTop (6);
         }
         if (melShowChordMel)
@@ -4651,7 +4660,7 @@ void FractalKeysEditor::paintDockContent (juce::Graphics& g, int which, juce::Re
         if (! melAutoRect.isEmpty())
         {
             g.setColour (mc.withAlpha (0.10f)); g.fillRoundedRectangle (melAutoRect.toFloat(), 7.0f);
-            Design::hint (g, proc.flag ("ideaPlay") ? U ("Taste halten = FractalKeys spielt die Melodie · Lage über die Taste · andere Melodien unter IDEEN")
+            Design::hint (g, proc.flag ("ideaPlay") ? U ("Taste halten = FractalKeys spielt die Melodie · Lage über die Taste · 🎲 = neue Melodie")
                                                     : U ("Aus: deine gespielten Töne werden in die Skala korrigiert"), melAutoHint);
         }
                 if (melShowChordMel && ! melChordPanel.isEmpty())
@@ -5157,7 +5166,7 @@ void FractalKeysEditor::showParam (const juce::String& id)
     {
         if (dock != 0) setDock (dock);   // Leiste zu, damit die Seite sichtbar ist
         if (! visibleHere())
-            for (int pg : { page, 1, 0, 3, 4 }) { setPage (pg); if (visibleHere()) break; }
+            for (int pg : { page, 0, 4 }) { setPage (pg); if (visibleHere()) break; }
     }
     if (comp != nullptr && comp->isVisible())
     {

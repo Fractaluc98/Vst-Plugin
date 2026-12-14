@@ -302,3 +302,10 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - **Modulation:** Alle Regler lesen ihre Werte über `modulated()` und sind DAW-Parameter. Neu: das LFO-Ziehen findet jetzt jeden angebundenen Regler (vorher nur die der Hauptleiste) – `src/ParamTag.h` (`fkAttach`/`fkTag` merken die Parameter-ID am Regler, `ctrlIdAt` liest sie). Noch kein Parameter: Dichte-Regler von „Frage & Antwort“ auf der Akkordseite (`crDens`, Projekt-Eigenschaft).
 - **Instrument laden:** Menü zeigt „Zuletzt benutzt“ (max. 8, Datei `Instrument-Zuletzt.txt`) und „Instrument-Datei wählen …“ (eine .vst3 direkt prüfen und laden, ohne die VST3-Ordner zu scannen). Der automatische Gesamt-Scan beim ersten Klick entfällt; „Instrumente neu suchen“ bleibt im Menü.
 - Geprüft: Syntax-Kompilierung `PluginEditor.cpp`, `PluginProcessor.cpp`, `tools/Snapshot.cpp` gegen JUCE 8.0.15 (Linux, ohne Linken). Offen: Windows-Build (CI), Hörtest/Bedientest in Cubase und Ableton.
+
+## 14.12.2026 – Aufräumen (ausblenden, Code bleibt)
+
+- Seiten oben: nur noch GENERATOR · STIMMEN · MELODIE (dazu AKKORDE/MATRIX/EINSTELLUNGEN rechts, ARP/LFO unten). KOSMOS und DIALOG sind ausgeblendet (`setPage` leitet 1/3 auf GENERATOR um). Ein altes Projekt, das mit KOSMOS oder DIALOG gespeichert wurde, läuft beim Öffnen des Fensters auf GENERATOR weiter (`kosmosOn`/`dlgOn` aus). Engine, Parameter und REGDUMP bleiben unverändert.
+- Seite GENERATOREN und Akkord-Experte waren schon entfernt.
+- MELODIE: Umschalter IDEEN ausgeblendet (4 Ideen-Karten). Auto-Melodie und 🎲 NEUE MELODIE bleiben und nutzen die Ideen-Engine weiter.
+- Offen: Lead-Rhythmus „genauer sitzen“ – Live-Timing ist sample-genau am Raster; Rückfrage, was genau ungenau wirkt.

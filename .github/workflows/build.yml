@@ -115,12 +115,20 @@ jobs:
         run: |
           $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
           & $exe --skins "$PWD/skinshots"
-      - uses: actions/upload-artifact@v4
+      - name: Skin-Screenshots in Zweig skinshots ablegen (Information)
         continue-on-error: true
-        with:
-          name: skin-screenshots
-          path: skinshots
-          if-no-files-found: ignore
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd skinshots
+          git init -q
+          git config user.name "fractalkeys-ci"
+          git config user.email "ci@users.noreply.github.com"
+          git checkout -q -b skinshots
+          git add *.png
+          git commit -q -m "Skin-Screenshots ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" skinshots
       - name: Messbank Windows (Information)
         continue-on-error: true
         shell: pwsh

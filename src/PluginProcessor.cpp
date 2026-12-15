@@ -1366,7 +1366,7 @@ LeadSettings FractalKeysProcessor::currentLeadSettings() const
     s.velRandom = g.velRandom;
     s.accent = g.accent;
     s.legato = g.legato;
-    s.snapHalf = flag ("lenSnap32") && param ("patRate") == 3;   // 15.12.: nur beim 16tel-Raster = 1/32
+    s.snapHalf = false;   // 15.12. (Runde 3): Staccato wieder stufenlos – das Raster 1/32 gilt nur für Mausrad und Ziehen
     return s;
 }
 

@@ -57,105 +57,66 @@ struct Skin
         return k.finish();
     }
 
-    // 15.12.: gebürstetes Aluminium mit dunklen Holz-Seitenteilen (Studio-Hardware, alte Moog/Roland)
-    static Skin aluminium()
+    // 15.12. (Runde 3): moderne Skins – flache, ruhige Flächen, eine leuchtende Akzentfarbe, keine Textur.
+    // Jeder Skin ändert Flächen, Akzent, Regler-Kappe, LED und Würfel; Funktionen bleiben gleich.
+    static Skin make (const char* name, juce::uint32 bg, juce::uint32 surface, juce::uint32 raised, juce::uint32 track, juce::uint32 border,
+                      juce::uint32 text, juce::uint32 dim, juce::uint32 mute, juce::uint32 accent, juce::uint32 mod, juce::uint32 play,
+                      juce::uint32 led, juce::uint32 capTop, juce::uint32 capBottom)
     {
-        Skin k = graphit();
-        k.name = "Aluminium & Holz";
-        k.bg = juce::Colour (0xff3a3d42);  k.surface = juce::Colour (0xff43464c);  k.raised = juce::Colour (0xff2c2e33);
-        k.track = juce::Colour (0xff24262a);  k.borderStrong = juce::Colour (0xff1b1c1f);  k.text = juce::Colour (0xfff3f1ec);
-        k.textDim = juce::Colour (0xffcfcbc2);  k.textMute = juce::Colour (0xff9c988f);  k.hover = juce::Colour (0xff34373c);
-        k.accent = juce::Colour (0xff5fd8ea);  k.play = juce::Colour (0xffffb45a);
-        k.metalTop = juce::Colour (0xff5a5e65);  k.metalBottom = juce::Colour (0xff383b40);  k.brush = 0.035f;
+        Skin k;
+        k.name = juce::String::fromUTF8 (name);
+        k.bg = juce::Colour (bg); k.surface = juce::Colour (surface); k.raised = juce::Colour (raised); k.track = juce::Colour (track);
+        k.borderStrong = juce::Colour (border); k.text = juce::Colour (text); k.textDim = juce::Colour (dim); k.textMute = juce::Colour (mute);
+        k.hover = k.raised.brighter (0.12f);
+        k.accent = juce::Colour (accent); k.mod = juce::Colour (mod); k.play = juce::Colour (play); k.danger = juce::Colour (0xffff5a5f);
+        k.metalTop = k.bg.brighter (0.10f); k.metalBottom = k.bg.darker (0.25f); k.brush = 0.0f;
+        k.led = juce::Colour (led); k.capTop = juce::Colour (capTop); k.capBottom = juce::Colour (capBottom);
+        k.hardware = true;
+        return k.finish();
+    }
+    static Skin midnight()     { return make ("Midnight",      0xff0d1117, 0xff141a23, 0xff1b2330, 0xff263041, 0xff2b3547, 0xffeef3fa, 0xff9fb0c6, 0xff5d6b80, 0xff3fd0ff, 0xffa58bff, 0xffffb347, 0xff3fd0ff, 0xff2a3344, 0xff121821); }
+    static Skin carbon()       { return make ("Carbon Orange", 0xff0b0b0c, 0xff131314, 0xff1a1a1c, 0xff26262a, 0xff2c2c30, 0xfff2efe9, 0xffa9a39a, 0xff66625c, 0xffff7a1a, 0xffffc27a, 0xffffa53a, 0xffff7a1a, 0xff2e2e32, 0xff141416); }
+    static Skin aurora()       { return make ("Aurora",        0xff100e18, 0xff171424, 0xff1f1b30, 0xff2b2640, 0xff332d4b, 0xfff3efff, 0xffb4abd3, 0xff6f6790, 0xff9b7bff, 0xff38e8c6, 0xff38e8c6, 0xff9b7bff, 0xff2f2a45, 0xff15121f); }
+    static Skin walnut()
+    {
+        auto k = make ("Studio Walnut", 0xff1b1916, 0xff23201c, 0xff2b2722, 0xff38332c, 0xff3e382f, 0xfff6efe4, 0xffc7b9a4, 0xff857865, 0xfff2a33a, 0xff8fd3c0, 0xffffc46b, 0xfff2a33a, 0xff3a342c, 0xff1a1713);
         k.woodCheeks = true;
-        k.led = juce::Colour (0xffff9a3a);
-        return k.finish();
+        return k;
     }
+    static Skin neon()         { return make ("Psy Neon",      0xff0e0918, 0xff160f24, 0xff1e1530, 0xff2c1f45, 0xff36264f, 0xfff7f1ff, 0xffc3b2e6, 0xff7c6aa2, 0xff35f2e0, 0xffff4fd8, 0xffff5fd2, 0xffff3fd0, 0xff2e2346, 0xff130c1f); }
+    static Skin ice()          { return make ("Ice",           0xff0e1416, 0xff141c1f, 0xff1a2427, 0xff253235, 0xff2a383c, 0xffeefaf6, 0xff9fbdb5, 0xff5e7a73, 0xff5cf2b5, 0xff7fb8ff, 0xffb8f7e0, 0xff5cf2b5, 0xff283538, 0xff111819); }
 
-    // 15.12.: schwarzes Eloxal mit orange leuchtenden Anzeigen (Militär-/Raumfahrt-Technik)
-    static Skin eloxal()
+    static juce::StringArray names()
     {
-        Skin k = graphit();
-        k.name = "Schwarzes Eloxal";
-        k.bg = juce::Colour (0xff0b0b0c);  k.surface = juce::Colour (0xff121213);  k.raised = juce::Colour (0xff19191b);
-        k.track = juce::Colour (0xff222224);  k.borderStrong = juce::Colour (0xff2e2e31);  k.text = juce::Colour (0xffeeeae4);
-        k.textDim = juce::Colour (0xffa9a49b);  k.textMute = juce::Colour (0xff6c6862);  k.hover = juce::Colour (0xff1f1f22);
-        k.accent = juce::Colour (0xffff8a1e);  k.mod = juce::Colour (0xffffc27a);  k.play = juce::Colour (0xffffa53a);
-        k.metalTop = juce::Colour (0xff161618);  k.metalBottom = juce::Colour (0xff0a0a0b);  k.brush = 0.006f;
-        k.led = juce::Colour (0xffff7a10);
-        return k.finish();
+        return { "Midnight", "Carbon Orange", "Aurora", "Studio Walnut", "Psy Neon", "Ice", "Graphit (klassisch)" };
     }
-
-    // 15.12.: Titan – kühles, blaugraues Titan mit eisblauem Licht
-    static Skin titan()
-    {
-        Skin k = graphit();
-        k.name = "Titan";
-        k.bg = juce::Colour (0xff1e2328);  k.surface = juce::Colour (0xff252b31);  k.raised = juce::Colour (0xff2c333a);
-        k.track = juce::Colour (0xff343c44);  k.borderStrong = juce::Colour (0xff141719);  k.text = juce::Colour (0xffeef2f5);
-        k.textDim = juce::Colour (0xffaab4bd);  k.textMute = juce::Colour (0xff6e7a85);  k.hover = juce::Colour (0xff313940);
-        k.accent = juce::Colour (0xff7fd6ff);  k.mod = juce::Colour (0xffb7a6ff);  k.play = juce::Colour (0xffbfe9ff);
-        k.metalTop = juce::Colour (0xff4a525b);  k.metalBottom = juce::Colour (0xff262b31);  k.brush = 0.03f;
-        k.led = juce::Colour (0xff6fd0ff);
-        k.capTop = juce::Colour (0xffe4ebf1);  k.capBottom = juce::Colour (0xff5d6772);
-        return k.finish();
-    }
-    // 15.12.: Rost & Kupfer – verwittertes Eisen, Kupfer-Regler, warmes Licht
-    static Skin rost()
-    {
-        Skin k = graphit();
-        k.name = "Rost & Kupfer";
-        k.bg = juce::Colour (0xff2a1d17);  k.surface = juce::Colour (0xff33241c);  k.raised = juce::Colour (0xff3b2a20);
-        k.track = juce::Colour (0xff4a3428);  k.borderStrong = juce::Colour (0xff160f0b);  k.text = juce::Colour (0xfff6e9dc);
-        k.textDim = juce::Colour (0xffd2b8a2);  k.textMute = juce::Colour (0xff967a66);  k.hover = juce::Colour (0xff412e24);
-        k.accent = juce::Colour (0xffff9b52);  k.mod = juce::Colour (0xff7fd4c1);  k.play = juce::Colour (0xffffc06e);
-        k.metalTop = juce::Colour (0xff6a3f27);  k.metalBottom = juce::Colour (0xff2c1a12);  k.brush = 0.05f;
-        k.led = juce::Colour (0xffff8a2a);
-        k.capTop = juce::Colour (0xfff1c09b);  k.capBottom = juce::Colour (0xff7a3e1f);
-        return k.finish();
-    }
-    // 15.12.: Psy Neon – tiefes Violett mit Magenta/Türkis (Psytrance-Bühnenlicht)
-    static Skin neon()
-    {
-        Skin k = graphit();
-        k.name = "Psy Neon";
-        k.bg = juce::Colour (0xff120b1f);  k.surface = juce::Colour (0xff1a1029);  k.raised = juce::Colour (0xff221533);
-        k.track = juce::Colour (0xff2e1d44);  k.borderStrong = juce::Colour (0xff0a0612);  k.text = juce::Colour (0xfff4eeff);
-        k.textDim = juce::Colour (0xffbfaee0);  k.textMute = juce::Colour (0xff7d6aa0);  k.hover = juce::Colour (0xff2a1a3e);
-        k.accent = juce::Colour (0xff35f2e0);  k.mod = juce::Colour (0xffff4fd8);  k.play = juce::Colour (0xffff5fd2);
-        k.metalTop = juce::Colour (0xff2b1a44);  k.metalBottom = juce::Colour (0xff0e0818);  k.brush = 0.012f;
-        k.led = juce::Colour (0xffff3fd0);
-        k.capTop = juce::Colour (0xffd9d2ee);  k.capBottom = juce::Colour (0xff4a3d66);
-        return k.finish();
-    }
-
-    static juce::StringArray names() { return { "Aluminium & Holz", "Schwarzes Eloxal", "Graphit", "Titan", "Rost & Kupfer", "Psy Neon" }; }
     static Skin byIndex (int i)
     {
-        switch (i) { case 1: return eloxal(); case 2: return graphit(); case 3: return titan(); case 4: return rost(); case 5: return neon(); default: return aluminium(); }
+        switch (i) { case 1: return carbon(); case 2: return aurora(); case 3: return walnut(); case 4: return neon(); case 5: return ice(); case 6: return graphit(); default: return midnight(); }
     }
     // Auswahl gilt für alle Projekte: Datei im FractalKeys-Ordner (Dokumente)
     static juce::File settingsFile()
     {
-        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("skin.txt");
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("skin2.txt");   // neue Skin-Liste (Runde 3)
     }
     static int savedIndex()
     {
         const auto f = settingsFile();
-        return f.existsAsFile() ? juce::jlimit (0, 5, f.loadFileAsString().trim().getIntValue()) : 0;   // Standard: Aluminium & Holz
+        return f.existsAsFile() ? juce::jlimit (0, 6, f.loadFileAsString().trim().getIntValue()) : 0;   // Standard: Midnight
     }
     static void saveIndex (int i)
     {
         const auto f = settingsFile();
         f.getParentDirectory().createDirectory();
-        f.replaceWithText (juce::String (juce::jlimit (0, 5, i)));
+        f.replaceWithText (juce::String (juce::jlimit (0, 6, i)));
     }
 };
 
 // Aktiver Skin (Standard seit 15.12. = Aluminium & Holz). Die gespeicherte Auswahl wird in createEditor()
 // geladen, vor dem Aufbau des Fensters (keine Datei-Zugriffe beim Laden der Bibliothek).
-inline Skin& activeSkin() { static Skin s = Skin::aluminium(); return s; }
-inline void loadSavedSkin() { activeSkin() = Skin::byIndex (Skin::savedIndex()); }
+inline Skin& activeSkin() { static Skin s = Skin::midnight(); return s; }
+inline int& skinOverride() { static int v = -1; return v; }   // Screenshot-Werkzeug: bestimmten Skin erzwingen
+inline void loadSavedSkin() { activeSkin() = Skin::byIndex (skinOverride() >= 0 ? skinOverride() : Skin::savedIndex()); }
 inline bool hw() { return activeSkin().hardware; }
 
 // ---------------- Farben: Rollen, die auf den aktiven Skin zeigen ----------------
@@ -260,107 +221,98 @@ inline void hint (juce::Graphics& g, const juce::String& t, juce::Rectangle<int>
 // ---------------- Hardware-Stil (D1.1): Zeichen-Bausteine ----------------
 namespace HW
 {
-    // Gebürstetes Graphit-Metall: Verlauf von oben nach unten, feine senkrechte Bürstung (zurückhaltend)
+    // 15.12. (Runde 3): Hintergrund – ruhiger Verlauf, keine Linien
     inline void metal (juce::Graphics& g, juce::Rectangle<float> r)
     {
         const auto& k = activeSkin();
         g.setGradientFill (juce::ColourGradient (k.metalTop, r.getX(), r.getY(), k.metalBottom, r.getX(), r.getBottom(), false));
         g.fillRect (r);
-        // Bürstung: feine senkrechte Linien, leicht unregelmäßig (wie echtes gebürstetes Metall)
-        for (float x = r.getX(); x < r.getRight(); x += 2.0f)
-        {
-            const uint32_t h = ((uint32_t) (int) x * 1103515245u + 12345u) >> 16;
-            const float a = k.brush * (0.4f + 0.6f * (float) (h & 255) / 255.0f);
-            g.setColour (((h & 1) ? juce::Colours::white : juce::Colours::black).withAlpha (a));
-            g.fillRect (x, r.getY(), 1.0f, r.getHeight());
-        }
+        // sehr weiches Akzent-Licht oben links (Tiefe ohne Textur)
+        g.setGradientFill (juce::ColourGradient (k.accent.withAlpha (0.05f), r.getX() + r.getWidth() * 0.2f, r.getY(),
+                                                 juce::Colours::transparentBlack, r.getX() + r.getWidth() * 0.2f, r.getY() + r.getHeight() * 0.6f, true));
+        g.fillRect (r);
     }
-    // 15.12.: Holz-Seitenteil (dunkles Nussbaum mit Maserung)
+    // Holz-Seitenteil (Studio Walnut): Nussbaum mit sichtbarer, weicher Maserung
     inline void wood (juce::Graphics& g, juce::Rectangle<float> r)
     {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a2a17), r.getX(), 0, juce::Colour (0xff2a170c), r.getRight(), 0, false));
+        juce::ColourGradient wg (juce::Colour (0xff6b3f22), r.getX(), 0, juce::Colour (0xff3a2112), r.getRight(), 0, false);
+        wg.addColour (0.45, juce::Colour (0xff5a331b));
+        g.setGradientFill (wg);
         g.fillRect (r);
-        for (float y = r.getY(); y < r.getBottom(); y += 3.0f)
+        for (int i = 0; i < 9; ++i)   // Maserung: lange, weiche Wellen
         {
-            const uint32_t h = ((uint32_t) (int) y * 214013u + 2531011u) >> 16;
-            const float wob = (float) ((h >> 3) & 7) - 3.5f;
-            g.setColour (juce::Colour (0xff1a0d05).withAlpha (0.10f + 0.12f * (float) (h & 15) / 15.0f));
-            g.drawLine (r.getX(), y, r.getRight(), y + wob * 0.6f, 1.0f);
+            juce::Path p;
+            const float x0 = r.getX() + r.getWidth() * (0.1f + 0.1f * (float) i);
+            p.startNewSubPath (x0, r.getY());
+            for (float y = r.getY(); y <= r.getBottom(); y += 24.0f)
+                p.lineTo (x0 + std::sin (y * 0.013f + (float) i * 1.7f) * r.getWidth() * 0.08f, y);
+            g.setColour (juce::Colour (0xff2a160a).withAlpha (0.18f + 0.04f * (float) (i % 3)));
+            g.strokePath (p, juce::PathStrokeType (0.9f + 0.4f * (float) (i % 2)));
         }
-        g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
-        g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRect (r.getRight() - 1.0f, r.getY(), 1.0f, r.getHeight());
-    }
-    // Seitenwange: eloxiertes Aluminium mit Rillen
-    inline void cheek (juce::Graphics& g, juce::Rectangle<float> r)
-    {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3e46), r.getX(), 0, juce::Colour (0xff1f2126), r.getRight(), 0, false));
-        g.fillRect (r);
-        g.setColour (juce::Colour (0xff33373e));
-        for (float y = r.getY() + 6.0f; y < r.getBottom(); y += 7.0f) g.fillRect (r.getX(), y, r.getWidth(), 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
+        g.setColour (juce::Colours::white.withAlpha (0.07f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
         g.setColour (juce::Colours::black.withAlpha (0.6f));  g.fillRect (r.getRight() - 1.0f, r.getY(), 1.0f, r.getHeight());
     }
-    // Leiste (Kopfzeile, Dock): leicht gewölbt
+    inline void cheek (juce::Graphics& g, juce::Rectangle<float> r) { wood (g, r); }
+    // Kopfzeile / Leiste
     inline void bar (juce::Graphics& g, juce::Rectangle<float> r)
     {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2d33), 0, r.getY(), juce::Colour (0xff1f2126), 0, r.getBottom(), false));
+        const auto& k = activeSkin();
+        g.setGradientFill (juce::ColourGradient (k.surface.brighter (0.04f), 0, r.getY(), k.surface, 0, r.getBottom(), false));
         g.fillRect (r);
-        g.setColour (juce::Colour (0xff0d0e10)); g.fillRect (r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.05f)); g.fillRect (r.getX(), r.getBottom(), r.getWidth(), 1.0f);
+        g.setColour (k.borderStrong); g.fillRect (r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);
+        g.setGradientFill (juce::ColourGradient (k.accent.withAlpha (0.0f), r.getX(), 0, k.accent.withAlpha (0.0f), r.getRight(), 0, false));
+        juce::ColourGradient line (k.accent.withAlpha (0.0f), r.getX(), 0, k.accent.withAlpha (0.0f), r.getRight(), 0, false);
+        line.addColour (0.5, k.accent.withAlpha (0.45f));
+        g.setGradientFill (line);
+        g.fillRect (r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);   // feine Akzent-Linie, zur Mitte hin leuchtend
     }
-    // Funktionsbereich: gravierter Rahmen, Titel mittig, Eck-Markierung in warmem Ton
+    // Funktionsbereich: Karte mit weichem Verlauf, feinem Rand und Titel mit Akzent-Punkt
     inline void section (juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& title, int titleH)
     {
+        const auto& k = activeSkin();
         const auto r = ri.toFloat();
-        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.025f), 0, r.getY(),
-                                                 juce::Colours::black.withAlpha (0.08f), 0, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (juce::Colour (0xff0d0e10));
-        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.06f));
-        g.drawHorizontalLine (ri.getY() + 1, r.getX() + 3.0f, r.getRight() - 3.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.25f));
+        g.fillRoundedRectangle (r.translated (0.0f, 1.5f), 8.0f);
+        g.setGradientFill (juce::ColourGradient (k.surface.brighter (0.03f), 0, r.getY(), k.surface.darker (0.08f), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (k.borderStrong);
+        g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.035f));
+        g.drawHorizontalLine (ri.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
         if (title.isNotEmpty())
         {
-            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.04f), 0, r.getY(),
-                                                     juce::Colours::white.withAlpha (0.0f), 0, r.getY() + (float) titleH, false));
-            g.fillRect (r.getX() + 1.0f, r.getY() + 1.0f, r.getWidth() - 2.0f, (float) titleH - 1.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.5f));
-            g.drawHorizontalLine (ri.getY() + titleH, r.getX() + 1.0f, r.getRight() - 1.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.04f));
-            g.drawHorizontalLine (ri.getY() + titleH + 1, r.getX() + 1.0f, r.getRight() - 1.0f);
-            g.setColour (juce::Colour (0xffd9d5cc));
-            g.setFont (T::font (11.5f, true).withExtraKerningFactor (0.18f));
-            g.drawText (title.toUpperCase(), ri.getX() + 12, ri.getY() + 5, ri.getWidth() - 24, titleH - 10, juce::Justification::centredLeft);
+            g.setColour (k.borderStrong.withAlpha (0.7f));
+            g.drawHorizontalLine (ri.getY() + titleH, r.getX() + 10.0f, r.getRight() - 10.0f);
+            g.setColour (k.accent);
+            g.fillEllipse (r.getX() + 12.0f, r.getY() + (float) titleH * 0.5f - 2.5f, 5.0f, 5.0f);
+            g.setColour (k.textDim);
+            g.setFont (T::font (11.0f, true).withExtraKerningFactor (0.14f));
+            g.drawText (title.toUpperCase(), ri.getX() + 24, ri.getY() + 4, ri.getWidth() - 36, titleH - 8, juce::Justification::centredLeft);
         }
-        // Eck-Markierung oben rechts
-        g.setColour (activeSkin().play.withAlpha (0.35f));
-        g.drawHorizontalLine (ri.getY() + 6, r.getRight() - 16.0f, r.getRight() - 6.0f);
-        g.drawVerticalLine (ri.getRight() - 7, r.getY() + 6.0f, r.getY() + 16.0f);
     }
     // Eingelassene Fläche (Display, Feld)
     inline void inset (juce::Graphics& g, juce::Rectangle<float> r, float corner = 3.0f, juce::Colour fill = juce::Colour (0xff0f1012))
     {
-        g.setColour (fill);
-        g.fillRoundedRectangle (r, corner);
-        g.setColour (juce::Colour (0xff0a0a0b));
-        g.drawRoundedRectangle (r.reduced (0.5f), corner, 1.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.45f));
-        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2.0f, r.getRight() - 2.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.drawHorizontalLine ((int) r.getBottom(), r.getX() + 2.0f, r.getRight() - 2.0f);
+        const auto& k = activeSkin();
+        (void) fill;
+        const auto well = k.bg.darker (0.35f);
+        g.setColour (well);
+        g.fillRoundedRectangle (r, corner + 1.0f);
+        g.setColour (k.borderStrong);
+        g.drawRoundedRectangle (r.reduced (0.5f), corner + 1.0f, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 3.0f, r.getRight() - 3.0f);
     }
-    // Metall-Taster mit Kante
+    // Taste: flach, feiner Rand, beim Überfahren heller
     inline void key (juce::Graphics& g, juce::Rectangle<float> r, bool over, bool down, float alpha)
     {
-        auto top = juce::Colour (0xff3a3d44), bot = juce::Colour (0xff2a2c31);
-        if (over) { top = top.brighter (0.08f); bot = bot.brighter (0.08f); }
+        const auto& k = activeSkin();
+        auto top = k.raised.brighter (over ? 0.16f : 0.06f), bot = k.raised.darker (0.15f);
         if (down) std::swap (top, bot);
         g.setGradientFill (juce::ColourGradient (top.withMultipliedAlpha (alpha), 0, r.getY(), bot.withMultipliedAlpha (alpha), 0, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (juce::Colour (0xff0c0d0f).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (r, 3.0f, 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.12f * alpha));
-        g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 2.0f, r.getRight() - 2.0f);
+        g.fillRoundedRectangle (r, 5.0f);
+        g.setColour ((over ? k.accent.withAlpha (0.55f) : k.borderStrong).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
     }
     // Warme LED (rund, leuchtend)
     inline void led (juce::Graphics& g, juce::Point<float> c, float rad, bool on, float alpha = 1.0f)
@@ -377,8 +329,7 @@ namespace HW
         g.setColour ((on ? juce::Colour (0xff6b3a10) : juce::Colour (0xff4a4d55)).withMultipliedAlpha (alpha));   // aus: sichtbare Fassung
         g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 0.8f);
     }
-    // 15.12.: Profi-Regler (Studio-Hardware): Skala mit Teilstrichen, leuchtender Wertebogen, Rock aus dunklem Metall,
-    // gedrehte (konzentrisch gefräste) Kappe mit Lichtreflex, farbiger Zeiger. Farben der Kappe kommen aus dem Skin.
+    // 15.12. (Runde 3): moderner Regler – leuchtender Wertering, dunkle Scheibe mit weicher Kante, Zeiger-Strich in Akzentfarbe
     inline void knob (juce::Graphics& g, juce::Rectangle<float> bounds, float angle, float start, float end, float from,
                       bool hot, float alpha)
     {
@@ -386,114 +337,62 @@ namespace HW
         const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
         const auto c = bounds.getCentre();
         auto am = [alpha] (juce::Colour col) { return col.withMultipliedAlpha (alpha); };
-        // Skala: 11 Teilstriche außen
-        const float ar = r - 1.5f;
-        for (int i = 0; i <= 10; ++i)
-        {
-            const float a = start + (end - start) * (float) i / 10.0f;
-            const float r0 = ar - (i % 5 == 0 ? 3.2f : 2.0f);
-            g.setColour (am (k.textMute.withAlpha (i % 5 == 0 ? 0.9f : 0.55f)));
-            g.drawLine (c.x + std::sin (a) * r0, c.y - std::cos (a) * r0, c.x + std::sin (a) * ar, c.y - std::cos (a) * ar, 1.0f);
-        }
-        // Wertebogen (innen an der Skala), leuchtend
-        const float vr = ar - 4.5f;
+        const float rr = r - 2.5f;               // Ring
         juce::Path track;
-        track.addCentredArc (c.x, c.y, vr, vr, 0.0f, start, end, true);
-        g.setColour (am (juce::Colour (0xff08090a)));
-        g.strokePath (track, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        track.addCentredArc (c.x, c.y, rr, rr, 0.0f, start, end, true);
+        g.setColour (am (k.track));
+        g.strokePath (track, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         if (std::abs (angle - from) > 0.01f)
         {
             juce::Path val;
-            val.addCentredArc (c.x, c.y, vr, vr, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
-            g.setColour (am (k.accent.withAlpha (hot ? 0.38f : 0.24f)));
-            g.strokePath (val, juce::PathStrokeType (5.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            val.addCentredArc (c.x, c.y, rr, rr, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+            g.setColour (am (k.accent.withAlpha (hot ? 0.30f : 0.18f)));
+            g.strokePath (val, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));   // Glow
             g.setColour (am (k.accent));
-            g.strokePath (val, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        // Rock (Skirt): Schatten + dunkles Metall mit Kante
-        const float sr = vr - 4.0f;
-        g.setColour (am (juce::Colours::black.withAlpha (0.55f)));
-        g.fillEllipse (c.x - sr - 0.5f, c.y - sr + 2.0f, sr * 2 + 1.0f, sr * 2 + 1.0f);
-        g.setGradientFill (juce::ColourGradient (am (juce::Colour (0xff3a3c41)), c.x, c.y - sr, am (juce::Colour (0xff0c0d0f)), c.x, c.y + sr, false));
-        g.fillEllipse (c.x - sr, c.y - sr, sr * 2, sr * 2);
+        const float dr = rr - 6.0f;              // Scheibe
+        g.setColour (am (juce::Colours::black.withAlpha (0.45f)));
+        g.fillEllipse (c.x - dr, c.y - dr + 2.0f, dr * 2, dr * 2);
+        g.setGradientFill (juce::ColourGradient (am (k.capTop.brighter (hot ? 0.12f : 0.0f)), c.x, c.y - dr, am (k.capBottom), c.x, c.y + dr, false));
+        g.fillEllipse (c.x - dr, c.y - dr, dr * 2, dr * 2);
         g.setColour (am (juce::Colours::white.withAlpha (0.10f)));
-        g.drawEllipse (c.x - sr + 0.5f, c.y - sr + 0.5f, sr * 2 - 1.0f, sr * 2 - 1.0f, 0.8f);
-        // Kappe: gedrehtes Metall
-        const float cr = sr * 0.78f;
-        juce::ColourGradient cap (am (k.capTop), c.x - cr * 0.6f, c.y - cr * 0.8f, am (k.capBottom), c.x + cr * 0.5f, c.y + cr, false);
-        cap.addColour (0.5, am (k.capTop.interpolatedWith (k.capBottom, hot ? 0.35f : 0.45f)));
-        g.setGradientFill (cap);
-        g.fillEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2);
-        for (float rr = cr * 0.18f; rr < cr; rr += 1.3f)   // konzentrische Fräsrillen
-        {
-            g.setColour (am ((((int) (rr * 10.0f)) % 2 ? juce::Colours::white : juce::Colours::black).withAlpha (0.045f)));
-            g.drawEllipse (c.x - rr, c.y - rr, rr * 2, rr * 2, 0.6f);
-        }
-        g.setGradientFill (juce::ColourGradient (am (juce::Colours::white.withAlpha (0.45f)), c.x - cr * 0.35f, c.y - cr * 0.55f,
-                                                 juce::Colours::transparentWhite, c.x + cr * 0.1f, c.y + cr * 0.1f, true));
-        g.fillEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2);   // Lichtreflex
-        g.setColour (am (juce::Colour (0xff1b1c1f)));
-        g.drawEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2, 0.8f);
-        // Zeiger: farbige Linie mit dunklem Rand
-        const juce::Point<float> p0 (c.x + std::sin (angle) * cr * 0.30f, c.y - std::cos (angle) * cr * 0.30f);
-        const juce::Point<float> p1 (c.x + std::sin (angle) * cr * 0.92f, c.y - std::cos (angle) * cr * 0.92f);
-        g.setColour (am (juce::Colour (0xff101113)));
-        g.drawLine ({ p0, p1 }, 3.4f);
-        g.setColour (am (k.accent.brighter (0.2f)));
-        g.drawLine ({ p0, p1 }, 1.8f);
+        g.drawEllipse (c.x - dr + 0.5f, c.y - dr + 0.5f, dr * 2 - 1.0f, dr * 2 - 1.0f, 1.0f);
+        g.setColour (am (juce::Colours::black.withAlpha (0.5f)));
+        g.drawEllipse (c.x - dr, c.y - dr, dr * 2, dr * 2, 0.8f);
+        const juce::Point<float> p0 (c.x + std::sin (angle) * dr * 0.35f, c.y - std::cos (angle) * dr * 0.35f);
+        const juce::Point<float> p1 (c.x + std::sin (angle) * dr * 0.85f, c.y - std::cos (angle) * dr * 0.85f);
+        g.setColour (am (k.accent.withAlpha (0.35f)));
+        g.drawLine ({ p0, p1 }, 4.5f);
+        g.setColour (am (k.text));
+        g.drawLine ({ p0, p1 }, 2.0f);
     }
 }
 
-// ---------------- Ein/Aus-Schalter: Kippschalter wie an Studio-Hardware (15.12.) ----------------
-// Metallplatte mit Mutter, verchromter Hebel: oben = an (dazu leuchtet die LED), unten = aus.
-// Gleicher Platz wie der frühere Apple-Schalter (Breite = 1.75 x Höhe), damit kein Layout bricht.
+// ---------------- Ein/Aus: LED-Taster (15.12., Runde 3) ----------------
+// Kleine eingelassene Taste mit Leuchtbalken: an = Balken leuchtet in der Akzentfarbe (mit Glow), aus = dunkel.
+// Gleicher Platz wie früher (Breite = 1.75 x Höhe), damit kein Layout bricht.
 inline float switchHeight (float avail) { return juce::jlimit (10.0f, 18.0f, avail); }
 inline float switchWidth (float avail) { return switchHeight (avail) * 1.75f; }
 inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on, float alpha = 1.0f, bool over = false, bool centred = false)
 {
+    const auto& k = activeSkin();
     const float h = switchHeight (area.getHeight()), w = h * 1.75f;
     const float x = centred ? area.getCentreX() - w * 0.5f : area.getX();
     const juce::Rectangle<float> tr (x, area.getCentreY() - h * 0.5f, w, h);
-    // Platte
-    const auto plate = tr.withWidth (h * 1.05f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (over ? 0xff4b4e55 : 0xff3c3f45).withMultipliedAlpha (alpha), 0, plate.getY(),
-                                             juce::Colour (0xff1c1d20).withMultipliedAlpha (alpha), 0, plate.getBottom(), false));
-    g.fillRoundedRectangle (plate, 2.5f);
-    g.setColour (juce::Colour (0xff0b0c0d).withMultipliedAlpha (alpha));
-    g.drawRoundedRectangle (plate.reduced (0.5f), 2.5f, 1.0f);
-    // Mutter
-    const auto c = plate.getCentre();
-    const float nr = h * 0.26f;
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd8d6d1).withMultipliedAlpha (alpha), c.x - nr, c.y - nr,
-                                             juce::Colour (0xff5f5e5b).withMultipliedAlpha (alpha), c.x + nr, c.y + nr, false));
-    g.fillEllipse (c.x - nr, c.y - nr, nr * 2, nr * 2);
-    g.setColour (juce::Colour (0xff1a1a1c).withMultipliedAlpha (alpha));
-    g.drawEllipse (c.x - nr, c.y - nr, nr * 2, nr * 2, 0.7f);
-    // Hebel (verchromt), mit Kugelkopf; Schatten auf der Platte
-    const float tipY = on ? plate.getY() + h * 0.08f : plate.getBottom() - h * 0.08f;
-    const float br = h * 0.15f;
-    g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
-    g.drawLine (c.x + 1.2f, c.y + 1.0f, c.x + 1.2f, tipY + 1.0f, h * 0.20f);
-    juce::Path lever;
-    lever.startNewSubPath (c.x, c.y);
-    lever.lineTo (c.x, tipY);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff5f4f1).withMultipliedAlpha (alpha), c.x - br, 0,
-                                             juce::Colour (0xff77767a).withMultipliedAlpha (alpha), c.x + br, 0, false));
-    g.strokePath (lever, juce::PathStrokeType (h * 0.17f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.fillEllipse (c.x - br, tipY - br, br * 2, br * 2);
-    // LED rechts daneben
-    const float lr = h * 0.17f;
-    const juce::Point<float> lc (tr.getRight() - lr - 1.5f, tr.getCentreY());
+    auto am = [alpha] (juce::Colour c) { return c.withMultipliedAlpha (alpha); };
     if (on)
     {
-        g.setColour (activeSkin().led.withAlpha (0.35f * alpha));
-        g.fillEllipse (lc.x - lr * 1.9f, lc.y - lr * 1.9f, lr * 3.8f, lr * 3.8f);
-        g.setColour (activeSkin().led.brighter (0.4f).withMultipliedAlpha (alpha));
+        g.setColour (am (k.accent.withAlpha (0.22f)));
+        g.fillRoundedRectangle (tr.expanded (2.0f), h * 0.35f);   // Glow
     }
-    else g.setColour (juce::Colour (0xff141416).withMultipliedAlpha (alpha));
-    g.fillEllipse (lc.x - lr, lc.y - lr, lr * 2, lr * 2);
-    g.setColour (juce::Colour (0xff4a4d55).withMultipliedAlpha (alpha));
-    g.drawEllipse (lc.x - lr, lc.y - lr, lr * 2, lr * 2, 0.7f);
+    g.setGradientFill (juce::ColourGradient (am (k.raised.brighter (over ? 0.15f : 0.05f)), 0, tr.getY(), am (k.raised.darker (0.3f)), 0, tr.getBottom(), false));
+    g.fillRoundedRectangle (tr, h * 0.28f);
+    g.setColour (am (on ? k.accent.withAlpha (0.8f) : k.borderStrong.brighter (over ? 0.3f : 0.0f)));
+    g.drawRoundedRectangle (tr.reduced (0.5f), h * 0.28f, 1.0f);
+    const auto barR = tr.reduced (w * 0.2f, h * 0.36f);
+    g.setColour (am (on ? k.accent.brighter (0.25f) : k.track));
+    g.fillRoundedRectangle (barR, barR.getHeight() * 0.5f);
 }
 // Text-Taste mit Rolle „switch“: Hintergrund neutral, Schalter links, Text rechts davon
 inline bool isSwitchButton (const juce::Button& b) { return b.getProperties()["role"].toString() == "switch"; }

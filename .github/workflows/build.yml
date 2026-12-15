@@ -109,6 +109,18 @@ jobs:
             $diff | ForEach-Object { $s = $_.InputObject; if ($s.Length -gt 160) { $s = $s.Substring(0,160) }; Write-Output ($_.SideIndicator + " " + $s) }
             exit 1
           }
+      - name: Skin-Screenshots (Information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
+          & $exe --skins "$PWD/skinshots"
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: skin-screenshots
+          path: skinshots
+          if-no-files-found: ignore
       - name: Messbank Windows (Information)
         continue-on-error: true
         shell: pwsh

@@ -3572,8 +3572,8 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         Design::HW::metal (g, getLocalBounds().toFloat());
         if (Design::activeSkin().woodCheeks)   // 15.12.: Holz-Seitenteile (Aluminium & Holz)
         {
-            Design::HW::wood (g, getLocalBounds().toFloat().removeFromLeft (8.0f));
-            Design::HW::wood (g, getLocalBounds().toFloat().removeFromRight (8.0f));
+            Design::HW::wood (g, getLocalBounds().toFloat().removeFromLeft (18.0f));
+            Design::HW::wood (g, getLocalBounds().toFloat().removeFromRight (18.0f));
         }
         Design::HW::bar (g, header.toFloat());
     }
@@ -3759,6 +3759,7 @@ void FractalKeysEditor::resized()
     if (jamPanel != nullptr) { jamPanel->setBounds (getLocalBounds()); jamPanel->toFront (false); }
     if (evolvePanel != nullptr) { evolvePanel->setBounds (getLocalBounds()); evolvePanel->toFront (false); }
     auto area = getLocalBounds();
+    if (Design::activeSkin().woodCheeks) area.reduce (18, 0);   // Studio Walnut: Holz-Seitenteile frei lassen
     header = area.removeFromTop (106);
 
     // ---- Kopfzeile, Reihe 1: Tonart & globale Regler ----

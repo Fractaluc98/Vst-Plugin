@@ -806,29 +806,30 @@ private:
             if (--frame <= 0) { stopTimer(); hop = 0.0f; rotA = -0.25f + (rnd.nextFloat() - 0.5f) * 0.3f; rotB = 0.3f + (rnd.nextFloat() - 0.5f) * 0.3f; }
             repaint();
         }
+        // 15.12. (Runde 3): Hightech-Würfel – Rauchglas mit leuchtender Kante, Augen leuchten in der Akzentfarbe des Skins
         static void drawDie (juce::Graphics& g, juce::Rectangle<float> d, float rot, int pips, float alpha)
         {
+            const auto& k = Design::activeSkin();
             juce::Graphics::ScopedSaveState ss (g);
             g.addTransform (juce::AffineTransform::rotation (rot, d.getCentreX(), d.getCentreY()));
-            const float cr = d.getWidth() * 0.16f;
-            g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
-            g.fillRoundedRectangle (d.translated (1.6f, 2.0f), cr);
-            // durchscheinender roter Casino-Würfel mit Tiefe
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8212e).withAlpha (0.96f * alpha), d.getX(), d.getY(),
-                                                     juce::Colour (0xff6e0009).withAlpha (0.96f * alpha), d.getRight(), d.getBottom(), false));
+            const float cr = d.getWidth() * 0.22f;
+            g.setColour (k.accent.withAlpha (0.18f * alpha));
+            g.fillRoundedRectangle (d.expanded (2.5f), cr + 2.0f);                        // Glow
+            g.setGradientFill (juce::ColourGradient (k.raised.brighter (0.35f).withAlpha (0.97f * alpha), d.getX(), d.getY(),
+                                                     k.bg.darker (0.4f).withAlpha (0.97f * alpha), d.getRight(), d.getBottom(), false));
             g.fillRoundedRectangle (d, cr);
-            g.setColour (juce::Colour (0xffff8a8f).withAlpha (0.35f * alpha));    // Kante oben links (Licht)
-            g.drawRoundedRectangle (d.reduced (0.8f), cr, 1.0f);
-            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.30f * alpha), d.getX(), d.getY(),
+            g.setColour (k.accent.withAlpha (0.85f * alpha));
+            g.drawRoundedRectangle (d.reduced (0.6f), cr, 1.2f);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.18f * alpha), d.getX(), d.getY(),
                                                      juce::Colours::transparentWhite, d.getCentreX(), d.getCentreY(), false));
-            g.fillRoundedRectangle (d.reduced (1.5f), cr * 0.8f);              // Glanz
+            g.fillRoundedRectangle (d.reduced (1.5f), cr * 0.8f);                         // Glanz
             const float pr = d.getWidth() * 0.085f;
             auto pip = [&] (float fx, float fy)
             {
                 const float px = d.getX() + d.getWidth() * fx, py = d.getY() + d.getHeight() * fy;
-                g.setColour (juce::Colour (0xff4a0006).withAlpha (0.6f * alpha));
-                g.fillEllipse (px - pr, py - pr + 0.6f, pr * 2, pr * 2);
-                g.setColour (juce::Colour (0xfffbf7f2).withAlpha (alpha));
+                g.setColour (k.accent.withAlpha (0.35f * alpha));
+                g.fillEllipse (px - pr * 1.8f, py - pr * 1.8f, pr * 3.6f, pr * 3.6f);
+                g.setColour (k.accent.brighter (0.5f).withAlpha (alpha));
                 g.fillEllipse (px - pr, py - pr, pr * 2, pr * 2);
             };
             const float lo = 0.27f, mid = 0.5f, hi = 0.73f;

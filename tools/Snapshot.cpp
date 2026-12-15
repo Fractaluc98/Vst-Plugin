@@ -2804,6 +2804,38 @@ static int runMetrics()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--skins")
+    {
+        // 15.12.: Generator (Lead, 16tel, Modifier an) in jedem Skin, dazu ein 2x-Ausschnitt der rechten Seite
+        const juce::File outDir { juce::String (argv[2]) };
+        outDir.createDirectory();
+        for (int sk = 0; sk < Design::Skin::names().size(); ++sk)
+        {
+            Design::skinOverride() = sk;
+            FractalKeysProcessor proc;
+            proc.setParamIndex ("mode", 2);
+            proc.setParamIndex ("cat", 0);
+            proc.setParamIndex ("genLevel", 6);
+            proc.setParamIndex ("modMode", 2);
+            proc.dice();
+            proc.playingStep = 5;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setVisible (true);
+            ed->resized();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto f = outDir.getChildFile ("skin_" + juce::String (sk) + ".png");
+            f.deleteFile();
+            if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+            const auto b = ed->getLocalBounds();
+            auto crop = ed->createComponentSnapshot (juce::Rectangle<int> (b.getWidth() - 560, 100, 560, 520).getIntersection (b), true, 2.0f);
+            auto f2 = outDir.getChildFile ("skin_" + juce::String (sk) + "_rechts.png");
+            f2.deleteFile();
+            if (auto os = f2.createOutputStream()) juce::PNGImageFormat().writeImageToStream (crop, *os);
+            std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+            ed.reset();
+        }
+        return 0;
+    }
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
     if (argc > 1 && juce::String (argv[1]) == "--bench") return runBench();

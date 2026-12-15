@@ -616,7 +616,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("bevHold", "Evolve: Wiederholungen pro Stufe", { "1x", "2x", "4x" }, 1);
     boolean ("bevTeaser", "Evolve: Vorgeschmack", true);
     // 15.12.: MIDI-Modifier wie in Cubase (zwei Random-Slots, Ausgabe), Variation-Regler im Lead
-    boolean ("modOn", "MIDI-Modifier an", false);
+    // Modus: Aus · Beim Würfeln (jeder Wurf bekommt neue Längen/Velocity, die dann bleiben) · Live (ändern sich bei jedem Durchlauf)
+    choice ("modMode", "MIDI-Modifier: Modus", { "Aus", String::fromUTF8 ("Beim Würfeln"), "Live" }, 0);
     const StringArray modTargets { "Aus", String::fromUTF8 ("Länge"), "Velocity" };
     choice ("mod1T", "Modifier Random 1: Ziel", modTargets, 1);
     integer ("mod1Max", "Modifier Random 1: Max", -120, 120, 60);
@@ -1399,23 +1400,34 @@ psy::Pattern FractalKeysProcessor::outputPattern (const psy::Pattern& p) const
     auto out = usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
     out.glideOverlap = psy::glideOverlapFor (value ("genGlide"));   // Glide-Stärke bestimmt, wie weit die Noten überlappen
     if (isBass()) out = psy::withFullBassVelocity (out);
-    // 15.12.: MIDI-Modifier (wie Cubase) – nur auf die Ausgabe, das Pattern bleibt unverändert
-    if (flag ("modOn"))
-    {
-        psy::lengroove::Slot sl[2];
-        sl[0] = { param ("mod1T"), param ("mod1Min"), param ("mod1Max") };
-        sl[1] = { param ("mod2T"), param ("mod2Min"), param ("mod2Max") };
-        const double sb = stepLengthBeats ("patRate");
-        const int spb = std::max (1, (int) std::lround (1.0 / std::max (1e-6, sb)));
-        psy::lengroove::apply (out, sl, flag ("modGroove"), spb, sb, modSeed.load(), flag ("vel100"));
-    }
     return out;
 }
 
-// 15.12.: Fingerabdruck der Modifier-Einstellung (0 = aus) – ändert er sich, übernimmt der Audio-Thread die Ausgabe neu
+// 15.12.: MIDI-Modifier mit eigenem Seed auf ein Pattern anwenden (gesperrte Noten bleiben unverändert)
+void FractalKeysProcessor::applyModifier (psy::Pattern& p, uint32_t seed) const
+{
+    psy::lengroove::Slot sl[2];
+    sl[0] = { param ("mod1T"), param ("mod1Min"), param ("mod1Max") };
+    sl[1] = { param ("mod2T"), param ("mod2Min"), param ("mod2Max") };
+    const double sb = stepLengthBeats ("patRate");
+    const int spb = std::max (1, (int) std::lround (1.0 / std::max (1e-6, sb)));
+    const auto before = p;
+    psy::lengroove::apply (p, sl, flag ("modGroove"), spb, sb, seed, flag ("vel100"));
+    psy::keepLockedNotes (before, p);
+}
+
+// LIVE: jeder Durchlauf (cycle) bekommt eigene Werte – reproduzierbar, live und im Clip gleich
+psy::Pattern FractalKeysProcessor::liveModified (const psy::Pattern& p, int64_t cycle) const
+{
+    auto q = p;
+    applyModifier (q, modSeed.load() ^ (uint32_t) ((uint64_t) (cycle + 1) * 0x9E3779B1ull));
+    return q;
+}
+
+// 15.12.: Fingerabdruck der Modifier-Einstellung (0 = nicht Live) – ändert er sich, rechnet der Audio-Thread neu
 uint32_t FractalKeysProcessor::modifierKey() const
 {
-    if (! flag ("modOn")) return 0;
+    if (param ("modMode") != 2) return 0;
     uint32_t h = modSeed.load() * 2654435761u + 1u;
     for (auto* id : { "mod1T", "mod1Min", "mod1Max", "mod2T", "mod2Min", "mod2Max", "modGroove", "vel100", "patRate" })
         h = (h ^ (uint32_t) (param (id) + 1000)) * 16777619u;
@@ -1426,7 +1438,7 @@ uint32_t FractalKeysProcessor::modifierKey() const
 bool FractalKeysProcessor::fixedVel100() const
 {
     if (! flag ("vel100")) return false;
-    if (! flag ("modOn")) return true;
+    if (param ("modMode") == 0) return true;
     return param ("mod1T") != psy::lengroove::Velocity && param ("mod2T") != psy::lengroove::Velocity;
 }
 
@@ -1737,7 +1749,7 @@ bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
         case InitArp:       return starts ({ "arp" }) && ! is ({ "arpOn", "arpMuster", "arpStable" });            // an/aus bleibt
         case InitLfo:       return numbered ("lfo") || is ({ "lfoRateAll", "lfoSpread" });
         case InitMatrix:    return numbered ("m") || is ({ "modDepthAll", "modSlew" });
-        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "modOn", "mod1T", "mod1Max", "mod1Min", "mod2T", "mod2Max", "mod2Min", "modGroove", "lenSnap32", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
+        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "modMode", "mod1T", "mod1Max", "mod1Min", "mod2T", "mod2Max", "mod2Min", "modGroove", "lenSnap32", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
         case InitKosmos:    return starts ({ "mz", "geo", "journey", "helix", "muster", "mr", "kz", "cl" }) || is ({ "arpMuster" });
         case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
         case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
@@ -3292,6 +3304,8 @@ bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == C
 // 15.12.: gesperrte Noten des aktuellen Patterns in ein neu erzeugtes übernehmen
 Pattern FractalKeysProcessor::withLocks (Pattern p) const
 {
+    // 15.12.: MIDI-Modifier „Beim Würfeln“ – neue Längen/Velocity gehören zum Wurf (Seed ändert sich nur beim Würfeln)
+    if (param ("modMode") == 1) applyModifier (p, modSeed.load());
     psy::keepLockedNotes (getPattern(), p);
     return p;
 }
@@ -3533,6 +3547,7 @@ Pattern FractalKeysProcessor::freshDicePattern()
 
 void FractalKeysProcessor::dice()
 {
+    if (param ("modMode") == 1) modSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();   // Modifier: neuer Wurf = neue Werte
     // nie zweimal fast dasselbe: bis zu 12 Versuche, bis sich das Ergebnis hörbar vom vorigen unterscheidet
     const auto before = getPattern();
     Pattern best;
@@ -4456,6 +4471,7 @@ juce::File FractalKeysProcessor::writeMidiFile() const
     static const int loopCounts[] = { 1, 2, 4, 8, 16 };
     const int loops = loopCounts[juce::jlimit (0, 4, param ("expLoops"))];
     const bool evolve = flag ("expEvolve") && loops > 1 && ! isLead();   // Lead: Wiederholung/Antwort steckt im Pattern
+    const bool modLive = param ("modMode") == 2;   // 15.12.: MIDI-Modifier LIVE – jede Wiederholung im Clip eigene Werte
     const bool bass = (Category) param ("cat") == Category::Bassline;
     const uint32_t seed = (uint32_t) juce::Time::currentTimeMillis();
     uint32_t varSeed = 1;
@@ -4531,7 +4547,19 @@ juce::File FractalKeysProcessor::writeMidiFile() const
         // jeder Durchlauf bekommt seine eigene Variante -> der Clip entwickelt sich über den Track
         for (int l = 0; l < loops; ++l)
             // 11.12.: dieselben Varianten wie live (Wiederholung l = Variante l), damit man hört, was man im Clip bekommt
-            for (auto n : patternToNotes (outputPattern (cycleVariant (p, l, bass, varSeed)), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
+            for (auto n : patternToNotes (modLive ? liveModified (outputPattern (cycleVariant (p, l, bass, varSeed)), l) : outputPattern (cycleVariant (p, l, bass, varSeed)),
+                                          key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
+            {
+                n.startSteps += (double) l * p.length();
+                notes.push_back (n);
+            }
+    }
+    else if (modLive)
+    {
+        // 15.12.: MIDI-Modifier LIVE im Clip – jede Wiederholung wie live mit eigenen Längen/Velocity
+        patternNotes = true;
+        for (int l = 0; l < loops; ++l)
+            for (auto n : patternToNotes (liveModified (outputPattern (p), l), key, exportBaseDegree(), 1, noteLengthFactor(), seed + (uint32_t) l * 7919u))
             {
                 n.startSteps += (double) l * p.length();
                 notes.push_back (n);
@@ -6150,7 +6178,15 @@ void FractalKeysProcessor::runSequencer (double beatFrom, double beatTo, int sam
             const int varLoops = loopCountsLive[juce::jlimit (0, 4, param ("expLoops"))];
             const int64_t varN = varLoops > 1 ? (int64_t) varLoops : (int64_t) audioCycles.size();
             const int varIdx = varOn ? (int) ((cycle % varN) % (int64_t) audioCycles.size()) : -1;
-            const Pattern& playPat = varOn ? audioCycles[(size_t) varIdx] : audioPattern;
+            const Pattern& basePat = varOn ? audioCycles[(size_t) varIdx] : audioPattern;
+            // 15.12.: MIDI-Modifier LIVE – pro Durchlauf neue Längen/Velocity (einmal pro Durchlauf berechnet)
+            const uint32_t mk = modifierKey();
+            if (mk != 0 && (cycle != liveModCycle || mk != liveModKey || patternVersion.load() != liveModVersion || varIdx != liveModVar))
+            {
+                liveModPat = liveModified (basePat, cycle);
+                liveModCycle = cycle; liveModKey = mk; liveModVersion = patternVersion.load(); liveModVar = varIdx;
+            }
+            const Pattern& playPat = mk != 0 ? liveModPat : basePat;
             base += param ("patOct") * n;
             playingStep = idx;
             liveCycleUi = varOn ? varIdx : -1;
@@ -6801,8 +6837,8 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     for (const auto m : midi) if (m.getMessage().isNoteOn()) { midiInCount.fetch_add (1, std::memory_order_relaxed); break; }   // nur Anzeige
 
     // --- Pattern vom GUI übernehmen ---
-    // Bit 1 = Standardlänge, Bit 2 = volle Velocity, darüber: Fingerabdruck des MIDI-Modifiers (15.12., 0 = aus)
-    const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0) | (int) (modifierKey() << 2);
+    // Bit 1 = Standardlänge, Bit 2 = volle Velocity
+    const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0);
     if (audioPatternVersion != patternVersion.load() || audioPatternNorm != normNow)
     {
         const juce::SpinLock::ScopedTryLockType sl (patternLock);
@@ -6940,6 +6976,14 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     in.clear();
     for (const auto meta : midi)
         in.push_back ({ meta.samplePosition, meta.getMessage() });
+    // 15.12.: Loop/Cycle in der DAW – an derselben Sample-Position zuerst „alles aus“, dann Note-Offs, dann Note-Ons.
+    // Sonst löscht ein Note-Off (oder All-Notes-Off) vom Loop-Ende die gerade neu angeschlagene Taste am Loop-Anfang
+    // und Generator/Stimmen bleiben stumm, bis die nächste Note kommt.
+    {
+        auto rank = [] (const juce::MidiMessage& m) { return (m.isAllNotesOff() || m.isAllSoundOff()) ? 0 : m.isNoteOff() ? 1 : m.isNoteOn() ? 2 : 3; };
+        std::stable_sort (in.begin(), in.end(), [&] (const auto& a, const auto& b)
+                          { return a.sample != b.sample ? a.sample < b.sample : rank (a.msg) < rank (b.msg); });
+    }
 
     int pos = 0;
     auto advance = [&] (int to)

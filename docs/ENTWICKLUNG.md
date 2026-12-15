@@ -334,3 +334,7 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - CI: Mac-Build für `dev/lead-studio` wieder entfernt (nur Windows).
 - Parameter (Zweig, nie in main): `lenMin`/`lenMax`/`lenGroove` ersetzt durch `modOn`, `mod1T`, `mod1Max`, `mod1Min`, `mod2T`, `mod2Max`, `mod2Min`, `modGroove`, `lenSnap32`.
 - Geprüft: Syntax-Kompilierung Editor/Processor/Snapshot gegen JUCE 8.0.15; Tests lead, lengroove (Modifier), locks, leadvary, noteedit, core, generators, presets bestanden. Offen: Optik im echten Fenster, Bedientest in Cubase.
+- **Nachtrag Runde 2:**
+  - **Loop-Fehler:** Bei DAW-Loop/Cycle konnte ein Note-Off oder „All Notes Off“ vom Loop-Ende die neu angeschlagene Note am Loop-Anfang löschen (gleiche Sample-Position) → Generator/Stimmen stumm. Jetzt werden eingehende Ereignisse an derselben Position sortiert: alles aus → Note-Off → Note-On. Nicht in einer DAW geprüft.
+  - **MIDI-Modifier-Modus** `modMode` (ersetzt `modOn`): AUS · BEIM WÜRFELN (jeder Wurf bekommt neue Längen/Velocity, die bleiben – sichtbar in der Pianoroll; gesperrte Noten bleiben) · LIVE (neue Werte bei jedem Durchlauf, live und im gezogenen Clip gleich). Wahlschalter mit LED im Modifier.
+  - **Lead-Regler aufgeräumt:** Akzente raus (Velocity ist fest 100 bzw. Modifier); Velocity Min/Max/Random unter der Pianoroll ausgeblendet (wirkungslos bei fest 100).

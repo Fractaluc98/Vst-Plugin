@@ -14,18 +14,45 @@ public:
     ModifierPanel (FractalKeysProcessor& p, std::function<void (const juce::String&)> info) : proc (p), onInfo (std::move (info))
     {
         using APVTS = juce::AudioProcessorValueTreeState;
-        power.setButtonText ("MIDI-MODIFIER");
-        powerAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "modOn", power);
-        power.setTooltip (juce::String::fromUTF8 ("MIDI-Modifier an/aus – wirkt auf die Ausgabe (live und im Clip), das Pattern selbst bleibt unverändert."));
-        power.onClick = [this] { changed (power.getToggleState() ? juce::String::fromUTF8 ("MIDI-Modifier an.") : juce::String::fromUTF8 ("MIDI-Modifier aus – Ausgabe wie gezeichnet.")); };
-        addAndMakeVisible (power);
+        // Modus-Wahlschalter: AUS · WÜRFELN · LIVE (der aktive leuchtet)
+        static const char* modeNames[] = { "AUS", "WÜRFELN", "LIVE" };
+        static const char* modeTips[] = { "Aus: Längen und Velocity bleiben genau wie gezeichnet.",
+                                          "Beim Würfeln: jeder Wurf bekommt neue Längen/Velocity aus Min..Max – danach bleiben sie so (sichtbar in der Pianoroll).",
+                                          "Live: Längen/Velocity ändern sich bei jedem Durchlauf neu – live und im gezogenen MIDI-Clip." };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = modeBtn[(size_t) i];
+            b.setButtonText (juce::String::fromUTF8 (modeNames[i]));
+            b.setTooltip (juce::String::fromUTF8 (modeTips[i]));
+            b.setClickingTogglesState (false);
+            b.setColour (juce::TextButton::buttonOnColourId, Design::activeSkin().led.darker (0.25f));
+            b.setColour (juce::TextButton::textColourOnId, juce::Colour (0xff120a04));
+            b.onClick = [this, i] { if (modeAtt != nullptr) modeAtt->setValueAsCompleteGesture ((float) i); };
+            addAndMakeVisible (b);
+        }
+        if (auto* prm = proc.apvts.getParameter ("modMode"))
+        {
+            modeAtt = std::make_unique<juce::ParameterAttachment> (*prm, [this] (float v)
+            {
+                const int m = juce::roundToInt (v);
+                for (int i = 0; i < 3; ++i) modeBtn[(size_t) i].setToggleState (i == m, juce::dontSendNotification);
+                static const char* info[] = { "MIDI-Modifier AUS – Längen und Velocity wie gezeichnet.",
+                                              "MIDI-Modifier BEIM WÜRFELN – ab dem nächsten Wurf neue Längen/Velocity, die dann bleiben.",
+                                              "MIDI-Modifier LIVE – Längen/Velocity ändern sich bei jedem Durchlauf." };
+                if (ready) changed (juce::String::fromUTF8 (info[juce::jlimit (0, 2, m)]));
+                repaint();
+            });
+            modeAtt->sendInitialUpdate();
+        }
+        ready = true;
 
         dice.setButtonText (juce::String::fromUTF8 ("⚄"));
         dice.setTooltip (juce::String::fromUTF8 ("Zufall neu würfeln (gleiche Einstellungen, neue Werte)"));
         dice.onClick = [this]
         {
             proc.modSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
-            changed (juce::String::fromUTF8 ("MIDI-Modifier: neu gewürfelt."));
+            if (proc.param ("modMode") == 1 && proc.regeneratePreview()) proc.commitPreview();   // Beim Würfeln: sofort neue Werte
+            changed (juce::String::fromUTF8 ("MIDI-Modifier: neue Zufallswerte."));
         };
         addAndMakeVisible (dice);
 
@@ -77,7 +104,8 @@ public:
     {
         using namespace Design;
         const auto r = getLocalBounds().toFloat();
-        const bool on = proc.flag ("modOn");
+        const int mode = proc.param ("modMode");
+        const bool on = mode != 0;
         HW::inset (g, r, 4.0f, juce::Colour (0xff111214));
         g.setColour ((on ? activeSkin().led : C::borderStrong).withAlpha (on ? 0.55f : 1.0f));
         g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, on ? 1.4f : 1.0f);
@@ -94,21 +122,33 @@ public:
             g.drawText ("Min", sl.minL, juce::Justification::centredLeft);
             g.setFont (T::font (10.5f, true));
         }
-        if (! getLocalBounds().isEmpty() && ! on)
+        // Titel + LEDs über den Modus-Tasten
+        g.setColour (on ? C::text : C::textDim);
+        g.setFont (T::font (10.5f, true));
+        g.drawText ("MIDI-MODIFIER", titleR, juce::Justification::centredLeft);
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto b = modeBtn[(size_t) i].getBounds().toFloat();
+            HW::led (g, { b.getRight() - 6.0f, b.getY() + 5.0f }, 2.4f, i == mode && i != 0);
+        }
+        if (! on)
         {
             g.setColour (juce::Colour (0xff111214).withAlpha (0.35f));   // aus = sichtbar abgedunkelt
-            g.fillRoundedRectangle (r.reduced (1.0f).withTrimmedTop ((float) power.getBottom()), 4.0f);
+            g.fillRoundedRectangle (r.reduced (1.0f).withTrimmedTop ((float) modeBtn[0].getBottom() + 2.0f), 4.0f);
         }
     }
 
     void resized() override
     {
         auto r = getLocalBounds().reduced (6, 4);
-        const int rowH = juce::jlimit (15, 22, (r.getHeight() - 8) / 8);
-        auto top = r.removeFromTop (rowH + 2);
+        const int rowH = juce::jlimit (14, 22, (r.getHeight() - 12) / 9);
+        auto top = r.removeFromTop (rowH);
         dice.setBounds (top.removeFromRight (rowH + 4));
-        power.setBounds (top);
-        r.removeFromTop (2);
+        titleR = top;
+        auto mr = r.removeFromTop (rowH + 2);
+        const int bw = mr.getWidth() / 3;
+        for (int i = 0; i < 3; ++i) modeBtn[(size_t) i].setBounds ((i < 2 ? mr.removeFromLeft (bw) : mr).reduced (1, 0));
+        r.removeFromTop (3);
         for (auto& sl : slots)
         {
             auto h = r.removeFromTop (rowH);
@@ -146,10 +186,14 @@ private:
     };
     FractalKeysProcessor& proc;
     std::function<void (const juce::String&)> onInfo;
-    juce::ToggleButton power, groove, snap;
+    juce::ToggleButton groove, snap;
+    std::array<juce::TextButton, 3> modeBtn;
+    std::unique_ptr<juce::ParameterAttachment> modeAtt;
+    juce::Rectangle<int> titleR;
+    bool ready = false;
     juce::TextButton dice;
     std::array<Slot, 2> slots;
     juce::Slider scatter;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> powerAtt, grooveAtt, snapAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> grooveAtt, snapAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> scatterAtt;
 };

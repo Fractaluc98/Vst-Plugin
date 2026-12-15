@@ -144,6 +144,12 @@ public:
     std::atomic<uint32_t> modSeed { 0x5eed1234u };     // 15.12.: MIDI-Modifier – Zufall neu würfeln = neuer Seed
     bool fixedVel100() const;
     uint32_t modifierKey() const;
+    void applyModifier (psy::Pattern& p, uint32_t seed) const;
+    psy::Pattern liveModified (const psy::Pattern& p, int64_t cycle) const;
+    psy::Pattern liveModPat;                      // Audio-Thread: Modifier-LIVE für den aktuellen Durchlauf
+    int64_t liveModCycle = -1;
+    uint32_t liveModKey = 0;
+    int liveModVersion = -1, liveModVar = -2;
     psy::Pattern leadVaryBase;
     bool leadVaryHasBase = false;
     int leadVaryVersion = -1;

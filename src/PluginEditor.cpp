@@ -6481,7 +6481,9 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     auto side = rollRow.removeFromRight (196);   // 15.12.: breiter für den MIDI-Modifier
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
-    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (200, rollRow.getWidth() - 336), 18);
+    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, rollRow.getWidth(), 18);
+    // 15.12.: Velocity Min/Max/Random ausgeblendet – Velocity ist fest 100, Zufall macht jetzt der MIDI-Modifier (Code bleibt)
+    for (auto* c : std::initializer_list<juce::Component*> { &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle }) c->setVisible (false);
     {
         // Velocity Min / Max / Random – rechts unter der Pianoroll (wie im Cubase Drum Rack)
         auto vr = juce::Rectangle<int> (rollRow.getRight() - 328, rollRow.getBottom() + 1, 328, 18);
@@ -6538,7 +6540,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "lvAmount", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato" };   // Längen-Zufall: jetzt MIDI-Modifier
+        // 15.12.: nur was im Lead wirkt – Akzente und Längen-Zufall raus (Velocity/Länge macht der MIDI-Modifier)
+        knobIdList = { "genLevel", "lvAmount", "genStaccato", "genJump", "genRange", "genLowOct", "genGlide", "genLegato" };
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }

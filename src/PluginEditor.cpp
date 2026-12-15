@@ -2198,6 +2198,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         setMode (on ? 2 : 0);
         showInfo (on ? U ("PATTERN an – Taste halten, der Generator spielt.") : U ("PATTERN aus – die Tasten spielen normale Noten."));
     };
+    patternSwitch.setToggleState (proc.param ("mode") == 2, juce::dontSendNotification);
     addChildComponent (patternSwitch);
     modifierPanel = std::make_unique<ModifierPanel> (proc, [this] (const juce::String& t) { showInfo (t); stepView.repaint(); });
     addAndMakeVisible (*modifierPanel);
@@ -6496,11 +6497,11 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         vr.removeFromLeft (6);
         velAccentToggle.setBounds (vr);
     }
-    dragBox.setBounds (side.removeFromTop (60));
+    dragBox.setBounds (side.removeFromTop (50));
     side.removeFromTop (4);
     {
         // 15.12.: Speichern und Wiederholungen nebeneinander, darunter der MIDI-Modifier
-        auto row = side.removeFromTop (42);
+        auto row = side.removeFromTop (40);
         saveButton.setBounds (row.removeFromLeft (92).withTrimmedTop (14));
         row.removeFromLeft (6);
         place ("expLoops", row);

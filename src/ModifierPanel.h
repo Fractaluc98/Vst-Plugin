@@ -211,7 +211,7 @@ public:
             const juce::String n (i + 1);
             auto& s = slots[(size_t) i];
             s.target = std::make_unique<fkmod::Segments> (P (("mod" + n + "T").toRawUTF8()),
-                                                          juce::StringArray { "AUS", juce::String::fromUTF8 ("LÄNGE"), "VELOCITY" }, [this] { changed ({}); });
+                                                          juce::StringArray { "AUS", juce::String::fromUTF8 ("LÄNGE"), "VELO" }, [this] { changed ({}); });
             s.target->dimFirst = true;
             s.target->setTooltip (juce::String::fromUTF8 ("Ziel: Länge (in Ticks, 120 = eine Sechzehntel) oder Velocity"));
             const int idx = i;
@@ -280,21 +280,21 @@ public:
         auto r = getLocalBounds().reduced (7, 5);
         const int H = r.getHeight();
         const int rowH = juce::jlimit (15, 20, H / 9);
-        const int valH = juce::jlimit (22, 28, H / 6);
+        const int valH = juce::jlimit (22, 25, H / 7);
         auto top = r.removeFromTop (rowH);
         dice.setBounds (top.removeFromRight (rowH + 6));
         titleR = top;
         r.removeFromTop (3);
         mode->setBounds (r.removeFromTop (rowH));
         r.removeFromTop (4);
-        auto bottom = r.removeFromBottom (rowH + 2);
-        r.removeFromBottom (3);
+        auto bottom = r.removeFromBottom (rowH + 3);
+        r.removeFromBottom (2);
         for (auto& s : slots)
         {
             auto h = r.removeFromTop (rowH);
-            s.head = h.removeFromLeft (64);
+            s.head = h.removeFromLeft (58);
             s.target->setBounds (h);
-            r.removeFromTop (2);
+            r.removeFromTop (1);
             auto v = r.removeFromTop (valH);
             const int half = (v.getWidth() - 4) / 2;
             s.minV->setBounds (v.removeFromLeft (half));

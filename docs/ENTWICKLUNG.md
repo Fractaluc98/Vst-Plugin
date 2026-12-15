@@ -321,3 +321,16 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Neue Parameter hinten angehängt: `lenMin` (−60), `lenMax` (0), `lenGroove` (an), `lvAmount` (0).
 - CI: `dev/lead-studio` baut auch Mac, neuer Job `test-release-mac` legt die Mac-Datei zum Test-Download.
 - Geprüft: Syntax-Kompilierung `PluginEditor.cpp`/`PluginProcessor.cpp` gegen JUCE 8.0.15 (Linux, ohne Linken); Tests lead, lengroove, leadvary, core, generators, presets, rhythmguards bestanden. `tooltips_test` scheitert schon vorher an `expEvolve` (zu langer Text, nicht Teil dieser Runde). Offen: Build in CI, Bedientest in Ableton/Cubase, Optik der Skins im echten Fenster.
+
+## 15.12.2026 (Runde 2) – Lead ausreifen, MIDI-Modifier, Optik (Zweig `dev/lead-studio`, nur Windows)
+
+- **Fehler behoben:** gesperrte Noten blieben beim Würfeln im Lead (und Bass-Würfel, Regler, Tauschen/Teilen, Rhythmus/Töne neu, Variation) nicht erhalten. Jetzt `psy::keepLockedNotes` (Pattern.h): gesperrte Noten exakt, neue Noten in/vor ihnen werden entfernt bzw. gekürzt. Test `tests/locks_test.cpp`.
+- **Mausrad-Länge:** wirkt wieder, sobald Noten ausgewählt sind – überall über der Pianoroll (vorher nur genau über einer gewählten Note).
+- **Raster 1/32** (`lenSnap32`, Standard an, Schalter im MIDI-Modifier): Mausrad (1/32 pro Raste, Shift = Tick frei), Ziehen am Notenende und Staccato im Lead rasten auf Zweiunddreißigstel ein (Staccato nur beim 16tel-Raster).
+- **MIDI-Modifier** rechts unter dem MIDI-Clip (`src/ModifierPanel.h`, Kern `src/core/LenGroove.h`): Kippschalter + LED, Random 1/2 mit Ziel Länge/Velocity und Max/Min (−120 … +120, Pfeile wie Cubase), Groove, Würfel = Zufall neu, Scatter (aus dem JAM-Fenster hierher, gleicher Parameter). Wirkt nur auf die Ausgabe (live, Clip, Anzeige); aus = wie vorher. Live-Übernahme über `modifierKey()`.
+- **Entfernt (ausgeblendet):** Länge-Zeile unter der Pianoroll (Runde 1), Längen-Zufall im Lead (ohne Wirkung im Lead), „Fest 100“ (Velocity 100 bleibt Standard; der Modifier rechnet von 100 aus) und „Vorhören“ (beim Öffnen aus), Scatter im JAM-Fenster.
+- **PATTERN im Generator:** beim Öffnen/Wechseln auf GENERATOR spielt das Pattern automatisch; Kippschalter PATTERN links neben dem Würfel schaltet es sichtbar aus (merkt sich `genPatternOff`).
+- **Optik:** neue Regler (Skala, leuchtender Bogen, gefräste Metallkappe, farbiger Zeiger), 3 neue Skins (Titan, Rost & Kupfer, Psy Neon → insgesamt 6), Casino-Würfel (rot, durchscheinend), die beim Klick rollen.
+- CI: Mac-Build für `dev/lead-studio` wieder entfernt (nur Windows).
+- Parameter (Zweig, nie in main): `lenMin`/`lenMax`/`lenGroove` ersetzt durch `modOn`, `mod1T`, `mod1Max`, `mod1Min`, `mod2T`, `mod2Max`, `mod2Min`, `modGroove`, `lenSnap32`.
+- Geprüft: Syntax-Kompilierung Editor/Processor/Snapshot gegen JUCE 8.0.15; Tests lead, lengroove (Modifier), locks, leadvary, noteedit, core, generators, presets bestanden. Offen: Optik im echten Fenster, Bedientest in Cubase.

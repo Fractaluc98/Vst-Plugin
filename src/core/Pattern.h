@@ -158,6 +158,36 @@ struct Pattern
     }
 };
 
+// 15.12.: Gesperrte Noten beim Würfeln/Neu-Erzeugen exakt behalten (Lead, Bassline, Regler, Tauschen, Variation).
+// Neue Noten, die in eine gesperrte Note hineinragen oder in ihr starten, werden gekürzt bzw. entfernt.
+inline void keepLockedNotes (const Pattern& from, Pattern& to)
+{
+    const int n = std::min (from.length(), to.length());
+    bool any = false;
+    for (int i = 0; i < n; ++i) any = any || from.steps[(size_t) i].locked;
+    if (! any) return;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& L = from.steps[(size_t) i];
+        if (! L.locked || ! L.on) continue;
+        // neue Noten innerhalb der gesperrten Note entfernen
+        const int span = std::max (1, (int) std::ceil (L.gate - 1e-4f));
+        for (int k = i + 1; k < std::min (n, i + span); ++k)
+            if (! from.steps[(size_t) k].locked) to.steps[(size_t) k].on = false;
+        // neue Note davor, die in die gesperrte hineinragt, kürzen
+        for (int j = i - 1; j >= 0; --j)
+        {
+            if (from.steps[(size_t) j].locked) break;
+            auto& t = to.steps[(size_t) j];
+            if (! t.on) continue;
+            if (t.gate > (float) (i - j) - 0.05f) { t.gate = std::max (0.1f, (float) (i - j) - 0.05f); t.legato = false; }
+            break;
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        if (from.steps[(size_t) i].locked) to.steps[(size_t) i] = from.steps[(size_t) i];
+}
+
 enum class Structure { Free = 0, Repeat, CallResponse, Mutate };
 inline const std::vector<const char*>& structureNames()
 {

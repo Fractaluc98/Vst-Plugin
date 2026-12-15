@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "core/BassEvolve.h"
+#include "core/LenGroove.h"
 #include "core/VoiceLead.h"
 #include "core/SmartVoicing.h"
 #include "core/MelodyIdeas.h"
@@ -614,11 +615,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("bevGrow", "Evolve: Zuwachs pro Stufe", 0, 8, 1);
     choice ("bevHold", "Evolve: Wiederholungen pro Stufe", { "1x", "2x", "4x" }, 1);
     boolean ("bevTeaser", "Evolve: Vorgeschmack", true);
-    // 15.12.: Lead – Zufalls-Länge wie der Cubase-MIDI-Modifier (Ticks, 120 = eine Sechzehntel) und ein Variation-Regler
-    integer ("lenMin", String::fromUTF8 ("Länge Zufall Min (Ticks)").toRawUTF8(), -120, 120, -60);
-    integer ("lenMax", String::fromUTF8 ("Länge Zufall Max (Ticks)").toRawUTF8(), -120, 120, 0);
-    boolean ("lenGroove", String::fromUTF8 ("Länge Zufall: Groove").toRawUTF8(), true);
+    // 15.12.: MIDI-Modifier wie in Cubase (zwei Random-Slots, Ausgabe), Variation-Regler im Lead
+    boolean ("modOn", "MIDI-Modifier an", false);
+    const StringArray modTargets { "Aus", String::fromUTF8 ("Länge"), "Velocity" };
+    choice ("mod1T", "Modifier Random 1: Ziel", modTargets, 1);
+    integer ("mod1Max", "Modifier Random 1: Max", -120, 120, 60);
+    integer ("mod1Min", "Modifier Random 1: Min", -120, 120, -18);
+    choice ("mod2T", "Modifier Random 2: Ziel", modTargets, 2);
+    integer ("mod2Max", "Modifier Random 2: Max", -120, 120, 10);
+    integer ("mod2Min", "Modifier Random 2: Min", -120, 120, -20);
+    boolean ("modGroove", "Modifier: Groove", true);
     real ("lvAmount", "Lead: Variation", 0.0f, 1.0f, 0.0f);
+    boolean ("lenSnap32", "Notenlänge: Raster 1/32", true);
     return l;
 }
 
@@ -871,7 +879,7 @@ int FractalKeysProcessor::masterNote (int note) const
 // Master Velocity für Exporte: gleiche Rundung wie live (erst auf 7 Bit, dann skalieren)
 juce::uint8 FractalKeysProcessor::masterVelocity (float vel) const
 {
-    const auto v8 = flag ("vel100") ? (juce::uint8) 100 : juce::MidiMessage::floatValueToMidiByte (vel);   // fest 100 (Standard)
+    const auto v8 = fixedVel100() ? (juce::uint8) 100 : juce::MidiMessage::floatValueToMidiByte (vel);   // fest 100 (Standard)
     const float k = value ("masterVel");
     return k >= 1.0f ? v8 : (juce::uint8) juce::jlimit (1, 127, (int) std::lround ((float) v8 * k));
 }
@@ -1357,6 +1365,7 @@ LeadSettings FractalKeysProcessor::currentLeadSettings() const
     s.velRandom = g.velRandom;
     s.accent = g.accent;
     s.legato = g.legato;
+    s.snapHalf = flag ("lenSnap32") && param ("patRate") == 3;   // 15.12.: nur beim 16tel-Raster = 1/32
     return s;
 }
 
@@ -1389,7 +1398,36 @@ psy::Pattern FractalKeysProcessor::outputPattern (const psy::Pattern& p) const
 {
     auto out = usesStandardBassLength() ? psy::withStandardBassLength (p) : p;
     out.glideOverlap = psy::glideOverlapFor (value ("genGlide"));   // Glide-Stärke bestimmt, wie weit die Noten überlappen
-    return isBass() ? psy::withFullBassVelocity (out) : out;
+    if (isBass()) out = psy::withFullBassVelocity (out);
+    // 15.12.: MIDI-Modifier (wie Cubase) – nur auf die Ausgabe, das Pattern bleibt unverändert
+    if (flag ("modOn"))
+    {
+        psy::lengroove::Slot sl[2];
+        sl[0] = { param ("mod1T"), param ("mod1Min"), param ("mod1Max") };
+        sl[1] = { param ("mod2T"), param ("mod2Min"), param ("mod2Max") };
+        const double sb = stepLengthBeats ("patRate");
+        const int spb = std::max (1, (int) std::lround (1.0 / std::max (1e-6, sb)));
+        psy::lengroove::apply (out, sl, flag ("modGroove"), spb, sb, modSeed.load(), flag ("vel100"));
+    }
+    return out;
+}
+
+// 15.12.: Fingerabdruck der Modifier-Einstellung (0 = aus) – ändert er sich, übernimmt der Audio-Thread die Ausgabe neu
+uint32_t FractalKeysProcessor::modifierKey() const
+{
+    if (! flag ("modOn")) return 0;
+    uint32_t h = modSeed.load() * 2654435761u + 1u;
+    for (auto* id : { "mod1T", "mod1Min", "mod1Max", "mod2T", "mod2Min", "mod2Max", "modGroove", "vel100", "patRate" })
+        h = (h ^ (uint32_t) (param (id) + 1000)) * 16777619u;
+    return (h & 0x0fffffffu) | 1u;
+}
+
+// 15.12.: „fest 100“ gilt nicht, solange der MIDI-Modifier die Velocity verändert (er rechnet selbst von 100 aus)
+bool FractalKeysProcessor::fixedVel100() const
+{
+    if (! flag ("vel100")) return false;
+    if (! flag ("modOn")) return true;
+    return param ("mod1T") != psy::lengroove::Velocity && param ("mod2T") != psy::lengroove::Velocity;
 }
 
 Pattern FractalKeysProcessor::makeBassPattern()
@@ -1509,7 +1547,8 @@ Pattern FractalKeysProcessor::withGlide (Pattern p, bool full, bool fitVelocity)
         psy::intervals::apply (p, w, lo, lo + std::max (1, g.rangeOctaves) * n, n, glideSeed);
     }
     // Zufalls-Notenlänge (Lead/Bass; die schnelle Melodie macht das schon selbst)
-    if (full && (Category) param ("cat") != Category::FastMelody)
+    // 15.12.: im Lead übernimmt das der MIDI-Modifier (Längen-Zufall dort ausgeblendet und ohne Wirkung)
+    if (full && (Category) param ("cat") != Category::FastMelody && ! isLead())
     {
         const float gr = value ("genGateRand");
         if (gr > 0.001f)
@@ -1698,7 +1737,7 @@ bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
         case InitArp:       return starts ({ "arp" }) && ! is ({ "arpOn", "arpMuster", "arpStable" });            // an/aus bleibt
         case InitLfo:       return numbered ("lfo") || is ({ "lfoRateAll", "lfoSpread" });
         case InitMatrix:    return numbered ("m") || is ({ "modDepthAll", "modSlew" });
-        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "lenMin", "lenMax", "lenGroove", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
+        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "modOn", "mod1T", "mod1Max", "mod1Min", "mod2T", "mod2Max", "mod2Min", "modGroove", "lenSnap32", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
         case InitKosmos:    return starts ({ "mz", "geo", "journey", "helix", "muster", "mr", "kz", "cl" }) || is ({ "arpMuster" });
         case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
         case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
@@ -3250,6 +3289,13 @@ std::vector<int> FractalKeysProcessor::progressionChordNotes (int idx, int trans
 
 bool FractalKeysProcessor::isLead() const { return (Category) param ("cat") == Category::Lead; }
 
+// 15.12.: gesperrte Noten des aktuellen Patterns in ein neu erzeugtes übernehmen
+Pattern FractalKeysProcessor::withLocks (Pattern p) const
+{
+    psy::keepLockedNotes (getPattern(), p);
+    return p;
+}
+
 Pattern FractalKeysProcessor::makeLeadPattern()
 {
     const auto s = currentLeadSettings();
@@ -3406,6 +3452,7 @@ juce::String FractalKeysProcessor::leadVariationKnob (float amount)
         const int home = currentGeneratorSettings().lowestOctave * currentKey().size();
         for (auto& st : q.steps) if (st.on) { st.degree = home; st.legato = false; }
     }
+    psy::keepLockedNotes (leadVaryBase, q);   // gesperrte Noten bleiben
     patternFromImport = true;
     setPattern (q, true);
     leadVaryVersion = patternVersion.load();
@@ -3437,7 +3484,7 @@ juce::String FractalKeysProcessor::leadBlockAction (int which)
     leadOverrideLevel = s.level;
     leadOverridePhrase = s.phrase;
     patternFromImport = false;
-    setPattern (withGlide (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed)), true);
+    setPattern (withLocks (withGlide (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed))), true);
     if (blocks == before)
         return juce::String::fromUTF8 (which == 0 ? "Bei diesen Blöcken gibt es keine andere passende Reihenfolge – erst Teilen."
                                      : which == 1 ? "Nichts mehr zu teilen – alles sind schon Sechzehntel."
@@ -3466,6 +3513,7 @@ Pattern FractalKeysProcessor::freshDicePattern()
         lastBassDiceInfo = juce::String (psy::bassdice::categoryName (res.cat)) + (flag ("bassDiceFree") ? U8 (" · frei kombiniert") : U8 (" · ähnlich"))
                            + U8 (" · ") + juce::String (res.replacedBeats) + U8 (" Beats aus anderen Presets");
         patternFromImport = true;   // wie ein Preset: Regler würfeln es nicht weg
+        psy::keepLockedNotes (getPattern(), q);   // 15.12.: gesperrte Noten bleiben
         return q;
     }
     if (isLead())
@@ -3475,7 +3523,7 @@ Pattern FractalKeysProcessor::freshDicePattern()
         leadPitchSeed = (uint32_t) rnd.nextInt();
         leadAnswerSeed = (uint32_t) rnd.nextInt();
         leadOverride.clear();
-        return withGlide (makeLeadPattern());
+        return withLocks (withGlide (makeLeadPattern()));
     }
     const auto old = getPattern();
     genSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
@@ -4341,8 +4389,8 @@ bool FractalKeysProcessor::regeneratePreview()
 {
     // Gleicher Zufallswert wie beim letzten Würfeln -> beim Drehen ändert sich nur, was der Regler beeinflusst.
     if (patternFromImport) return false;
-    if (isLead()) { setPattern (withGlide (makeLeadPattern()), false); return true; }
-    if (isBass()) { setPattern (withGlide (makeBassPattern()), false); return true; }
+    if (isLead()) { setPattern (withLocks (withGlide (makeLeadPattern())), false); return true; }
+    if (isBass()) { setPattern (withLocks (withGlide (makeBassPattern())), false); return true; }
     const auto old = getPattern();
     generator.setSeed (genSeed);
     setPattern (withGlide (generator.generate (currentGeneratorSettings(), currentKey().size(), &old)), false);
@@ -4363,7 +4411,7 @@ void FractalKeysProcessor::diceRhythm()
         leadAnswerSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
         leadOverride.clear();
         patternFromImport = false;
-        setPattern (withGlide (makeLeadPattern()), true);
+        setPattern (withLocks (withGlide (makeLeadPattern())), true);
         return;
     }
     setPattern (withGlide (generator.rerollRhythm (currentGeneratorSettings(), getPattern())), true);
@@ -4392,7 +4440,7 @@ void FractalKeysProcessor::diceNotes()
         leadOverridePhrase = s.phrase;
         leadPitchSeed = (uint32_t) juce::Random::getSystemRandom().nextInt();
         patternFromImport = false;
-        setPattern (withGlide (makeLeadPattern()), true);
+        setPattern (withLocks (withGlide (makeLeadPattern())), true);
         return;
     }
     setPattern (withGlide (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern())), true);
@@ -6753,7 +6801,8 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     for (const auto m : midi) if (m.getMessage().isNoteOn()) { midiInCount.fetch_add (1, std::memory_order_relaxed); break; }   // nur Anzeige
 
     // --- Pattern vom GUI übernehmen ---
-    const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0);   // Bit 1 = Standardlänge, Bit 2 = volle Velocity
+    // Bit 1 = Standardlänge, Bit 2 = volle Velocity, darüber: Fingerabdruck des MIDI-Modifiers (15.12., 0 = aus)
+    const int normNow = (usesStandardBassLength() ? 1 : 0) | (isBass() ? 2 : 0) | (int) (modifierKey() << 2);
     if (audioPatternVersion != patternVersion.load() || audioPatternNorm != normNow)
     {
         const juce::SpinLock::ScopedTryLockType sl (patternLock);
@@ -7021,7 +7070,7 @@ void FractalKeysProcessor::writeOutput (juce::MidiBuffer& midi, int numSamples, 
     // Außerhalb 0..127 wird die Note nicht gesendet (keine stille Oktavkorrektur), ihr Note-Off entfällt ebenso.
     const int shift = 12 * param ("octShift");
     const float velScale = value ("masterVel");
-    const bool vel100 = flag ("vel100");
+    const bool vel100 = fixedVel100();
     const int ccVol = param ("masterVol");
     // Quell-Note n beenden: Note-Off erst, wenn keine andere Quelle dieselbe gesendete Tonhöhe mehr hält
     const auto offFor = [&] (int c, int n, int s, const juce::MidiMessage* orig = nullptr)

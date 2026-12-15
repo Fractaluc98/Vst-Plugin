@@ -41,6 +41,7 @@ struct LeadSettings
     float velRandom = 0.3f;
     float accent = 0.3f;
     float legato = 0.0f;
+    bool snapHalf = false;   // 15.12.: Notenlänge auf halbe Steps einrasten (1/32 beim 16tel-Raster)
 };
 
 namespace lead
@@ -313,6 +314,7 @@ inline void writeBlocks (Pattern& p, int start, const Blocks& b, const std::vect
         st.degree = deg[i];
         const float len = (float) std::min (b[i], p.length() - pos);
         st.gate = std::max (0.3f, len - (0.2f + 0.6f * s.staccato));   // leicht kürzer als der Block -> knackig
+        if (s.snapHalf) st.gate = std::clamp (std::round (st.gate * 2.0f) / 2.0f, 0.5f, len);   // 15.12.: Raster 1/32
         const bool onBeat = (pos % 4) == 0;
         float v = onBeat ? 0.82f + 0.15f * s.accent : 0.8f - 0.12f * s.accent;
         v += (uni (r) - 0.5f) * 0.3f * s.velRandom;

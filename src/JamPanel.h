@@ -144,7 +144,8 @@ public:
             loopLen.setBounds (lr.removeFromLeft (110).reduced (0, 2));
             loopInfo = lr.withTrimmedLeft (8);
             a.removeFromTop (12);
-            knobRow (a.removeFromTop (88), { { &glitchK, "MIDI-Glitch" }, { &scatterK, "Scatter" }, { &jumpK, "Tonsprünge" } });
+            knobRow (a.removeFromTop (88), { { &glitchK, "MIDI-Glitch" }, { &jumpK, "Tonsprünge" } });   // 15.12.: Scatter ist jetzt im MIDI-Modifier
+            scatterK.setVisible (false);
             jumpMode.setBounds (a.removeFromTop (26).removeFromRight (a.getWidth() / 2 + 20).reduced (0, 2));
         }
         {   // CC

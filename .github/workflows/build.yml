@@ -46,8 +46,7 @@ jobs:
   mac:
     name: Mac (VST3 + AU)
     # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
-    # 15.12.: dev/lead-studio baut auch Mac (Test in Ableton auf dem MacBook), ebenso jeder manuelle Start
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev/lead-studio'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

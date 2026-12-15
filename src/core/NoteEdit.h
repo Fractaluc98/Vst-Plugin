@@ -92,6 +92,29 @@ inline int changeLength (Pattern& p, const std::vector<int>& sel, double deltaBe
     return changed;
 }
 
+// 15.12.: Länge in Rasterschritten ändern und dabei auf das Raster einrasten (z. B. 1/32 = 0.125 Beats)
+inline int changeLengthGrid (Pattern& p, const std::vector<int>& sel, int notches, double gridBeats, double stepBeats)
+{
+    int changed = 0;
+    if (stepBeats <= 0.0 || gridBeats <= 0.0 || notches == 0) return 0;
+    const double q = gridBeats / stepBeats;   // Raster in Steps
+    for (int i : sel)
+    {
+        if (i < 0 || i >= p.length() || ! p.steps[(size_t) i].on) continue;
+        auto& s = p.steps[(size_t) i];
+        double maxSteps = 16.0;
+        if (! s.legato) maxSteps = std::min (maxSteps, (double) p.distanceToNextNote (i));
+        const double now = (double) s.gate;
+        double next = (std::round (now / q) + notches) * q;
+        next = std::clamp (next, q, std::max (q, maxSteps));
+        if (std::abs (next - now) < 1e-9) continue;
+        s.gate = (float) next;
+        s.manual = true;
+        ++changed;
+    }
+    return changed;
+}
+
 // Länge aller ausgewählten Noten auf einen Wert setzen (Eingabe in der Info-Leiste)
 inline int setLength (Pattern& p, const std::vector<int>& sel, double beats, double stepBeats)
 {

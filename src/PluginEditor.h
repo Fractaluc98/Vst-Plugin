@@ -66,21 +66,21 @@ public:
     {
         bool edge = false;
         const int n = noteAt (e.position, proc.getPattern(), edge);
-        if (n < 0 || sel.count (n) == 0 || ! onWheelLength) { juce::Component::mouseWheelMove (e, w); return; }
+        (void) n;
+        // 15.12.: mit ausgewählten Noten wirkt das Mausrad überall über der Pianoroll (vorher nur genau über einer gewählten Note)
+        if (sel.empty() || ! onWheelLength) { juce::Component::mouseWheelMove (e, w); return; }
         const float dy = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX;
         int steps = 0;
         if (! w.isSmooth) steps = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
         else { wheelAccum += dy; while (wheelAccum >= 0.1f) { ++steps; wheelAccum -= 0.1f; } while (wheelAccum <= -0.1f) { --steps; wheelAccum += 0.1f; } }
         if (w.isReversed) steps = -steps;
-        if (steps != 0) onWheelLength (steps, e.mods.isShiftDown());   // 1/16 pro Raste, Shift = 1 Tick
+        if (steps != 0) onWheelLength (steps, e.mods.isShiftDown());   // 1/32 pro Raste (Raster an) bzw. 1/16, Shift = 1 Tick
     }
     float wheelAccum = 0.0f;
     std::vector<int> selection() const { return { sel.begin(), sel.end() }; }
     void setSelection (const std::vector<int>& s) { sel = { s.begin(), s.end() }; repaint(); }
     void clearSelection() { sel.clear(); repaint(); }
     void randomVelocity (int lo, int hi, bool accent);
-    // 15.12.: Zufalls-Länge wie der Cubase-MIDI-Modifier (Ticks Min..Max, Groove = nach Position gewichtet)
-    void randomLength (int minTicks, int maxTicks, bool groove);
     // 13.12.: Schloss für die Auswahl – alle gewählten Noten sperren (oder entsperren, wenn schon alle gesperrt sind)
     juce::String toggleLockSelection();
 
@@ -102,8 +102,6 @@ private:
     juce::Rectangle<float> marquee;
     int pendingStep = 0, pendingDegree = 0;
     psy::Pattern origPattern;
-    psy::Pattern lenBase;       // 15.12.: Grundlage für Zufalls-Länge (nicht gestapelt)
-    int lenBaseVersion = -1;
     // Variationen sichtbar (9.12.): Varianten des MIDI-Clips (Entwicklung im Clip) – zwischengespeichert
     std::vector<psy::Pattern> clipVars;
     int clipVarsKey = -1;
@@ -789,37 +787,71 @@ private:
     void setCategory (int c);
     void showCtrl (const juce::String& id, bool visible);
     void setCtrlLabel (const juce::String& id, const juce::String& text);
-    struct DiceButton : public juce::Button
+    // 15.12.: Casino-Würfel (rot, durchscheinend, weiße Augen) – beim Klick rollen sie kurz und bleiben auf neuen Augen liegen
+    struct DiceButton : public juce::Button, private juce::Timer
     {
         DiceButton() : juce::Button ("Würfeln") {}
         juce::String label { juce::String::fromUTF8 ("WÜRFELN") };
+        int faceA = 5, faceB = 3, frame = 0;
+        float rotA = -0.25f, rotB = 0.3f, hop = 0.0f;
+        static constexpr int rollFrames = 16;
+        void clicked() override { frame = rollFrames; startTimerHz (30); }
+        void timerCallback() override
+        {
+            auto& rnd = juce::Random::getSystemRandom();
+            faceA = 1 + rnd.nextInt (6); faceB = 1 + rnd.nextInt (6);
+            const float t = (float) frame / (float) rollFrames;   // 1 -> 0
+            rotA += 0.9f * t + 0.05f; rotB -= 0.8f * t + 0.05f;
+            hop = std::abs (std::sin ((float) frame * 0.9f)) * 4.0f * t;
+            if (--frame <= 0) { stopTimer(); hop = 0.0f; rotA = -0.25f + (rnd.nextFloat() - 0.5f) * 0.3f; rotB = 0.3f + (rnd.nextFloat() - 0.5f) * 0.3f; }
+            repaint();
+        }
+        static void drawDie (juce::Graphics& g, juce::Rectangle<float> d, float rot, int pips, float alpha)
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.addTransform (juce::AffineTransform::rotation (rot, d.getCentreX(), d.getCentreY()));
+            const float cr = d.getWidth() * 0.16f;
+            g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
+            g.fillRoundedRectangle (d.translated (1.6f, 2.0f), cr);
+            // durchscheinender roter Casino-Würfel mit Tiefe
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe8212e).withAlpha (0.96f * alpha), d.getX(), d.getY(),
+                                                     juce::Colour (0xff6e0009).withAlpha (0.96f * alpha), d.getRight(), d.getBottom(), false));
+            g.fillRoundedRectangle (d, cr);
+            g.setColour (juce::Colour (0xffff8a8f).withAlpha (0.35f * alpha));    // Kante oben links (Licht)
+            g.drawRoundedRectangle (d.reduced (0.8f), cr, 1.0f);
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.30f * alpha), d.getX(), d.getY(),
+                                                     juce::Colours::transparentWhite, d.getCentreX(), d.getCentreY(), false));
+            g.fillRoundedRectangle (d.reduced (1.5f), cr * 0.8f);              // Glanz
+            const float pr = d.getWidth() * 0.085f;
+            auto pip = [&] (float fx, float fy)
+            {
+                const float px = d.getX() + d.getWidth() * fx, py = d.getY() + d.getHeight() * fy;
+                g.setColour (juce::Colour (0xff4a0006).withAlpha (0.6f * alpha));
+                g.fillEllipse (px - pr, py - pr + 0.6f, pr * 2, pr * 2);
+                g.setColour (juce::Colour (0xfffbf7f2).withAlpha (alpha));
+                g.fillEllipse (px - pr, py - pr, pr * 2, pr * 2);
+            };
+            const float lo = 0.27f, mid = 0.5f, hi = 0.73f;
+            if (pips % 2 == 1) pip (mid, mid);
+            if (pips >= 2) { pip (lo, lo); pip (hi, hi); }
+            if (pips >= 4) { pip (hi, lo); pip (lo, hi); }
+            if (pips == 6) { pip (lo, mid); pip (hi, mid); }
+        }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (1.0f);
-            g.setColour (juce::Colour (0xffffc857).withMultipliedBrightness (down ? 0.8f : over ? 1.12f : 1.0f));
-            g.fillRoundedRectangle (r, 6.0f);
-            // Würfel (zwei überlappend, leicht gedreht)
-            auto drawDie = [&] (juce::Rectangle<float> d, float rot, int pips)
+            const float alpha = isEnabled() ? 1.0f : 0.4f;
+            if (over || down)
             {
-                juce::Graphics::ScopedSaveState ss (g);
-                g.addTransform (juce::AffineTransform::rotation (rot, d.getCentreX(), d.getCentreY()));
-                g.setColour (juce::Colours::black.withAlpha (0.25f));
-                g.fillRoundedRectangle (d.translated (1.5f, 1.5f), d.getWidth() * 0.2f);
-                g.setColour (Design::C::text);
-                g.fillRoundedRectangle (d, d.getWidth() * 0.2f);
-                g.setColour (Design::C::bg);
-                g.drawRoundedRectangle (d, d.getWidth() * 0.2f, 1.2f);
-                const float pr = d.getWidth() * 0.09f;
-                auto pip = [&] (float fx, float fy) { g.fillEllipse (d.getX() + d.getWidth() * fx - pr, d.getY() + d.getHeight() * fy - pr, pr * 2, pr * 2); };
-                if (pips == 5) { pip (0.27f, 0.27f); pip (0.73f, 0.27f); pip (0.5f, 0.5f); pip (0.27f, 0.73f); pip (0.73f, 0.73f); }
-                else           { pip (0.27f, 0.27f); pip (0.5f, 0.5f); pip (0.73f, 0.73f); }
-            };
+                g.setColour (Design::C::hover.withAlpha (down ? 0.9f : 0.6f));
+                g.fillRoundedRectangle (r, 6.0f);
+            }
             const float h = r.getHeight() * 0.62f;
             if (label.isEmpty()) r = r.withSizeKeepingCentre (h * 1.9f + 16.0f, r.getHeight());
-            drawDie ({ r.getX() + 8.0f, r.getCentreY() - h * 0.5f - 2.0f, h, h }, -0.25f, 5);
-            drawDie ({ r.getX() + 8.0f + h * 0.72f, r.getCentreY() - h * 0.5f + 3.0f, h * 0.8f, h * 0.8f }, 0.3f, 3);
+            drawDie (g, { r.getX() + 8.0f, r.getCentreY() - h * 0.5f - 2.0f - hop, h, h }, rotA, faceA, alpha);
+            drawDie (g, { r.getX() + 8.0f + h * 0.78f, r.getCentreY() - h * 0.5f + 3.0f - hop * 0.6f, h * 0.82f, h * 0.82f }, rotB, faceB, alpha);
             if (label.isEmpty()) return;   // nur das Würfel-Symbol
-            g.setColour (Design::C::bg);
+            g.setColour (Design::C::text);
             g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
             g.drawText (label, r.withTrimmedLeft (h * 1.9f + 8.0f), juce::Justification::centred);
         }
@@ -875,12 +907,8 @@ private:
     juce::TextButton velRandomButton { "Random" };
     juce::ToggleButton velAccentToggle { "Beat betonen" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> velAccentAtt;
-    // 15.12.: Länge Min / Max / Random / Groove (wie Velocity, Cubase-MIDI-Modifier)
-    juce::Slider lenMinSlider, lenMaxSlider;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lenMinAtt, lenMaxAtt;
-    juce::TextButton lenRandomButton { juce::String::fromUTF8 ("Länge") };
-    juce::ToggleButton lenGrooveToggle { "Groove" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> lenGrooveAtt;
+    std::unique_ptr<juce::Component> modifierPanel;   // 15.12.: MIDI-Modifier rechts unter MIDI-Clip
+    juce::ToggleButton patternSwitch;                  // 15.12.: PATTERN an/aus im Generator (Kippschalter)
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flatAtt;
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };

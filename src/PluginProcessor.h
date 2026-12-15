@@ -140,6 +140,10 @@ public:
     juce::String leadVariation (const std::vector<int>& selection);
     juce::String leadVariationOriginal();
     juce::String leadVariationKnob (float amount);   // 15.12.: Variation-Regler im Lead
+    psy::Pattern withLocks (psy::Pattern p) const;   // 15.12.: gesperrte Noten behalten
+    std::atomic<uint32_t> modSeed { 0x5eed1234u };     // 15.12.: MIDI-Modifier – Zufall neu würfeln = neuer Seed
+    bool fixedVel100() const;
+    uint32_t modifierKey() const;
     psy::Pattern leadVaryBase;
     bool leadVaryHasBase = false;
     int leadVaryVersion = -1;

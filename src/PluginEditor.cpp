@@ -2,6 +2,7 @@
 #include "core/ChordDetect.h"
 #include "core/NoteEdit.h"
 #include "core/LenGroove.h"
+#include "ModifierPanel.h"
 #include "Tooltips.h"
 #include "RelationsPanel.h"
 
@@ -781,22 +782,6 @@ void StepView::randomVelocity (int lo, int hi, bool accent)
                         + juce::String (count) + (sel.empty() ? " Noten (alle)" : " ausgewählten Noten"));
 }
 
-void StepView::randomLength (int minTicks, int maxTicks, bool groove)
-{
-    auto p = proc.getPattern();
-    // Grundlage: die Längen vor dem ersten Random – solange das Pattern seitdem nicht anders geändert wurde
-    if (lenBaseVersion != proc.patternVersion.load() || lenBase.length() != p.length()) lenBase = p;
-    const double stepBeats = FractalKeysProcessor::rateToBeats (proc.param ("patRate"));
-    const int spb = std::max (1, juce::roundToInt (1.0 / std::max (1e-6, stepBeats)));
-    const int count = psy::lengroove::apply (p, lenBase, minTicks, maxTicks, groove, spb, stepBeats,
-                                             (uint32_t) juce::Random::getSystemRandom().nextInt(), sel);
-    commit (p, true);
-    lenBaseVersion = proc.patternVersion.load();
-    if (onInfo) onInfo (juce::String::fromUTF8 ("Länge zufällig ") + juce::String (juce::jmin (minTicks, maxTicks)) + juce::String::fromUTF8 (" … ")
-                        + juce::String (juce::jmax (minTicks, maxTicks)) + " Ticks" + (groove ? " (Groove)" : "") + " bei " + juce::String (count)
-                        + (sel.empty() ? " Noten (alle)" : juce::String::fromUTF8 (" ausgewählten Noten")) + juce::String::fromUTF8 (" · nochmal klicken = neu würfeln, nicht gestapelt"));
-}
-
 void StepView::mouseDrag (const juce::MouseEvent& e)
 {
     if (drag == Drag::Velocity) { setVelocityAt (e.position, false); return; }
@@ -842,7 +827,13 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
     {
         const float lenFactor = std::max (0.1f, proc.noteLengthFactor());
         float endSteps = (e.position.x - geo.gutter) / geo.colW - (float) dragNote;
-        if (! e.mods.isCommandDown()) endSteps = std::round (endSteps * 4.0f) / 4.0f;   // auf 1/4 Step einrasten
+        if (! e.mods.isCommandDown())
+        {
+            // 15.12.: Raster 1/32 an = auf Zweiunddreißigstel einrasten, sonst wie bisher auf 1/4 Step
+            const double sb = FractalKeysProcessor::rateToBeats (proc.param ("patRate"));
+            const float q = proc.flag ("lenSnap32") && sb > 0.0 ? (float) (0.125 / sb) : 0.25f;
+            endSteps = std::max (q, std::round (endSteps / q) * q);
+        }
         const float shown = juce::jlimit (0.25f, (float) (p.length() - dragNote) + 1.0f, endSteps);
         const float dist = (float) origPattern.distanceToNextNote (dragNote);
         // über die nächste Note hinaus gezogen = Überlappung (wird nicht vom Notenlängen-Regler gekürzt)
@@ -1683,6 +1674,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("inRoot", U ("Grundton aus"));
     addKnob ("channel", "Kanal");
     addToggle ("preview", U ("Vorhören"));
+    if (proc.flag ("preview")) if (auto* pr = proc.apvts.getParameter ("preview")) pr->setValueNotifyingHost (0.0f);   // 15.12.: Vorhören entfernt
     addToggle ("vel100", U ("Fest 100"));
     addKnob ("noteLen", U ("Notenlänge"));
     addKnob ("octShift", "Oktave");
@@ -1893,6 +1885,8 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
     }
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
+    // 15.12.: GENERATOR beim Öffnen = PATTERN an (außer sichtbar ausgeschaltet)
+    if (view == 0 && page == 0 && ! (bool) proc.apvts.state.getProperty ("genPatternOff", false) && proc.param ("mode") != 2) setMode (2);
     // Untere Leiste
     {
         const juce::Colour dc[] = { magenta, juce::Colour (0xff5b8cff), green, juce::Colour (0xff4fe3c1), Design::C::text };
@@ -2193,33 +2187,20 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         stepView.randomVelocity (proc.param ("velMin"), proc.param ("velMax"), proc.flag ("velAccent"));
     };
     addAndMakeVisible (velRandomButton);
-    // 15.12.: Länge Min / Max in Ticks (wie Cubase: -120 … +120, 120 = eine Sechzehntel), Random, Groove
-    for (auto* sl : { &lenMinSlider, &lenMaxSlider })
+    // 15.12.: MIDI-Modifier (ersetzt die Länge-Zeile und den Längen-Zufall im Lead)
+    // 15.12.: PATTERN-Schalter im Generator – an = das Pattern spielt (Standard), aus = sichtbar aus
+    patternSwitch.setButtonText ("PATTERN");
+    patternSwitch.setTooltip (U ("PATTERN an: der Generator spielt dein Pattern, sobald du eine Taste hältst. Aus: die Tasten spielen normale Noten."));
+    patternSwitch.onClick = [this]
     {
-        sl->setSliderStyle (juce::Slider::LinearBar);
-        sl->setTextBoxIsEditable (true);
-        sl->setColour (juce::Slider::trackColourId, Design::C::play.withAlpha (0.40f));
-        sl->setColour (juce::Slider::textBoxTextColourId, text);
-        sl->setTooltip (U ("Zufalls-Länge in Ticks (wie der MIDI-Modifier in Cubase): -120 … +120, 120 Ticks = eine Sechzehntel. Dann auf LÄNGE klicken."));
-        addAndMakeVisible (*sl);
-    }
-    lenMinAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "lenMin", lenMinSlider);
-    lenMaxAtt = fkAttach<APVTS::SliderAttachment> (proc.apvts, "lenMax", lenMaxSlider);
-    lenMinSlider.textFromValueFunction = [] (double v) { return "L-Min " + juce::String ((int) v); };
-    lenMaxSlider.textFromValueFunction = [] (double v) { return "L-Max " + juce::String ((int) v); };
-    lenMinSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.retainCharacters ("-0123456789").getIntValue(); };
-    lenMaxSlider.valueFromTextFunction = lenMinSlider.valueFromTextFunction;
-    lenMinSlider.updateText(); lenMaxSlider.updateText();
-    lenGrooveAtt = fkAttach<APVTS::ButtonAttachment> (proc.apvts, "lenGroove", lenGrooveToggle);
-    lenGrooveToggle.setTooltip (U ("Groove: Noten auf dem Beat eher lang, die Sechzehntel dazwischen eher kurz – statt reinem Zufall."));
-    addAndMakeVisible (lenGrooveToggle);
-    lenRandomButton.setColour (juce::TextButton::buttonColourId, Design::C::play.darker (0.9f));
-    lenRandomButton.setTooltip (U ("Zufalls-Länge anwenden (Auswahl oder alle Noten). Nochmal klicken = neu würfeln, immer aus den Längen davor."));
-    lenRandomButton.onClick = [this]
-    {
-        stepView.randomLength (proc.param ("lenMin"), proc.param ("lenMax"), proc.flag ("lenGroove"));
+        const bool on = patternSwitch.getToggleState();
+        proc.apvts.state.setProperty ("genPatternOff", ! on, nullptr);
+        setMode (on ? 2 : 0);
+        showInfo (on ? U ("PATTERN an – Taste halten, der Generator spielt.") : U ("PATTERN aus – die Tasten spielen normale Noten."));
     };
-    addAndMakeVisible (lenRandomButton);
+    addChildComponent (patternSwitch);
+    modifierPanel = std::make_unique<ModifierPanel> (proc, [this] (const juce::String& t) { showInfo (t); stepView.repaint(); });
+    addAndMakeVisible (*modifierPanel);
     flatButton.setClickingTogglesState (true);
     flatButton.setColour (juce::TextButton::buttonOnColourId, gold);
     flatButton.setColour (juce::TextButton::textColourOnId, bg);
@@ -2423,7 +2404,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         showInfo (on ? U ("Skalenbindung an: Mausrad auf der Tonhöhe springt von Skalenton zu Skalenton.")
                      : U ("Skalenbindung aus: Mausrad auf der Tonhöhe geht in Halbtönen – auch Töne außerhalb der Skala."));
     };
-    stepView.onWheelLength = [this] (int steps, bool shift) { wheelNoteEdit (NoteInfoBar::FLength, shift ? 3 : 2, steps, false); };
+    stepView.onWheelLength = [this] (int steps, bool shift)
+    {
+        // 15.12.: Raster 1/32 an = jede Raste eine Zweiunddreißigstel, eingerastet; Shift = 1 Tick (frei)
+        if (! shift && proc.flag ("lenSnap32")) wheelNoteEdit (NoteInfoBar::FLength, 4, steps, false);
+        else wheelNoteEdit (NoteInfoBar::FLength, shift ? 3 : 2, steps, false);
+    };
     addAndMakeVisible (arpView);
     addChildComponent (musterView);
     addChildComponent (chordWheel);
@@ -2593,7 +2579,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     skinBox.setTooltip (U ("Optik des Plugins: Aluminium & Holz, Schwarzes Eloxal oder Graphit. Ändert nur das Aussehen."));
     skinBox.onChange = [this]
     {
-        const int i = juce::jlimit (0, 2, skinBox.getSelectedItemIndex());
+        const int i = juce::jlimit (0, Design::Skin::names().size() - 1, skinBox.getSelectedItemIndex());
         Design::Skin::saveIndex (i);
         Design::activeSkin() = Design::Skin::byIndex (i);
         showInfo (U ("Skin „") + Design::Skin::names()[i] + U ("“ gewählt – ganz übernommen, sobald du das Plugin-Fenster schließt und wieder öffnest."));
@@ -3509,6 +3495,12 @@ void FractalKeysEditor::setPage (int p)
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
         showInfo (U ("KOSMOS: eine Taste halten – das Muster spielt sich selbst. Unten: Tempo, Richtung, Figur, Rhythmus, Chaos, Entwicklung."));
     }
+    else if (page == 0 && ! (bool) proc.apvts.state.getProperty ("genPatternOff", false))
+    {
+        // 15.12.: auf GENERATOR spielt das Pattern immer, außer es wurde sichtbar ausgeschaltet (Schalter PATTERN)
+        if (mode != 2) setMode (2);
+        modeBeforeArp = -1;
+    }
     else if (modeBeforeArp == 2)
     {
         setMode (2);
@@ -3783,9 +3775,7 @@ void FractalKeysEditor::resized()
         place ("inRoot", row1.removeFromLeft (110).withTrimmedLeft (6));
 
         place ("previewVol", row1.removeFromRight (52));
-        auto pv = row1.removeFromRight (82);
-        place ("vel100", pv.removeFromTop (28).withTrimmedTop (4));
-        place ("preview", pv);
+        showCtrl ("vel100", false); showCtrl ("preview", false);   // 15.12.: „Fest 100“ und „Vorhören“ entfernt (Velocity regelt der MIDI-Modifier)
         place ("masterVel", row1.removeFromRight (54));   // Master Velocity
         place ("masterVol", row1.removeFromRight (54));   // Master MIDI-Lautstärke (CC7)
         place ("channel", row1.removeFromRight (52));
@@ -5949,8 +5939,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* c : std::initializer_list<juce::Component*> { &catButtons[0], &catButtons[1], &catButtons[2], &diceButton, &expertButton, &rhythmButton,
                                                              &notesButton, &varyButton, &backButton, &fwdButton, &historyLabel,
                                                              &lockButton, &unlockButton, &clearButton, &sliceButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
-                                                             &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle,
-                                                             &lenMinSlider, &lenMaxSlider, &lenRandomButton, &lenGrooveToggle })
+                                                             &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle, modifierPanel.get(), &patternSwitch })
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
@@ -6404,6 +6393,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
     auto buttons = g.removeFromTop (34);
+    patternSwitch.setBounds (buttons.removeFromLeft (104).reduced (0, 4));   // 15.12.: PATTERN an/aus
+    buttons.removeFromLeft (6);
     diceButton.setBounds (buttons.removeFromLeft (64).reduced (0, 2));
     showCtrl ("bassDiceFree", bassView);
     if (bassView)
@@ -6487,21 +6478,10 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
 
     g.removeFromTop (expert ? 2 : 6);
     auto rollRow = g.removeFromTop (expert ? 228 : 262);
-    auto side = rollRow.removeFromRight (150);
+    auto side = rollRow.removeFromRight (196);   // 15.12.: breiter für den MIDI-Modifier
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
-    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (160, rollRow.getWidth() - 336 - 300), 18);
-    {
-        // 15.12.: Länge Min / Max / Random / Groove – links neben Velocity
-        auto lr = juce::Rectangle<int> (rollRow.getRight() - 336 - 300, rollRow.getBottom() + 1, 292, 18);
-        lenMinSlider.setBounds (lr.removeFromLeft (82));
-        lr.removeFromLeft (4);
-        lenMaxSlider.setBounds (lr.removeFromLeft (82));
-        lr.removeFromLeft (4);
-        lenRandomButton.setBounds (lr.removeFromLeft (52));
-        lr.removeFromLeft (4);
-        lenGrooveToggle.setBounds (lr);
-    }
+    noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, std::max (200, rollRow.getWidth() - 336), 18);
     {
         // Velocity Min / Max / Random – rechts unter der Pianoroll (wie im Cubase Drum Rack)
         auto vr = juce::Rectangle<int> (rollRow.getRight() - 328, rollRow.getBottom() + 1, 328, 18);
@@ -6513,15 +6493,19 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         vr.removeFromLeft (6);
         velAccentToggle.setBounds (vr);
     }
-    dragBox.setBounds (side.removeFromTop (76));
+    dragBox.setBounds (side.removeFromTop (60));
     side.removeFromTop (4);
-    saveButton.setBounds (side.removeFromTop (28));
+    {
+        // 15.12.: Speichern und Wiederholungen nebeneinander, darunter der MIDI-Modifier
+        auto row = side.removeFromTop (42);
+        saveButton.setBounds (row.removeFromLeft (92).withTrimmedTop (14));
+        row.removeFromLeft (6);
+        place ("expLoops", row);
+    }
     side.removeFromTop (4);
-    place ("expLoops", side.removeFromTop (46));
-    side.removeFromTop (2);
-    place ("expEvolve", side.removeFromTop (24));
     showCtrl ("expEvolve", ! leadView);   // Lead: Wiederholung/Antwort ist im Pattern
-    side.removeFromTop (8);
+    if (! leadView) { place ("expEvolve", side.removeFromTop (22)); side.removeFromTop (2); }
+    if (modifierPanel != nullptr) modifierPanel->setBounds (side.withBottom (side.getBottom() + 19));
 
     // ---- Regler je nach Kategorie ----
     const int cat = juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load());
@@ -6554,7 +6538,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     {
         comboIds   = { "genPhrase", "genLength", "genAnswer", "genTone" };
         toggleIds  = { "genEnding" };
-        knobIdList = { "genLevel", "lvAmount", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato", "genGateRand" };
+        knobIdList = { "genLevel", "lvAmount", "genStaccato", "genJump", "genRange", "genLowOct", "genAccent", "genGlide", "genLegato" };   // Längen-Zufall: jetzt MIDI-Modifier
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
@@ -6991,6 +6975,7 @@ void FractalKeysEditor::timerCallback()
     for (int i = 0; i < 3; ++i)
         if (modeButtons[i].getToggleState() != (i == mode))
             modeButtons[i].setToggleState (i == mode, juce::dontSendNotification);
+    if (patternSwitch.getToggleState() != (mode == 2)) { patternSwitch.setToggleState (mode == 2, juce::dontSendNotification); patternSwitch.repaint(); }
 
     const int v = proc.patternVersion.load();
     const int st = proc.playingStep.load();
@@ -7284,9 +7269,10 @@ void FractalKeysEditor::wheelNoteEdit (int field, int segment, int steps, bool s
     }
     else if (field == NoteInfoBar::FLength)
     {
-        static const char* segNames[] = { "Takt", "Beat", "16tel", "Tick" };
-        changed = psy::noteedit::changeLength (p, sel, steps * psy::noteedit::segmentBeats (segment), proc.stepLengthBeats ("patRate"));
-        what = U ("Länge ") + (steps > 0 ? "+" : "") + juce::String (steps) + " " + segNames[juce::jlimit (0, 3, segment)];
+        static const char* segNames[] = { "Takt", "Beat", "16tel", "Tick", "32tel" };
+        if (segment == 4) changed = psy::noteedit::changeLengthGrid (p, sel, steps, 0.125, proc.stepLengthBeats ("patRate"));   // 15.12.: Raster 1/32
+        else changed = psy::noteedit::changeLength (p, sel, steps * psy::noteedit::segmentBeats (segment), proc.stepLengthBeats ("patRate"));
+        what = U ("Länge ") + (steps > 0 ? "+" : "") + juce::String (steps) + " " + segNames[juce::jlimit (0, 4, segment)];
     }
     else if (field == NoteInfoBar::FVelocity)
     {

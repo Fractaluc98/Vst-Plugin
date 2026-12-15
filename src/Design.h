@@ -32,6 +32,14 @@ struct Skin
     juce::Colour danger        { 0xfff2605c };   // nur PANIC, Löschen, Fehler
     // Zeichenstil: false = flach (D1/D2), true = Hardware (D1.1: Metall, 3D-Regler, warme LEDs)
     bool hardware = false;
+    // 15.12.: Studio-Skins – Metall-Verlauf, Bürstung, Seitenteile aus Holz, LED-Farbe der Kippschalter
+    juce::Colour metalTop      { 0xff26282d };
+    juce::Colour metalBottom   { 0xff17181b };
+    float brush = 0.010f;      // Stärke der senkrechten Bürstung
+    bool woodCheeks = false;   // Holz-Seitenteile links und rechts (wie alte Moog/Roland)
+    juce::Colour led           { 0xffff9a3a };
+    juce::Colour accentLight   { 0xff9fdbeb };   // heller Akzent (Melodietöne) = accent gemischt mit text
+    Skin& finish() { accentLight = accent.interpolatedWith (text, 0.45f); return *this; }
 
     // Freigegebener Standard (9.12.): Hardware-Stil „Graphit“ nach Entwurf D1.1
     static Skin graphit()
@@ -44,12 +52,62 @@ struct Skin
         k.accent = juce::Colour (0xff4fd2e6);  k.mod = juce::Colour (0xffb59cff);  k.play = juce::Colour (0xffffb45a);
         k.danger = juce::Colour (0xffff6a55);
         k.hardware = true;
-        return k;
+        return k.finish();
+    }
+
+    // 15.12.: gebürstetes Aluminium mit dunklen Holz-Seitenteilen (Studio-Hardware, alte Moog/Roland)
+    static Skin aluminium()
+    {
+        Skin k = graphit();
+        k.name = "Aluminium & Holz";
+        k.bg = juce::Colour (0xff3a3d42);  k.surface = juce::Colour (0xff43464c);  k.raised = juce::Colour (0xff2c2e33);
+        k.track = juce::Colour (0xff24262a);  k.borderStrong = juce::Colour (0xff1b1c1f);  k.text = juce::Colour (0xfff3f1ec);
+        k.textDim = juce::Colour (0xffcfcbc2);  k.textMute = juce::Colour (0xff9c988f);  k.hover = juce::Colour (0xff34373c);
+        k.accent = juce::Colour (0xff5fd8ea);  k.play = juce::Colour (0xffffb45a);
+        k.metalTop = juce::Colour (0xff5a5e65);  k.metalBottom = juce::Colour (0xff383b40);  k.brush = 0.035f;
+        k.woodCheeks = true;
+        k.led = juce::Colour (0xffff9a3a);
+        return k.finish();
+    }
+
+    // 15.12.: schwarzes Eloxal mit orange leuchtenden Anzeigen (Militär-/Raumfahrt-Technik)
+    static Skin eloxal()
+    {
+        Skin k = graphit();
+        k.name = "Schwarzes Eloxal";
+        k.bg = juce::Colour (0xff0b0b0c);  k.surface = juce::Colour (0xff121213);  k.raised = juce::Colour (0xff19191b);
+        k.track = juce::Colour (0xff222224);  k.borderStrong = juce::Colour (0xff2e2e31);  k.text = juce::Colour (0xffeeeae4);
+        k.textDim = juce::Colour (0xffa9a49b);  k.textMute = juce::Colour (0xff6c6862);  k.hover = juce::Colour (0xff1f1f22);
+        k.accent = juce::Colour (0xffff8a1e);  k.mod = juce::Colour (0xffffc27a);  k.play = juce::Colour (0xffffa53a);
+        k.metalTop = juce::Colour (0xff161618);  k.metalBottom = juce::Colour (0xff0a0a0b);  k.brush = 0.006f;
+        k.led = juce::Colour (0xffff7a10);
+        return k.finish();
+    }
+
+    static juce::StringArray names() { return { "Aluminium & Holz", "Schwarzes Eloxal", "Graphit" }; }
+    static Skin byIndex (int i) { return i == 1 ? eloxal() : i == 2 ? graphit() : aluminium(); }
+    // Auswahl gilt für alle Projekte: Datei im FractalKeys-Ordner (Dokumente)
+    static juce::File settingsFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("skin.txt");
+    }
+    static int savedIndex()
+    {
+        const auto f = settingsFile();
+        return f.existsAsFile() ? juce::jlimit (0, 2, f.loadFileAsString().trim().getIntValue()) : 0;   // Standard: Aluminium & Holz
+    }
+    static void saveIndex (int i)
+    {
+        const auto f = settingsFile();
+        f.getParentDirectory().createDirectory();
+        f.replaceWithText (juce::String (juce::jlimit (0, 2, i)));
     }
 };
 
-// Aktiver Skin (Standard = Graphit). Wird vor dem Aufbau des Editors gesetzt.
-inline Skin& activeSkin() { static Skin s = Skin::graphit(); return s; }
+// Aktiver Skin (Standard seit 15.12. = Aluminium & Holz). Die gespeicherte Auswahl wird in createEditor()
+// geladen, vor dem Aufbau des Fensters (keine Datei-Zugriffe beim Laden der Bibliothek).
+inline Skin& activeSkin() { static Skin s = Skin::aluminium(); return s; }
+inline void loadSavedSkin() { activeSkin() = Skin::byIndex (Skin::savedIndex()); }
 inline bool hw() { return activeSkin().hardware; }
 
 // ---------------- Farben: Rollen, die auf den aktiven Skin zeigen ----------------
@@ -157,11 +215,32 @@ namespace HW
     // Gebürstetes Graphit-Metall: Verlauf von oben nach unten, feine senkrechte Bürstung (zurückhaltend)
     inline void metal (juce::Graphics& g, juce::Rectangle<float> r)
     {
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff26282d), r.getX(), r.getY(),
-                                                 juce::Colour (0xff17181b), r.getX(), r.getBottom(), false));
+        const auto& k = activeSkin();
+        g.setGradientFill (juce::ColourGradient (k.metalTop, r.getX(), r.getY(), k.metalBottom, r.getX(), r.getBottom(), false));
         g.fillRect (r);
-        g.setColour (juce::Colours::white.withAlpha (0.010f));
-        for (float x = r.getX(); x < r.getRight(); x += 3.0f) g.fillRect (x, r.getY(), 1.0f, r.getHeight());
+        // Bürstung: feine senkrechte Linien, leicht unregelmäßig (wie echtes gebürstetes Metall)
+        for (float x = r.getX(); x < r.getRight(); x += 2.0f)
+        {
+            const uint32_t h = ((uint32_t) (int) x * 1103515245u + 12345u) >> 16;
+            const float a = k.brush * (0.4f + 0.6f * (float) (h & 255) / 255.0f);
+            g.setColour (((h & 1) ? juce::Colours::white : juce::Colours::black).withAlpha (a));
+            g.fillRect (x, r.getY(), 1.0f, r.getHeight());
+        }
+    }
+    // 15.12.: Holz-Seitenteil (dunkles Nussbaum mit Maserung)
+    inline void wood (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4a2a17), r.getX(), 0, juce::Colour (0xff2a170c), r.getRight(), 0, false));
+        g.fillRect (r);
+        for (float y = r.getY(); y < r.getBottom(); y += 3.0f)
+        {
+            const uint32_t h = ((uint32_t) (int) y * 214013u + 2531011u) >> 16;
+            const float wob = (float) ((h >> 3) & 7) - 3.5f;
+            g.setColour (juce::Colour (0xff1a0d05).withAlpha (0.10f + 0.12f * (float) (h & 15) / 15.0f));
+            g.drawLine (r.getX(), y, r.getRight(), y + wob * 0.6f, 1.0f);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.06f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
+        g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRect (r.getRight() - 1.0f, r.getY(), 1.0f, r.getHeight());
     }
     // Seitenwange: eloxiertes Aluminium mit Rillen
     inline void cheek (juce::Graphics& g, juce::Rectangle<float> r)
@@ -240,7 +319,7 @@ namespace HW
     {
         if (on)
         {
-            g.setColour (juce::Colour (0xffff9a3a).withAlpha (0.35f * alpha));
+            g.setColour (activeSkin().led.withAlpha (0.35f * alpha));
             g.fillEllipse (c.x - rad * 1.8f, c.y - rad * 1.8f, rad * 3.6f, rad * 3.6f);
             g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffd39a).withMultipliedAlpha (alpha), c.x - rad * 0.3f, c.y - rad * 0.3f,
                                                      juce::Colour (0xffa35a14).withMultipliedAlpha (alpha), c.x + rad, c.y + rad, true));
@@ -298,8 +377,9 @@ namespace HW
     }
 }
 
-// ---------------- Ein/Aus-Schalter im Apple-Stil (überall im Plugin) ----------------
-// grün = an (Knopf rechts), grau = aus (Knopf links)
+// ---------------- Ein/Aus-Schalter: Kippschalter wie an Studio-Hardware (15.12.) ----------------
+// Metallplatte mit Mutter, verchromter Hebel: oben = an (dazu leuchtet die LED), unten = aus.
+// Gleicher Platz wie der frühere Apple-Schalter (Breite = 1.75 x Höhe), damit kein Layout bricht.
 inline float switchHeight (float avail) { return juce::jlimit (10.0f, 18.0f, avail); }
 inline float switchWidth (float avail) { return switchHeight (avail) * 1.75f; }
 inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on, float alpha = 1.0f, bool over = false, bool centred = false)
@@ -307,14 +387,46 @@ inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on,
     const float h = switchHeight (area.getHeight()), w = h * 1.75f;
     const float x = centred ? area.getCentreX() - w * 0.5f : area.getX();
     const juce::Rectangle<float> tr (x, area.getCentreY() - h * 0.5f, w, h);
-    const auto onCol = juce::Colour (0xff34c759);
-    g.setColour ((on ? (over ? onCol.brighter (0.1f) : onCol) : juce::Colour (over ? 0xff4a4e57 : 0xff383b43)).withMultipliedAlpha (alpha));
-    g.fillRoundedRectangle (tr, h * 0.5f);
-    if (! on) { g.setColour (juce::Colour (0xff5d616b).withMultipliedAlpha (alpha)); g.drawRoundedRectangle (tr.reduced (0.5f), h * 0.5f, 1.0f); }
-    const float d = h - 4.0f;
-    const float kx = on ? tr.getRight() - 2.0f - d : tr.getX() + 2.0f;
-    g.setColour (juce::Colours::black.withAlpha (0.3f * alpha)); g.fillEllipse (kx, tr.getY() + 2.6f, d, d);
-    g.setColour (juce::Colours::white.withMultipliedAlpha (alpha)); g.fillEllipse (kx, tr.getY() + 2.0f, d, d);
+    // Platte
+    const auto plate = tr.withWidth (h * 1.05f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (over ? 0xff4b4e55 : 0xff3c3f45).withMultipliedAlpha (alpha), 0, plate.getY(),
+                                             juce::Colour (0xff1c1d20).withMultipliedAlpha (alpha), 0, plate.getBottom(), false));
+    g.fillRoundedRectangle (plate, 2.5f);
+    g.setColour (juce::Colour (0xff0b0c0d).withMultipliedAlpha (alpha));
+    g.drawRoundedRectangle (plate.reduced (0.5f), 2.5f, 1.0f);
+    // Mutter
+    const auto c = plate.getCentre();
+    const float nr = h * 0.26f;
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffd8d6d1).withMultipliedAlpha (alpha), c.x - nr, c.y - nr,
+                                             juce::Colour (0xff5f5e5b).withMultipliedAlpha (alpha), c.x + nr, c.y + nr, false));
+    g.fillEllipse (c.x - nr, c.y - nr, nr * 2, nr * 2);
+    g.setColour (juce::Colour (0xff1a1a1c).withMultipliedAlpha (alpha));
+    g.drawEllipse (c.x - nr, c.y - nr, nr * 2, nr * 2, 0.7f);
+    // Hebel (verchromt), mit Kugelkopf; Schatten auf der Platte
+    const float tipY = on ? plate.getY() + h * 0.08f : plate.getBottom() - h * 0.08f;
+    const float br = h * 0.15f;
+    g.setColour (juce::Colours::black.withAlpha (0.35f * alpha));
+    g.drawLine (c.x + 1.2f, c.y + 1.0f, c.x + 1.2f, tipY + 1.0f, h * 0.20f);
+    juce::Path lever;
+    lever.startNewSubPath (c.x, c.y);
+    lever.lineTo (c.x, tipY);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff5f4f1).withMultipliedAlpha (alpha), c.x - br, 0,
+                                             juce::Colour (0xff77767a).withMultipliedAlpha (alpha), c.x + br, 0, false));
+    g.strokePath (lever, juce::PathStrokeType (h * 0.17f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.fillEllipse (c.x - br, tipY - br, br * 2, br * 2);
+    // LED rechts daneben
+    const float lr = h * 0.17f;
+    const juce::Point<float> lc (tr.getRight() - lr - 1.5f, tr.getCentreY());
+    if (on)
+    {
+        g.setColour (activeSkin().led.withAlpha (0.35f * alpha));
+        g.fillEllipse (lc.x - lr * 1.9f, lc.y - lr * 1.9f, lr * 3.8f, lr * 3.8f);
+        g.setColour (activeSkin().led.brighter (0.4f).withMultipliedAlpha (alpha));
+    }
+    else g.setColour (juce::Colour (0xff141416).withMultipliedAlpha (alpha));
+    g.fillEllipse (lc.x - lr, lc.y - lr, lr * 2, lr * 2);
+    g.setColour (juce::Colour (0xff4a4d55).withMultipliedAlpha (alpha));
+    g.drawEllipse (lc.x - lr, lc.y - lr, lr * 2, lr * 2, 0.7f);
 }
 // Text-Taste mit Rolle „switch“: Hintergrund neutral, Schalter links, Text rechts davon
 inline bool isSwitchButton (const juce::Button& b) { return b.getProperties()["role"].toString() == "switch"; }
@@ -465,7 +577,7 @@ public:
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (S::sm, 0), juce::Justification::centred, 1, 1.0f);
     }
 
-    // Schalter: Apple-Stil (grün = an), Text rechts daneben
+    // Schalter: Kippschalter (Hebel oben + LED = an), Text rechts daneben
     void drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override
     {
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;

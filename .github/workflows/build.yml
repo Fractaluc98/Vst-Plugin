@@ -46,7 +46,8 @@ jobs:
   mac:
     name: Mac (VST3 + AU)
     # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    # 15.12.: dev/lead-studio baut auch Mac (Test in Ableton auf dem MacBook), ebenso jeder manuelle Start
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev/lead-studio'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -265,3 +266,24 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_REF_NAME" --title "FractalKeys – TEST ${GITHUB_REF_NAME} (nicht main)" --notes "Testversion aus ${GITHUB_REF_NAME}. Nicht der Hauptstand." || true
           fi
           gh release upload "$TAG" dl/FractalKeys-Windows.zip --clobber   # nur Windows; der Mac-Download bleibt auf dem letzten Stand
+
+  # 15.12.: Mac-Datei zum Test-Download legen (gleicher Tag wie Windows), sobald der Mac-Build fertig ist
+  test-release-mac:
+    name: Test-Download Mac (Entwicklungszweig)
+    needs: [mac]
+    if: startsWith(github.ref, 'refs/heads/dev/') && (github.ref != 'refs/heads/dev/engine' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FractalKeys-Mac
+          path: dl
+      - name: Mac zum Test-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="test-${GITHUB_REF_NAME#dev/}"
+          for i in 1 2 3 4 5 6 7 8 9 10; do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 30; done
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "FractalKeys – TEST ${GITHUB_REF_NAME} (nicht main)" --notes "Testversion aus ${GITHUB_REF_NAME}. Nicht der Hauptstand." || true
+          gh release upload "$TAG" dl/FractalKeys-Mac.zip --clobber

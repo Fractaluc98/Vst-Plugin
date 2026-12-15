@@ -309,3 +309,15 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Seite GENERATOREN und Akkord-Experte waren schon entfernt.
 - MELODIE: Umschalter IDEEN ausgeblendet (4 Ideen-Karten). Auto-Melodie und 🎲 NEUE MELODIE bleiben und nutzen die Ideen-Engine weiter.
 - Offen: Lead-Rhythmus „genauer sitzen“ – Live-Timing ist sample-genau am Raster; Rückfrage, was genau ungenau wirkt.
+
+## 15.12.2026 – Lead-Generator aufgeräumt, Studio-Look (Zweig `dev/lead-studio`, Test-Download `test-lead-studio`)
+
+- **Stufe 7 „Alles 16tel“:** siebte Stellung am Stufe-Regler, jeder Step eine Note (`lead::makeBlocks`, Stufe ≥ 7). Stufen 1–6 unverändert. Test: `tests/lead_test.cpp`.
+- **Zufalls-Länge (Cubase-MIDI-Modifier):** unter der Pianoroll L-Min / L-Max in Ticks (−120 … +120, 120 = eine Sechzehntel), Taste LÄNGE, Schalter Groove (Beat eher lang, Achtel mittel, Sechzehntel dazwischen eher kurz). Immer aus den Längen davor (nicht gestapelt), nie Überlappung, Glide-Noten bleiben. `src/core/LenGroove.h`, Test `tests/lengroove_test.cpp`. Random Velocity bleibt wie gehabt.
+- **Variation-Regler** im Lead (ersetzt VARIATION ▾ und VERWANDELN): Stärke stufenlos, immer aus dem Original, 0 = Original, bei FLAT nur Rhythmus (`leadVariationKnob`).
+- **Lead ausgeblendet (Code bleibt):** VARIATION ▾, VERWANDELN, INTERVALLE, GLITCH (GLITCH bleibt bei der Bassline).
+- **Seite MELODIE ausgeblendet** (Code bleibt); alte Projekte mit Modul MELODIE laufen auf GENERATOR weiter.
+- **Studio-Look:** alle Ein/Aus-Schalter als Kippschalter (Hebel oben + LED = an). Skins: Aluminium & Holz (neuer Standard), Schwarzes Eloxal, Graphit (bisher) – Auswahl unter EINSTELLUNGEN › Oberfläche, gilt für alle Projekte (`Dokumente/FractalKeys/skin.txt`), ganz übernommen beim nächsten Öffnen des Fensters.
+- Neue Parameter hinten angehängt: `lenMin` (−60), `lenMax` (0), `lenGroove` (an), `lvAmount` (0).
+- CI: `dev/lead-studio` baut auch Mac, neuer Job `test-release-mac` legt die Mac-Datei zum Test-Download.
+- Geprüft: Syntax-Kompilierung `PluginEditor.cpp`/`PluginProcessor.cpp` gegen JUCE 8.0.15 (Linux, ohne Linken); Tests lead, lengroove, leadvary, core, generators, presets, rhythmguards bestanden. `tooltips_test` scheitert schon vorher an `expEvolve` (zu langer Text, nicht Teil dieser Runde). Offen: Build in CI, Bedientest in Ableton/Cubase, Optik der Skins im echten Fenster.

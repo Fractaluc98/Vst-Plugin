@@ -3,7 +3,7 @@
 //  - Eine Phrase (2 Beats = 8 Sechzehntel, 1 Takt oder 2 Takte) besteht aus Blöcken.
 //    Jeder Block = eine Note, Länge in Sechzehnteln (4 = Viertel, 2 = Achtel, 1 = Sechzehntel, 3 = punktiert).
 //  - Stufen: 1 eine Note pro Kick -> 2 ein Viertel geteilt -> 3 mehr geteilt -> 4 mit Sechzehnteln
-//            -> 5 "Wörter" -> 6 "fallen" (Noten neben dem Beat, groovig).
+//            -> 5 "Wörter" -> 6 "fallen" (Noten neben dem Beat, groovig) -> 7 alles Sechzehntel (durchgehend, 15.12.).
 //  - Blöcke tauschen = gleiche Blöcke, andere Reihenfolge. Teilen / Zusammenfügen = eine Stufe feiner/gröber.
 //  - Abschluss: am Ende eine lange Note -> Balance. Antwort: zweite Wiederholung endet anders.
 //  - Töne erst danach: ein Ton -> Oktaven -> Grundton/Quinte/Oktave -> Melodie. Der Rhythmus bleibt dabei gleich.
@@ -17,7 +17,7 @@ namespace psy
 {
 inline const std::vector<const char*>& leadLevelNames()
 {
-    static const std::vector<const char*> n = { "1 Pro Kick", "2 Geteilt", "3 Achtel", "4 16tel", "5 Wörter", "6 Fallen" };
+    static const std::vector<const char*> n = { "1 Pro Kick", "2 Geteilt", "3 Achtel", "4 16tel", "5 Wörter", "6 Fallen", "7 Alles 16tel" };
     return n;
 }
 inline const std::vector<const char*>& leadAnswerNames()
@@ -131,6 +131,8 @@ inline Blocks arrange (Blocks b, int startPos, int level, bool ending, std::mt19
 
 inline Blocks makeBlocks (int len, int startPos, int level, bool ending, std::mt19937& r)
 {
+    // Stufe 7 (15.12.): durchgehend Sechzehntel – jeder Step eine Note, kein Zufall verbraucht
+    if (level >= 7) return Blocks ((size_t) std::max (0, len), 1);
     level = std::clamp (level, 1, 6);
     Blocks b = baseFill (len, startPos);
     const float k = std::max (0.5f, (float) len / 8.0f);

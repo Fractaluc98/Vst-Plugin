@@ -614,6 +614,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("bevGrow", "Evolve: Zuwachs pro Stufe", 0, 8, 1);
     choice ("bevHold", "Evolve: Wiederholungen pro Stufe", { "1x", "2x", "4x" }, 1);
     boolean ("bevTeaser", "Evolve: Vorgeschmack", true);
+    // 15.12.: Lead – Zufalls-Länge wie der Cubase-MIDI-Modifier (Ticks, 120 = eine Sechzehntel) und ein Variation-Regler
+    integer ("lenMin", String::fromUTF8 ("Länge Zufall Min (Ticks)").toRawUTF8(), -120, 120, -60);
+    integer ("lenMax", String::fromUTF8 ("Länge Zufall Max (Ticks)").toRawUTF8(), -120, 120, 0);
+    boolean ("lenGroove", String::fromUTF8 ("Länge Zufall: Groove").toRawUTF8(), true);
+    real ("lvAmount", "Lead: Variation", 0.0f, 1.0f, 0.0f);
     return l;
 }
 
@@ -1693,7 +1698,7 @@ bool FractalKeysProcessor::initAreaContains (int area, const juce::String& id)
         case InitArp:       return starts ({ "arp" }) && ! is ({ "arpOn", "arpMuster", "arpStable" });            // an/aus bleibt
         case InitLfo:       return numbered ("lfo") || is ({ "lfoRateAll", "lfoSpread" });
         case InitMatrix:    return numbered ("m") || is ({ "modDepthAll", "modSlew" });
-        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
+        case InitGenerator: return starts ({ "gen", "pat", "lv", "rel" }) || is ({ "velMin", "velMax", "velAccent", "lenMin", "lenMax", "lenGroove", "expLoops", "expEvolve", "liveEvolve", "bassDiceFree" });
         case InitKosmos:    return starts ({ "mz", "geo", "journey", "helix", "muster", "mr", "kz", "cl" }) || is ({ "arpMuster" });
         case InitDialog:    return starts ({ "dlg", "iv" }) && ! is ({ "dlgOn" });
         case InitStimmen:   return starts ({ "vg" }) || numbered ("v") || is ({ "vTracks", "voicesThru" });
@@ -3371,6 +3376,42 @@ juce::String FractalKeysProcessor::leadVariation (const std::vector<int>& select
     const int pct = juce::roundToInt (psy::leadvary::difference (leadVaryBase, q) * 100.0f);
     return U8 ("Variation (") + juce::String (juce::roundToInt (s.strength * 100.0f)) + U8 (" %): ") + juce::String (pct)
            + U8 (" % der Noten anders") + (sel.empty() ? juce::String() : U8 (" – nur die Auswahl")) + U8 (". ORIGINAL = zurück zur Grundlage.");
+}
+
+// 15.12.: Variation-REGLER (ersetzt VARIATION ▾ und VERWANDELN im Lead): Stärke stufenlos, immer aus dem Original.
+// 0 % = Original. FLAT an = nur der Rhythmus ändert sich, alle Noten bleiben auf dem Grundton.
+juce::String FractalKeysProcessor::leadVariationKnob (float amount)
+{
+    if (getPattern().length() == 0) return U8 ("Noch keine Melodie.");
+    const bool sameBase = leadVaryHasBase && leadVaryVersion == patternVersion.load();
+    if (amount < 0.01f)
+        return sameBase ? leadVariationOriginal() : U8 ("Variation 0 % – das Pattern bleibt, wie es ist.");
+    if (! sameBase) { leadVaryBase = getPattern(); leadVaryHasBase = true; }
+    psy::leadvary::Settings s;
+    s.strength = juce::jlimit (0.05f, 1.0f, amount);
+    const bool flat = flag ("genFlat");
+    s.what = flat ? (int) psy::leadvary::RhythmOnly : param ("lvWhat");
+    s.shape = param ("lvShape");
+    s.complexity = param ("lvCplx");
+    s.range = param ("lvRange");
+    std::mt19937 rng ((uint32_t) juce::Random::getSystemRandom().nextInt());
+    Pattern q = leadVaryBase;
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        q = psy::leadvary::vary (leadVaryBase, {}, s, currentKey().size(), rng);
+        if (psy::leadvary::difference (leadVaryBase, q) > 0.0f) break;
+    }
+    if (flat)
+    {
+        const int home = currentGeneratorSettings().lowestOctave * currentKey().size();
+        for (auto& st : q.steps) if (st.on) { st.degree = home; st.legato = false; }
+    }
+    patternFromImport = true;
+    setPattern (q, true);
+    leadVaryVersion = patternVersion.load();
+    const int pct = juce::roundToInt (psy::leadvary::difference (leadVaryBase, q) * 100.0f);
+    return U8 ("Variation ") + juce::String (juce::roundToInt (amount * 100.0f)) + U8 (" %: ") + juce::String (pct)
+           + U8 (" % der Noten anders") + (flat ? U8 (" (FLAT: nur Rhythmus)") : juce::String()) + U8 (". Regler auf 0 = Original.");
 }
 
 juce::String FractalKeysProcessor::leadVariationOriginal()
@@ -7248,7 +7289,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
     }
 }
 
-juce::AudioProcessorEditor* FractalKeysProcessor::createEditor() { return new FractalKeysEditor (*this); }
+juce::AudioProcessorEditor* FractalKeysProcessor::createEditor() { Design::loadSavedSkin(); return new FractalKeysEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new FractalKeysProcessor(); }
 

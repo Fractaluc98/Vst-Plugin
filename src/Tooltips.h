@@ -30,7 +30,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "densAll",      "Dünnt alle gespielten Noten gleichmäßig aus; 100 % spielt alles wie bisher. An derselben Song-Position fällt immer dieselbe Note weg, auch im Export." },
 
         // ---- GENERATOR ----
-        { "genLevel",     "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },
+        { "genLevel",     "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat. Ganz oben (7): durchgehend Sechzehntel." },
         { "genComplex",   "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },
         { "genPhrase",    "Länge des rhythmischen Satzes, der sich wiederholt." },
         { "genLength",    "Gesamtlänge des Patterns; 16 Steps sind bei 1/16 ein Takt." },

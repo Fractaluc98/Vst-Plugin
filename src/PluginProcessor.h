@@ -139,6 +139,7 @@ public:
     juce::String mergeNotes (const std::vector<int>& selection);
     juce::String leadVariation (const std::vector<int>& selection);
     juce::String leadVariationOriginal();
+    juce::String leadVariationKnob (float amount);   // 15.12.: Variation-Regler im Lead
     psy::Pattern leadVaryBase;
     bool leadVaryHasBase = false;
     int leadVaryVersion = -1;

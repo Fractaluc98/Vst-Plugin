@@ -17,19 +17,20 @@
 #include <map>
 
 // D2: die alten Farbnamen zeigen jetzt auf die Rollen des Design-Systems (Design.h ist die einzige Quelle der Werte)
+// 15.12.: Referenzen auf den aktiven Skin (vorher Kopien beim Laden) – so wirkt die Skin-Auswahl überall
 namespace PsyColours
 {
-    const juce::Colour bg       = Design::C::bg;
-    const juce::Colour bgTop    = Design::C::bg;
-    const juce::Colour panel    = Design::C::surface;
-    const juce::Colour panelHi  = Design::C::raised;
-    const juce::Colour line     = Design::C::borderStrong;
-    const juce::Colour text     = Design::C::text;
-    const juce::Colour dim      = Design::C::textDim;
-    const juce::Colour green    = Design::C::accent;                                         // Akzent (Wert, aktiv, Grundton)
-    const juce::Colour magenta  = Design::C::accent.interpolatedWith (Design::C::text, 0.45f);  // heller Akzent (Melodietöne)
-    const juce::Colour cyan     = Design::C::text;                                           // Frostweiß -> Text
-    const juce::Colour gold     = Design::C::play;                                           // gespielt / ausgewählt
+    inline const juce::Colour& bg       = Design::C::bg;
+    inline const juce::Colour& bgTop    = Design::C::bg;
+    inline const juce::Colour& panel    = Design::C::surface;
+    inline const juce::Colour& panelHi  = Design::C::raised;
+    inline const juce::Colour& line     = Design::C::borderStrong;
+    inline const juce::Colour& text     = Design::C::text;
+    inline const juce::Colour& dim      = Design::C::textDim;
+    inline const juce::Colour& green    = Design::C::accent;                                         // Akzent (Wert, aktiv, Grundton)
+    inline const juce::Colour& magenta  = Design::activeSkin().accentLight;   // heller Akzent (Melodietöne)
+    inline const juce::Colour& cyan     = Design::C::text;                                           // Frostweiß -> Text
+    inline const juce::Colour& gold     = Design::C::play;                                           // gespielt / ausgewählt
 }
 
 class PsyLook : public juce::LookAndFeel_V4
@@ -78,6 +79,8 @@ public:
     void setSelection (const std::vector<int>& s) { sel = { s.begin(), s.end() }; repaint(); }
     void clearSelection() { sel.clear(); repaint(); }
     void randomVelocity (int lo, int hi, bool accent);
+    // 15.12.: Zufalls-Länge wie der Cubase-MIDI-Modifier (Ticks Min..Max, Groove = nach Position gewichtet)
+    void randomLength (int minTicks, int maxTicks, bool groove);
     // 13.12.: Schloss für die Auswahl – alle gewählten Noten sperren (oder entsperren, wenn schon alle gesperrt sind)
     juce::String toggleLockSelection();
 
@@ -99,6 +102,8 @@ private:
     juce::Rectangle<float> marquee;
     int pendingStep = 0, pendingDegree = 0;
     psy::Pattern origPattern;
+    psy::Pattern lenBase;       // 15.12.: Grundlage für Zufalls-Länge (nicht gestapelt)
+    int lenBaseVersion = -1;
     // Variationen sichtbar (9.12.): Varianten des MIDI-Clips (Entwicklung im Clip) – zwischengespeichert
     std::vector<psy::Pattern> clipVars;
     int clipVarsKey = -1;
@@ -870,6 +875,12 @@ private:
     juce::TextButton velRandomButton { "Random" };
     juce::ToggleButton velAccentToggle { "Beat betonen" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> velAccentAtt;
+    // 15.12.: Länge Min / Max / Random / Groove (wie Velocity, Cubase-MIDI-Modifier)
+    juce::Slider lenMinSlider, lenMaxSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lenMinAtt, lenMaxAtt;
+    juce::TextButton lenRandomButton { juce::String::fromUTF8 ("Länge") };
+    juce::ToggleButton lenGrooveToggle { "Groove" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> lenGrooveAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flatAtt;
     juce::TextButton mergeButton { juce::String::fromUTF8 ("Zusammenfügen") };
     juce::TextButton notesButton { juce::String::fromUTF8 ("Nur Töne") };
@@ -1058,6 +1069,8 @@ private:
     juce::TextButton setSyncAll { "ALLE LFOs SYNCHRONISIEREN" }, setClearMods { "ALLE MODULATIONEN ENTFERNEN" },
                      setSaveStd { "ALS STANDARD SPEICHERN" }, setLoadStd { "STANDARD LADEN" }, setFactory { "WERKSEINSTELLUNGEN" };
     fk::StepComboBox uiScaleBox;
+    fk::StepComboBox skinBox;            // 15.12.: Skin (Aluminium & Holz · Schwarzes Eloxal · Graphit)
+    juce::Rectangle<int> skinHint;
     // Phase 8: zentrales Tooltip-System (Hover-Verzögerung, ein/aus in EINSTELLUNGEN)
     juce::ToggleButton tipsToggle { juce::String::fromUTF8 ("Tooltips anzeigen") };
     std::unique_ptr<juce::TooltipWindow> tipWindow;

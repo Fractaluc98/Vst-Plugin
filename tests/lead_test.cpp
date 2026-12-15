@@ -31,5 +31,17 @@ int main()
     std::printf ("\n");
     auto back = lead::blocksFromPattern (p, 8);
     assert (back == b);
+    // Stufe 7 (15.12.): durchgehend Sechzehntel, auch mit Antwort und 2 Takten
+    for (int P : { 8, 16, 32 })
+    {
+        std::mt19937 r7 (3);
+        const auto b7 = lead::makeBlocks (P, 0, 7, true, r7);
+        assert ((int) b7.size() == P);
+        for (int l : b7) assert (l == 1);
+        LeadSettings s7; s7.length = 32; s7.phrase = P; s7.level = 7; s7.answer = 1; s7.tone = ToneMode::Single;
+        const auto p7 = lead::build (b7, s7, 7, 5, 9);
+        for (auto& st : p7.steps) assert (st.on && st.gate <= 1.0f);
+    }
+    std::puts ("Stufe 7: alles Sechzehntel ok");
     std::puts ("lead ok");
 }

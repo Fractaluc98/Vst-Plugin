@@ -717,6 +717,7 @@ public:
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;   // 17.12.: Klick auf die Build-Zeile öffnet den Log-Ordner
 
     // MIDI-Dateien direkt aufs Plugin ziehen
     bool isInterestedInFileDrag (const juce::StringArray& files) override;

@@ -817,7 +817,6 @@ private:
     double freeBeatAtBlockStart = 0.0;
     bool wasHostPlaying = false;
     // 16.12.: Loop-Sprung der DAW – kurz danach dürfen späte Note-Offs / Alle-Noten-aus die neu angeschlagene Taste nicht beenden
-    MidiLog midiLog;
     double lastBlockEndPpq = -1.0e9;
     int64_t loopJumpSample = -1, loopGraceUntil = -1, lastOutNoteSample = 0;
     std::array<int64_t, 128> keyOnSample {};
@@ -829,6 +828,7 @@ private:
 
     PreviewSynth preview;
 public:
+    MidiLog midiLog;   // 17.12.: Mitschreiben (öffentlich: Editor zeigt den Status)
     InstrumentHost host;   // geladenes Instrument (VST3), spielt die erzeugten Noten direkt
     JamEngine jam;         // JAM: Loop, Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Pan-Jitter
 private:

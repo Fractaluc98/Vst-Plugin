@@ -3593,6 +3593,15 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     g.setColour (dim);
     g.setFont (juce::FontOptions (10.5f));
     g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 55, header.getY() + 36, 150, 14, juce::Justification::centredLeft);
+    // 17.12.: Versionsnummer + Mitschreib-Status (Klick = Ordner mit MIDI-Log.txt öffnen)
+    {
+        const auto& lg = proc.midiLog;
+        const juce::String st = lg.writeFailed.load() ? U ("Log: FEHLER beim Schreiben") : U ("Log: ") + juce::String (lg.linesWritten.load()) + U (" Zeilen");
+        g.setColour (Design::C::accent.withAlpha (0.85f));
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText (U ("Build ") + U (FK_BUILD_NO) + U (" · ") + U (FK_BUILD_DATE) + U ("  ·  ") + st,
+                    header.getX() + 55, header.getY() + 50, 260, 13, juce::Justification::centredLeft);
+    }
 
     // Seiten-Leiste
     {
@@ -6832,8 +6841,23 @@ void FractalKeysEditor::mouseEnter (const juce::MouseEvent& e)
         }
 }
 
+void FractalKeysEditor::mouseUp (const juce::MouseEvent& e)
+{
+    const juce::Rectangle<int> buildLine (header.getX() + 50, header.getY() + 48, 270, 17);
+    if (e.eventComponent == this && buildLine.contains (e.getPosition()))
+    {
+        const auto f = MidiLog::logFile();
+        if (f.existsAsFile()) f.revealToUser();
+        else { f.getParentDirectory().createDirectory(); f.getParentDirectory().startAsProcess(); }
+    }
+}
+
 void FractalKeysEditor::timerCallback()
 {
+    {   // 17.12.: Build-Zeile mit Log-Status etwa jede Sekunde neu zeichnen
+        static thread_local int tick = 0;
+        if (++tick % 20 == 0) repaint (header.getX() + 50, header.getY() + 48, 270, 17);
+    }
     {   // Instrument-Knopf aktuell halten (z. B. nach dem Laden eines Projekts)
         static thread_local juce::String lastInst ("\x01");
         const auto n = proc.host.currentName();

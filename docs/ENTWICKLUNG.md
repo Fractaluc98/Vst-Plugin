@@ -361,3 +361,8 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - DAW-Loop-Fehler: Kam in Cubase am Loop-Anfang das Note-On der Clip-Note vor dem Note-Off der alten (überlappende Note), beendete das späte Note-Off die neue Taste -> Lead (und alle Nicht-Home-Modi) wurden stumm. Jetzt wird dieses späte Note-Off verschluckt (`retrigLateOff`), zurückgesetzt bei Stopp/All-Notes-Off. Test: Snapshot „Lead DAW-Loop“ (12 Runden, mit/ohne Neustart bei Taste), läuft jetzt auch in der Windows-Prüfung (Information).
 - Variation-Regler (Lead, ohne FLAT): `leadvary::pitchVary` – unten genau 1 Note 1 Schritt in der Palette, aufgedreht mehr Noten/größere Schritte, ganz oben Oktaven. Rhythmus, Längen, Velocity, Sperren bleiben. FLAT: wie bisher nur Rhythmus.
 - Töne: Namen „Grundton“, „Grundton + Quinte“, „Skala“ (Palette für die Variation); „Oktaven“ im Lead ausgegraut, alte Projekte mit Oktaven spielen im Lead Grundton. Schnelle Melodie unverändert.
+
+## 17.12.2026 – Versionsnummer, Mitschreiben sicher
+- Kopfzeile zeigt „Build <Nr> · <Datum> · Log: <Zeilen>“ (GitHub-Build-Nummer); Klick darauf öffnet den Ordner mit MIDI-Log.txt.
+- MIDI-Log: eigener Schreib-Thread, Eintrag schon bei prepareToPlay (Datei entsteht, sobald Cubase das Plugin aktiviert), Status „FEHLER beim Schreiben“ sichtbar.
+- Loop-Schutz (16.12.): späte Note-Offs / Alle-Noten-aus bis 0,25 Beat (mind. 4096 Samples) nach dem Loop-Sprung beenden die neue Taste nicht; ignorierte Offs werden beim Stopp nachgeholt. Ursache beim Nutzer noch nicht bestätigt – Log abwarten.

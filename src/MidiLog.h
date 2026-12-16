@@ -11,13 +11,20 @@
 class MidiLog : private juce::Thread
 {
 public:
-    enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart };
+    enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart, Start };
     struct Entry { int64_t sample; double ppq; int type; int a; int b; int held; };
 
     // 17.12.: eigener kleiner Schreib-Thread (unabhängig davon, in welchem Thread die DAW das Plugin anlegt).
     // Die Datei entsteht erst beim ersten Eintrag – Plugin-Scan und Tests schreiben nichts.
     MidiLog() : juce::Thread ("FractalKeys MIDI-Log"), buf ((size_t) kSize) { startThread (juce::Thread::Priority::low); }
     ~MidiLog() override { stopThread (2000); flush(); }
+
+    static juce::File logFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("MIDI-Log.txt");
+    }
+    std::atomic<int> linesWritten { 0 };
+    std::atomic<bool> writeFailed { false };
 
     // Audio-Thread
     void add (int64_t sample, double ppq, int type, int a = 0, int b = 0, int held = 0) noexcept
@@ -48,13 +55,14 @@ private:
         if (out.isEmpty()) return;
         if (file == juce::File())
         {
-            file = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("MIDI-Log.txt");
+            file = logFile();
             file.getParentDirectory().createDirectory();
             file.replaceWithText ("FractalKeys MIDI-Log " + juce::Time::getCurrentTime().toString (true, true) + "\n"
                                   "Spalten: Sample  Takt.Beat (PPQ)  Ereignis  Werte  gehaltene Tasten\n");
         }
         if (file.getSize() > 3 * 1024 * 1024) { file.appendText ("--- Log voll (3 MB), Ende ---\n"); full = true; return; }
-        file.appendText (out);
+        if (file.appendText (out)) { linesWritten.fetch_add (out.retainCharacters ("\n").length()); writeFailed = false; }
+        else writeFailed = true;
     }
     static const char* name (int t)
     {
@@ -63,7 +71,7 @@ private:
             case NoteOn: return "NOTE-ON  "; case NoteOff: return "NOTE-OFF "; case AllOff: return "ALLE-AUS "; case Cc: return "CC       ";
             case Jump: return "LOOP-SPRUNG"; case Play: return "PLAY     "; case Stop: return "STOP     ";
             case Swallowed: return "OFF IGNORIERT (Loop)"; case Protected: return "ALLE-AUS: neue Taste geschuetzt";
-            case Silent: return "!!! STUMM, obwohl Taste gehalten"; case Resumed: return "spielt wieder"; case Restart: return "Neustart Pattern";
+            case Silent: return "!!! STUMM, obwohl Taste gehalten"; case Resumed: return "spielt wieder"; case Restart: return "Neustart Pattern"; case Start: return "PLUGIN AKTIV (prepareToPlay)";
             default: return "?";
         }
     }

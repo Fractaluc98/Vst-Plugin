@@ -730,6 +730,7 @@ bool FractalKeysProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
 void FractalKeysProcessor::prepareToPlay (double sampleRate, int blockSize)
 {
     sr = sampleRate;
+    midiLog.add (0, 0.0, MidiLog::Start, (int) sampleRate, blockSize, 0);   // 17.12.: Log-Datei entsteht, sobald die DAW das Plugin aktiviert
     host.prepare (sampleRate, blockSize);
     preview.prepare (sampleRate);
     jam.prepare (sampleRate);

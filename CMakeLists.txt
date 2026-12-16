@@ -45,7 +45,19 @@ target_sources(FractalKeys PRIVATE
     src/PluginProcessor.cpp
     src/PluginEditor.cpp)
 
+# 17.12.: sichtbare Versionsnummer (Build-Nummer der GitHub-Aktion, Datum, Commit)
+set(FK_BUILD_NO "$ENV{GITHUB_RUN_NUMBER}")
+if(FK_BUILD_NO STREQUAL "")
+    set(FK_BUILD_NO "lokal")
+endif()
+string(TIMESTAMP FK_BUILD_DATE "%d.%m.%Y" UTC)
+set(FK_BUILD_SHA "$ENV{GITHUB_SHA}")
+string(SUBSTRING "${FK_BUILD_SHA}0000000" 0 7 FK_BUILD_SHA)
+
 target_compile_definitions(FractalKeys PUBLIC
+    FK_BUILD_NO="${FK_BUILD_NO}"
+    FK_BUILD_DATE="${FK_BUILD_DATE}"
+    FK_BUILD_SHA="${FK_BUILD_SHA}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0

@@ -303,16 +303,33 @@ namespace HW
         g.setColour (juce::Colours::black.withAlpha (0.35f));
         g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 3.0f, r.getRight() - 3.0f);
     }
-    // Taste: flach, feiner Rand, beim Überfahren heller
+    // 16.12. (Serum-Stil): Taste dunkel und flach, feine Lichtkante oben, Rand nur angedeutet
     inline void key (juce::Graphics& g, juce::Rectangle<float> r, bool over, bool down, float alpha)
     {
         const auto& k = activeSkin();
-        auto top = k.raised.brighter (over ? 0.16f : 0.06f), bot = k.raised.darker (0.15f);
-        if (down) std::swap (top, bot);
-        g.setGradientFill (juce::ColourGradient (top.withMultipliedAlpha (alpha), 0, r.getY(), bot.withMultipliedAlpha (alpha), 0, r.getBottom(), false));
-        g.fillRoundedRectangle (r, 5.0f);
-        g.setColour ((over ? k.accent.withAlpha (0.55f) : k.borderStrong).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
+        auto fill = k.raised.interpolatedWith (k.surface, 0.35f);
+        if (over) fill = fill.brighter (0.18f);
+        if (down) fill = fill.darker (0.25f);
+        g.setColour (fill.withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (k.bg.darker (0.3f).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+        if (! down)
+        {
+            g.setColour (juce::Colours::white.withAlpha (over ? 0.10f : 0.06f).withMultipliedAlpha (alpha));
+            g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 3.0f, r.getRight() - 3.0f);
+        }
+    }
+    // 16.12.: aktive Taste – Akzent-Fläche (leicht), Akzent-Rand, leuchtende Linie unten
+    inline void keyOn (juce::Graphics& g, juce::Rectangle<float> r, float alpha)
+    {
+        const auto& k = activeSkin();
+        g.setColour (k.accent.withAlpha (0.16f * alpha));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (k.accent.withAlpha (0.65f * alpha));
+        g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (k.accent.withAlpha (0.9f * alpha));
+        g.fillRoundedRectangle (r.getX() + r.getWidth() * 0.25f, r.getBottom() - 2.5f, r.getWidth() * 0.5f, 1.6f, 0.8f);
     }
     // Warme LED (rund, leuchtend)
     inline void led (juce::Graphics& g, juce::Point<float> c, float rad, bool on, float alpha = 1.0f)
@@ -329,7 +346,8 @@ namespace HW
         g.setColour ((on ? juce::Colour (0xff6b3a10) : juce::Colour (0xff4a4d55)).withMultipliedAlpha (alpha));   // aus: sichtbare Fassung
         g.drawEllipse (c.x - rad, c.y - rad, rad * 2, rad * 2, 0.8f);
     }
-    // 15.12. (Runde 3): moderner Regler – leuchtender Wertering, dunkle Scheibe mit weicher Kante, Zeiger-Strich in Akzentfarbe
+    // 16.12. (Serum-Stil): schmaler leuchtender Wertebogen mit Abstand zur Kappe, matte Kappe mit Lichtkante,
+    // heller Zeiger bis an den Rand. Ruhig, präzise, keine dicken Ringe.
     inline void knob (juce::Graphics& g, juce::Rectangle<float> bounds, float angle, float start, float end, float from,
                       bool hot, float alpha)
     {
@@ -337,41 +355,52 @@ namespace HW
         const float r = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
         const auto c = bounds.getCentre();
         auto am = [alpha] (juce::Colour col) { return col.withMultipliedAlpha (alpha); };
-        const float rr = r - 2.5f;               // Ring
+        const float rr = r - 2.0f;               // Bogen
+        const float sw = juce::jlimit (2.0f, 3.0f, r * 0.11f);
         juce::Path track;
         track.addCentredArc (c.x, c.y, rr, rr, 0.0f, start, end, true);
-        g.setColour (am (k.track));
-        g.strokePath (track, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (am (k.bg.darker (0.4f)));
+        g.strokePath (track, juce::PathStrokeType (sw + 1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (am (k.track.brighter (0.05f)));
+        g.strokePath (track, juce::PathStrokeType (sw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         if (std::abs (angle - from) > 0.01f)
         {
             juce::Path val;
             val.addCentredArc (c.x, c.y, rr, rr, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
-            g.setColour (am (k.accent.withAlpha (hot ? 0.30f : 0.18f)));
-            g.strokePath (val, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));   // Glow
-            g.setColour (am (k.accent));
-            g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (am (k.accent.withAlpha (hot ? 0.28f : 0.16f)));
+            g.strokePath (val, juce::PathStrokeType (sw * 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));   // Glow
+            g.setColour (am (k.accent.brighter (hot ? 0.25f : 0.1f)));
+            g.strokePath (val, juce::PathStrokeType (sw, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
-        const float dr = rr - 6.0f;              // Scheibe
-        g.setColour (am (juce::Colours::black.withAlpha (0.45f)));
-        g.fillEllipse (c.x - dr, c.y - dr + 2.0f, dr * 2, dr * 2);
-        g.setGradientFill (juce::ColourGradient (am (k.capTop.brighter (hot ? 0.12f : 0.0f)), c.x, c.y - dr, am (k.capBottom), c.x, c.y + dr, false));
+        const float dr = rr - sw - 4.0f;         // Kappe
+        // Schatten
+        g.setColour (am (juce::Colours::black.withAlpha (0.55f)));
+        g.fillEllipse (c.x - dr - 1.0f, c.y - dr + 1.5f, dr * 2 + 2.0f, dr * 2 + 2.0f);
+        // Rand (dunkel) + Körper (matt, von oben beleuchtet)
+        const auto body = k.raised.brighter (hot ? 0.55f : 0.42f);
+        g.setColour (am (k.bg.darker (0.5f)));
         g.fillEllipse (c.x - dr, c.y - dr, dr * 2, dr * 2);
-        g.setColour (am (juce::Colours::white.withAlpha (0.10f)));
-        g.drawEllipse (c.x - dr + 0.5f, c.y - dr + 0.5f, dr * 2 - 1.0f, dr * 2 - 1.0f, 1.0f);
-        g.setColour (am (juce::Colours::black.withAlpha (0.5f)));
-        g.drawEllipse (c.x - dr, c.y - dr, dr * 2, dr * 2, 0.8f);
-        const juce::Point<float> p0 (c.x + std::sin (angle) * dr * 0.35f, c.y - std::cos (angle) * dr * 0.35f);
-        const juce::Point<float> p1 (c.x + std::sin (angle) * dr * 0.85f, c.y - std::cos (angle) * dr * 0.85f);
-        g.setColour (am (k.accent.withAlpha (0.35f)));
-        g.drawLine ({ p0, p1 }, 4.5f);
-        g.setColour (am (k.text));
-        g.drawLine ({ p0, p1 }, 2.0f);
+        const float br = dr - 1.2f;
+        g.setGradientFill (juce::ColourGradient (am (body), c.x, c.y - br, am (k.raised.darker (0.35f)), c.x, c.y + br, false));
+        g.fillEllipse (c.x - br, c.y - br, br * 2, br * 2);
+        // Lichtkante oben
+        juce::Path rim;
+        rim.addCentredArc (c.x, c.y, br - 0.6f, br - 0.6f, 0.0f, -2.2f, 2.2f, true);
+        g.setColour (am (juce::Colours::white.withAlpha (0.16f)));
+        g.strokePath (rim, juce::PathStrokeType (1.0f));
+        // Zeiger: vom inneren Drittel bis an die Kante
+        const juce::Point<float> p0 (c.x + std::sin (angle) * br * 0.30f, c.y - std::cos (angle) * br * 0.30f);
+        const juce::Point<float> p1 (c.x + std::sin (angle) * br * 0.92f, c.y - std::cos (angle) * br * 0.92f);
+        g.setColour (am (juce::Colours::black.withAlpha (0.35f)));
+        g.drawLine ({ p0, p1 }, 3.6f);
+        g.setColour (am (juce::Colours::white.withAlpha (0.95f)));
+        g.drawLine ({ p0, p1 }, 1.8f);
     }
 }
 
-// ---------------- Ein/Aus: LED-Taster (15.12., Runde 3) ----------------
-// Kleine eingelassene Taste mit Leuchtbalken: an = Balken leuchtet in der Akzentfarbe (mit Glow), aus = dunkel.
-// Gleicher Platz wie früher (Breite = 1.75 x Höhe), damit kein Layout bricht.
+// ---------------- Ein/Aus: Power-Taster (16.12., Serum-Stil) ----------------
+// Kleines quadratisches Feld: an = leuchtet voll in der Akzentfarbe (mit Glow), aus = dunkel eingelassen.
+// Gleicher Platz wie früher (Breite = 1.75 x Höhe), damit kein Layout bricht; das Feld sitzt links darin.
 inline float switchHeight (float avail) { return juce::jlimit (10.0f, 18.0f, avail); }
 inline float switchWidth (float avail) { return switchHeight (avail) * 1.75f; }
 inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on, float alpha = 1.0f, bool over = false, bool centred = false)
@@ -379,20 +408,34 @@ inline void drawSwitch (juce::Graphics& g, juce::Rectangle<float> area, bool on,
     const auto& k = activeSkin();
     const float h = switchHeight (area.getHeight()), w = h * 1.75f;
     const float x = centred ? area.getCentreX() - w * 0.5f : area.getX();
-    const juce::Rectangle<float> tr (x, area.getCentreY() - h * 0.5f, w, h);
+    const float sz = h;
+    const juce::Rectangle<float> box (x + (w - sz) * 0.5f, area.getCentreY() - sz * 0.5f, sz, sz);
     auto am = [alpha] (juce::Colour c) { return c.withMultipliedAlpha (alpha); };
+    const float rad = sz * 0.22f;
     if (on)
     {
-        g.setColour (am (k.accent.withAlpha (0.22f)));
-        g.fillRoundedRectangle (tr.expanded (2.0f), h * 0.35f);   // Glow
+        g.setColour (am (k.accent.withAlpha (0.25f)));
+        g.fillRoundedRectangle (box.expanded (2.5f), rad + 2.0f);
+        g.setGradientFill (juce::ColourGradient (am (k.accent.brighter (0.35f)), box.getX(), box.getY(),
+                                                 am (k.accent.darker (0.2f)), box.getX(), box.getBottom(), false));
+        g.fillRoundedRectangle (box, rad);
+        g.setColour (am (juce::Colours::white.withAlpha (0.35f)));
+        g.drawHorizontalLine ((int) box.getY() + 1, box.getX() + 2.0f, box.getRight() - 2.0f);
+        // Power-Punkt in der Mitte
+        const float d = sz * 0.28f;
+        g.setColour (am (k.bg.withAlpha (0.75f)));
+        g.fillEllipse (box.getCentreX() - d * 0.5f, box.getCentreY() - d * 0.5f, d, d);
     }
-    g.setGradientFill (juce::ColourGradient (am (k.raised.brighter (over ? 0.15f : 0.05f)), 0, tr.getY(), am (k.raised.darker (0.3f)), 0, tr.getBottom(), false));
-    g.fillRoundedRectangle (tr, h * 0.28f);
-    g.setColour (am (on ? k.accent.withAlpha (0.8f) : k.borderStrong.brighter (over ? 0.3f : 0.0f)));
-    g.drawRoundedRectangle (tr.reduced (0.5f), h * 0.28f, 1.0f);
-    const auto barR = tr.reduced (w * 0.2f, h * 0.36f);
-    g.setColour (am (on ? k.accent.brighter (0.25f) : k.track));
-    g.fillRoundedRectangle (barR, barR.getHeight() * 0.5f);
+    else
+    {
+        g.setColour (am (k.bg.darker (0.45f)));
+        g.fillRoundedRectangle (box, rad);
+        g.setColour (am (over ? k.accent.withAlpha (0.6f) : k.borderStrong.brighter (0.15f)));
+        g.drawRoundedRectangle (box.reduced (0.5f), rad, 1.0f);
+        const float d = sz * 0.28f;
+        g.setColour (am (k.track.brighter (0.2f)));
+        g.fillEllipse (box.getCentreX() - d * 0.5f, box.getCentreY() - d * 0.5f, d, d);
+    }
 }
 // Text-Taste mit Rolle „switch“: Hintergrund neutral, Schalter links, Text rechts davon
 inline bool isSwitchButton (const juce::Button& b) { return b.getProperties()["role"].toString() == "switch"; }
@@ -400,10 +443,14 @@ inline void drawSwitchButton (juce::Graphics& g, juce::Button& b, bool over)
 {
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
     const float alpha = b.isEnabled() ? 1.0f : 0.4f;
-    g.setColour ((over ? C::hover : C::raised).withMultipliedAlpha (alpha));
-    g.fillRoundedRectangle (r, 4.0f);
-    g.setColour (C::borderStrong.withMultipliedAlpha (alpha));
-    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    if (hw()) HW::key (g, r, over, false, alpha);
+    else
+    {
+        g.setColour ((over ? C::hover : C::raised).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (C::borderStrong.withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    }
     drawSwitch (g, r.reduced (6.0f, 4.0f), b.getToggleState(), alpha, over);
 }
 inline void drawSwitchButtonText (juce::Graphics& g, juce::TextButton& b)
@@ -518,7 +565,7 @@ public:
         if (hw())
         {
             HW::key (g, r, over, down, alpha);
-            if (on) { g.setColour (C::play.withAlpha (0.5f * alpha)); g.drawRoundedRectangle (r.reduced (1.0f), 2.5f, 1.0f); }
+            if (on) HW::keyOn (g, r, alpha);
             return;
         }
         auto fill = over ? C::hover : C::raised;
@@ -538,8 +585,8 @@ public:
     {
         if (isSwitchButton (b)) { drawSwitchButtonText (g, b); return; }
         const float alpha = b.isEnabled() ? 1.0f : 0.35f;
-        g.setColour ((b.getToggleState() ? (hw() ? C::play : C::accent) : C::text).withMultipliedAlpha (alpha));
-        g.setFont (T::font (T::body));
+        g.setColour ((b.getToggleState() ? (hw() ? C::accent.brighter (0.3f) : C::accent) : (hw() ? C::text.withAlpha (0.86f) : C::text)).withMultipliedAlpha (alpha));
+        g.setFont (T::font (T::body, hw()));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (S::sm, 0), juce::Justification::centred, 1, 1.0f);
     }
 
@@ -566,9 +613,12 @@ public:
             HW::inset (g, r, 3.0f, box.isMouseOver (true) ? juce::Colour (0xff15171a) : juce::Colour (0xff0f1012));
             juce::Path a;
             const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
-            a.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
-            g.setColour (C::play.withMultipliedAlpha (alpha));
-            g.fillPath (a);
+            a.startNewSubPath (ax - 3.5f, ay - 1.5f);
+            a.lineTo (ax, ay + 2.0f);
+            a.lineTo (ax + 3.5f, ay - 1.5f);
+            g.setColour ((box.isMouseOver (true) ? C::accent : C::textDim).withMultipliedAlpha (alpha));
+            g.strokePath (a, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            if (box.isMouseOver (true)) { g.setColour (C::accent.withAlpha (0.45f * alpha)); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f); }
             return;
         }
         g.setColour ((box.isMouseOver (true) ? C::hover : C::raised).withMultipliedAlpha (alpha));

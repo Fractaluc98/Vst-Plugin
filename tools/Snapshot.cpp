@@ -283,6 +283,7 @@ static int runJamTests()
         // Slice & Shuffle: gleiche Länge, gleich viele Noten
         {
             FractalKeysProcessor p; fresh (p);
+            p.setParamIndex ("cat", 2);   // 16.12.: Slice & Shuffle gilt außerhalb des Leads (im Lead ist es die Schere)
             auto pat = p.getPattern();
             for (int i = 0; i < pat.length(); ++i) { pat.steps[(size_t) i].on = i % 3 == 0; pat.steps[(size_t) i].degree = i; }
             p.setPattern (pat, true);
@@ -290,6 +291,16 @@ static int runJamTests()
             p.sliceShuffle();
             int after = 0; for (auto& st : p.getPattern().steps) after += st.on ? 1 : 0;
             check (p.getPattern().length() == pat.length() && after == before, "JAM Slice & Shuffle: gleiche Laenge und Notenzahl");
+        }
+        {   // 16.12.: Lead-Schere – nie weniger Noten, gleiche Länge
+            FractalKeysProcessor p; fresh (p);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            p.dice();
+            const int len = p.getPattern().length();
+            int before = 0; for (auto& st : p.getPattern().steps) before += st.on ? 1 : 0;
+            p.sliceShuffle();
+            int after = 0; for (auto& st : p.getPattern().steps) after += st.on ? 1 : 0;
+            check (p.getPattern().length() == len && after >= before, "Lead-Schere: gleiche Laenge, nie weniger Noten");
         }
         // Audio-Glitch: aus = unverändert, an = verändert, keine NaN
         {

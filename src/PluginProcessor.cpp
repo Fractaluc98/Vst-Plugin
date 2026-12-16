@@ -5437,7 +5437,9 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         if (h.inNote == note)
         {
             handleNoteOff (note, sample, mode, channel);
-            if (note >= 0 && note < 128 && retrigLateOff[(size_t) note] < 255) ++retrigLateOff[(size_t) note];
+            // nur bei laufender DAW im Pattern-Modus (Clip-Noten im Loop); live am Keyboard bleibt es wie bisher
+            if (wasHostPlaying && mode == 2 && ! melodyActive() && note >= 0 && note < 128 && retrigLateOff[(size_t) note] < 255)
+                ++retrigLateOff[(size_t) note];
             break;
         }
 

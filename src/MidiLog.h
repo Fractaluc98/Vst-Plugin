@@ -5,6 +5,7 @@
 #include <juce_events/juce_events.h>
 #include <juce_core/juce_core.h>
 #include <array>
+#include <vector>
 #include <atomic>
 
 class MidiLog : private juce::Timer
@@ -13,13 +14,11 @@ public:
     enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart };
     struct Entry { int64_t sample; double ppq; int type; int a; int b; int held; };
 
-    MidiLog()
+    MidiLog() : buf ((size_t) kSize)
     {
-        file = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("MIDI-Log.txt");
-        file.getParentDirectory().createDirectory();
-        file.replaceWithText ("FractalKeys MIDI-Log " + juce::Time::getCurrentTime().toString (true, true) + "\n"
-                              "Spalten: Sample  Takt.Beat (PPQ)  Ereignis  Werte  gehaltene Tasten\n");
-        startTimer (500);
+        // Datei erst beim ersten Eintrag anlegen; Timer nur im Nachrichten-Thread (Plugin-Scan / Tests bleiben ruhig)
+        if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
+            if (mm->isThisTheMessageThread()) startTimer (500);
     }
     ~MidiLog() override { stopTimer(); flush(); }
 
@@ -27,8 +26,8 @@ public:
     void add (int64_t sample, double ppq, int type, int a = 0, int b = 0, int held = 0) noexcept
     {
         const auto w = write.load (std::memory_order_relaxed);
-        if (w - read.load (std::memory_order_acquire) >= (int64_t) buf.size()) { dropped.fetch_add (1, std::memory_order_relaxed); return; }
-        buf[(size_t) (w % (int64_t) buf.size())] = { sample, ppq, type, a, b, held };
+        if (w - read.load (std::memory_order_acquire) >= (int64_t) kSize) { dropped.fetch_add (1, std::memory_order_relaxed); return; }
+        buf[(size_t) (w % (int64_t) kSize)] = { sample, ppq, type, a, b, held };
         write.store (w + 1, std::memory_order_release);
     }
 
@@ -42,7 +41,7 @@ private:
         const auto w = write.load (std::memory_order_acquire);
         for (; r < w; ++r)
         {
-            const auto& e = buf[(size_t) (r % (int64_t) buf.size())];
+            const auto& e = buf[(size_t) (r % (int64_t) kSize)];
             const double bar = std::floor (e.ppq / 4.0) + 1.0, beat = e.ppq - (bar - 1.0) * 4.0 + 1.0;
             out << juce::String (e.sample).paddedLeft (' ', 12) << "  " << juce::String ((int) bar) << "." << juce::String (beat, 3)
                 << " (" << juce::String (e.ppq, 4) << ")  " << name (e.type) << "  " << e.a << " " << e.b << "  gehalten=" << e.held << "\n";
@@ -50,6 +49,13 @@ private:
         read.store (r, std::memory_order_release);
         if (const auto d = dropped.exchange (0)) out << "(" << d << " Einträge verloren)\n";
         if (out.isEmpty()) return;
+        if (file == juce::File())
+        {
+            file = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile ("MIDI-Log.txt");
+            file.getParentDirectory().createDirectory();
+            file.replaceWithText ("FractalKeys MIDI-Log " + juce::Time::getCurrentTime().toString (true, true) + "\n"
+                                  "Spalten: Sample  Takt.Beat (PPQ)  Ereignis  Werte  gehaltene Tasten\n");
+        }
         if (file.getSize() > 3 * 1024 * 1024) { file.appendText ("--- Log voll (3 MB), Ende ---\n"); full = true; return; }
         file.appendText (out);
     }
@@ -65,7 +71,8 @@ private:
         }
     }
     juce::File file;
-    std::array<Entry, 4096> buf {};
+    static constexpr int kSize = 4096;
+    std::vector<Entry> buf;   // im Heap – das Plugin-Objekt bleibt klein
     std::atomic<int64_t> write { 0 }, read { 0 }, dropped { 0 };
     bool full = false;
 };

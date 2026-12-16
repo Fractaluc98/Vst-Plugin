@@ -1,6 +1,6 @@
 #pragma once
 // 16.12.: Mitschreiben, was die DAW dem Plugin schickt (Fehlersuche Loop-Aussetzer).
-// Audio-Thread schreibt lock-frei in einen Ringpuffer, ein Timer im Nachrichten-Thread hängt die Zeilen an
+// Audio-Thread schreibt lock-frei in einen Ringpuffer, ein eigener Schreib-Thread hängt die Zeilen alle 0,5 s an
 // Dokumente/FractalKeys/MIDI-Log.txt an. Neue Datei bei jedem Laden des Plugins, höchstens 3 MB.
 #include <juce_events/juce_events.h>
 #include <juce_core/juce_core.h>
@@ -8,19 +8,16 @@
 #include <vector>
 #include <atomic>
 
-class MidiLog : private juce::Timer
+class MidiLog : private juce::Thread
 {
 public:
     enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart };
     struct Entry { int64_t sample; double ppq; int type; int a; int b; int held; };
 
-    MidiLog() : buf ((size_t) kSize)
-    {
-        // Datei erst beim ersten Eintrag anlegen; Timer nur im Nachrichten-Thread (Plugin-Scan / Tests bleiben ruhig)
-        if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
-            if (mm->isThisTheMessageThread()) startTimer (500);
-    }
-    ~MidiLog() override { stopTimer(); flush(); }
+    // 17.12.: eigener kleiner Schreib-Thread (unabhängig davon, in welchem Thread die DAW das Plugin anlegt).
+    // Die Datei entsteht erst beim ersten Eintrag – Plugin-Scan und Tests schreiben nichts.
+    MidiLog() : juce::Thread ("FractalKeys MIDI-Log"), buf ((size_t) kSize) { startThread (juce::Thread::Priority::low); }
+    ~MidiLog() override { stopThread (2000); flush(); }
 
     // Audio-Thread
     void add (int64_t sample, double ppq, int type, int a = 0, int b = 0, int held = 0) noexcept
@@ -32,7 +29,7 @@ public:
     }
 
 private:
-    void timerCallback() override { flush(); }
+    void run() override { while (! threadShouldExit()) { wait (500); flush(); } }
     void flush()
     {
         if (full) { read.store (write.load (std::memory_order_acquire), std::memory_order_release); return; }

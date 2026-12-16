@@ -351,3 +351,8 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Nur Optik, keine Funktion/Anordnung geändert: `Design.h` (Regler mit schmalem Leuchtbogen und heller matter Kappe, dunkle flache Tasten, aktive Tasten in Akzentfarbe, Power-Taster statt Pillen-Schalter, Menüs als Displays mit schlankem Pfeil) und `PsyLook` in `PluginEditor.cpp` (kein Orange mehr für aktiv/Hauptaktion/Reiter, alles aus dem Skin).
 - Skins (Midnight, Carbon Orange, Aurora, Studio Walnut, Psy Neon, Ice, Graphit) bleiben umschaltbar in EINSTELLUNGEN.
 - Geprüft über die Skin-Screenshots der Windows-CI; Build grün.
+
+## 16.12.2026 (abends) – Lead zurück auf die Original-Logik
+- Die Rhythmus-Bibliothek von heute Nachmittag ist wieder raus (sie brachte echte Lücken = „fehlende Noten“). `core/LeadBlocks.h` ist wieder die Block-Methode vom 6.12. (plus Stufe 7 und Umfang Okt.), Stufen 1–5 erzeugen exakt dieselben Rhythmen wie vorher (Referenzwert in `range_test` unverändert).
+- Neu nur: Kick-Regel (keine Note beginnt vor einem Beat und läuft über ihn – Generator, Legato, MIDI-Modifier) und Schere im LEAD (`lead::sliceBlocks`: 1–3 Blöcke zufällig teilen, nie eine Note weniger).
+- Design Serum-Stil bleibt.

@@ -45,7 +45,7 @@ static R leadRun (int range, float jump)
 int main()
 {
     assert (fast (1, 0.3f).hash == 0xa93ed685e647e0f3ull);   // Umfang 1 = bisheriges Verhalten
-    assert (leadRun (1, 0.3f).hash == 0x7c297ff960c9e146ull);   // 16.12.: neuer Lead-Rhythmus (Zellen-Bibliothek)
+    assert (leadRun (1, 0.3f).hash == 0x2d20cf882b32c8a7ull);
     for (int range = 2; range <= 4; ++range)
     {
         const R f = fast (range, 0.3f), l = leadRun (range, 0.3f);

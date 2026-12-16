@@ -2338,7 +2338,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         proc.setPattern (pat, true);
     };
     sliceButton.setButtonText (U ("✂ SLICE"));
-    sliceButton.setTooltip (U ("Slice & Shuffle: Muster an den Noten zerschneiden und die Stücke zufällig neu ordnen (wie ein Loop-Slicer). Gesperrte Steps bleiben. ↶ = zurück."));
+    sliceButton.setTooltip (U ("Schere: im LEAD zufällig einzelne Noten in kürzere teilen (es fällt nie eine Note weg). Sonst: Muster an den Noten zerschneiden und neu ordnen. ↶ = zurück."));
     sliceButton.onClick = [this] { showInfo (proc.sliceShuffle()); stepView.repaint(); };
     evolveButton.setButtonText (U ("EVOLVE"));
     evolveButton.setTooltip (U ("EVOLVE: flache Bassline fein variieren (wie viele Noten, wie weit, welche) und über den Track Stufe für Stufe aufbauen."));

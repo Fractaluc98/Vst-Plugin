@@ -1907,6 +1907,23 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
 // und die Stücke zufällig neu ordnen. Länge und Noten bleiben, nur die Reihenfolge ändert sich. Undo wie immer.
 juce::String FractalKeysProcessor::sliceShuffle()
 {
+    // 16.12.: im LEAD schneidet die Schere zufällig einzelne Blöcke in kürzere Noten – nichts fällt weg, Kick-Regel bleibt
+    if (isLead())
+    {
+        const auto s = currentLeadSettings();
+        auto blocks = lead::blocksFromPattern (getPattern(), s.phrase);
+        std::mt19937 r ((uint32_t) juce::Random::getSystemRandom().nextInt());
+        const auto before = blocks;
+        blocks = lead::sliceBlocks (blocks, s.ending, r);
+        if (blocks == before) return juce::String::fromUTF8 ("Schere: nichts mehr zu schneiden – alles sind schon Sechzehntel.");
+        leadOverride = blocks;
+        leadOverrideLevel = s.level;
+        leadOverridePhrase = s.phrase;
+        patternFromImport = false;
+        setPattern (withLocks (withGlide (lead::build (blocks, s, currentKey().size(), leadPitchSeed, leadAnswerSeed))), true);
+        return juce::String::fromUTF8 ("Schere: ") + juce::String ((int) (blocks.size() - before.size()))
+               + juce::String::fromUTF8 (" Noten mehr (↶ = zurück).");
+    }
     auto p = getPattern();
     const int len = p.length();
     std::vector<std::vector<psy::Step>> parts;

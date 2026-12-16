@@ -5,11 +5,11 @@ using namespace psy;
 static void show (const lead::Blocks& b, int P)
 {
     std::string s;
-    for (int l : b) { s += "#"; for (int i = 1; i < l; ++i) s += "-"; }
+    for (int l : b) { if (l < 0) { for (int i = 0; i < -l; ++i) s += "."; continue; } s += "#"; for (int i = 1; i < l; ++i) s += "-"; }
     std::printf ("%-34s (", s.c_str());
     for (int l : b) std::printf ("%d ", l);
     std::printf (")\n");
-    int sum = 0; for (int l : b) sum += l; assert (sum == P);
+    assert (lead::blocksSum (b) == P);
 }
 int main()
 {
@@ -43,5 +43,34 @@ int main()
         for (auto& st : p7.steps) assert (st.on && st.gate <= 1.0f);
     }
     std::puts ("Stufe 7: alles Sechzehntel ok");
+    // 16.12. Kick-Regel: keine Note beginnt vor einem Beat und läuft darüber – alle Stufen, Längen, Antwort, Legato
+    for (int lvl = 1; lvl <= 7; ++lvl)
+        for (int P : { 8, 16, 32 })
+            for (int seed = 1; seed <= 300; ++seed)
+            {
+                std::mt19937 rk ((uint32_t) seed);
+                const auto bk = lead::makeBlocks (P, 0, lvl, true, rk);
+                assert (lead::blocksSum (bk) == P);
+                assert (lead::valid (bk, 0, std::max (lvl, 6), true));
+                LeadSettings sk; sk.length = 32; sk.phrase = P; sk.level = lvl; sk.answer = seed % 2;
+                sk.tone = ToneMode::Melody; sk.legato = (seed % 3) * 0.5f; sk.staccato = 0.0f;
+                const auto pk = lead::build (bk, sk, 7, (uint32_t) seed, (uint32_t) seed * 7u);
+                for (int i = 0; i < pk.length(); ++i)
+                    if (pk.steps[(size_t) i].on) assert (i % 4 + pk.steps[(size_t) i].gate <= 4.0f + 1e-4f);
+            }
+    // Tauschen behält ganze Beat-Figuren und die Kick-Regel
+    {
+        std::mt19937 rs (5);
+        const auto bs = lead::makeBlocks (16, 0, 5, true, rs);
+        for (int k = 0; k < 50; ++k) { const auto sw = lead::swapBlocks (bs, 5, true, rs); assert (lead::blocksSum (sw) == 16); assert (lead::valid (sw, 0, 6, true)); }
+    }
+    // Pausen überleben den Weg Pattern -> Blöcke
+    {
+        const lead::Blocks pr { -2, 2, -1, 1, 2 };
+        LeadSettings sp; sp.length = 8; sp.phrase = 8;
+        const auto pp = lead::build (pr, sp, 7, 1, 2);
+        assert (lead::blocksFromPattern (pp, 8) == pr);
+    }
+    std::puts ("Kick-Regel, Tauschen, Pausen ok");
     std::puts ("lead ok");
 }

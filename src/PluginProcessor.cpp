@@ -1413,6 +1413,7 @@ void FractalKeysProcessor::applyModifier (psy::Pattern& p, uint32_t seed) const
     const int spb = std::max (1, (int) std::lround (1.0 / std::max (1e-6, sb)));
     const auto before = p;
     psy::lengroove::apply (p, sl, flag ("modGroove"), spb, sb, seed, flag ("vel100"));
+    if (isLead()) psy::lead::kickSafePattern (p, spb);   // 16.12.: Kick-Regel auch nach Random-Länge
     psy::keepLockedNotes (before, p);
 }
 

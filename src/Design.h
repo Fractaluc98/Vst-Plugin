@@ -377,11 +377,11 @@ namespace HW
         g.setColour (am (juce::Colours::black.withAlpha (0.55f)));
         g.fillEllipse (c.x - dr - 1.0f, c.y - dr + 1.5f, dr * 2 + 2.0f, dr * 2 + 2.0f);
         // Rand (dunkel) + Körper (matt, von oben beleuchtet)
-        const auto body = k.raised.brighter (hot ? 0.55f : 0.42f);
+        const auto body = k.raised.interpolatedWith (k.text, hot ? 0.34f : 0.26f);   // helle, matte Kappe wie bei Serum
         g.setColour (am (k.bg.darker (0.5f)));
         g.fillEllipse (c.x - dr, c.y - dr, dr * 2, dr * 2);
         const float br = dr - 1.2f;
-        g.setGradientFill (juce::ColourGradient (am (body), c.x, c.y - br, am (k.raised.darker (0.35f)), c.x, c.y + br, false));
+        g.setGradientFill (juce::ColourGradient (am (body), c.x, c.y - br, am (k.raised.interpolatedWith (k.bg, 0.4f)), c.x, c.y + br, false));
         g.fillEllipse (c.x - br, c.y - br, br * 2, br * 2);
         // Lichtkante oben
         juce::Path rim;

@@ -99,30 +99,24 @@ void PsyLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const ju
     else if (role == "danger")      { fill = over ? C::danger.withAlpha (0.18f) : C::raised; edge = C::danger; }
     if (hw())
     {
-        if (role == "primary" && ! on)
+        if (role == "primary" && ! on)   // 16.12.: Hauptaktion = Akzent-Fläche (kein Orange mehr)
         {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffc27a).withMultipliedAlpha (alpha), 0, r.getY(),
-                                                     juce::Colour (0xffe89a45).withMultipliedAlpha (alpha), 0, r.getBottom(), false));
-            g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (juce::Colour (0xff7a4a17).withMultipliedAlpha (alpha));
-            g.drawRoundedRectangle (r, 3.0f, 1.0f);
+            g.setGradientFill (juce::ColourGradient (C::accent.brighter (over ? 0.35f : 0.2f).withMultipliedAlpha (alpha), 0, r.getY(),
+                                                     C::accent.darker (0.15f).withMultipliedAlpha (alpha), 0, r.getBottom(), false));
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (C::accent.darker (0.5f).withMultipliedAlpha (alpha));
+            g.drawRoundedRectangle (r, 4.0f, 1.0f);
             return;
         }
         if (role == "danger" && ! on)
         {
-            g.setGradientFill (juce::ColourGradient (juce::Colour (over ? 0xff4a302d : 0xff3a2a29).withMultipliedAlpha (alpha), 0, r.getY(),
-                                                     juce::Colour (0xff2a1e1d).withMultipliedAlpha (alpha), 0, r.getBottom(), false));
-            g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (juce::Colour (0xff4d221c).withMultipliedAlpha (alpha));
-            g.drawRoundedRectangle (r, 3.0f, 1.0f);
+            HW::key (g, r, over, down, alpha);
+            g.setColour (C::danger.withAlpha ((over ? 0.75f : 0.45f) * alpha));
+            g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
             return;
         }
         HW::key (g, r, over, down, alpha);
-        if (on)   // an = warmer Rand wie eine leuchtende Taste
-        {
-            g.setColour (C::play.withAlpha (0.5f * alpha));
-            g.drawRoundedRectangle (r.reduced (1.0f), 2.5f, 1.0f);
-        }
+        if (on) HW::keyOn (g, r, alpha);   // 16.12.: an = Akzent (einheitlich, kein Orange)
         return;
     }
     if (down) fill = fill.darker (0.2f);
@@ -168,11 +162,12 @@ void PsyLook::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool
     if (isSwitchButton (b)) { drawSwitchButtonText (g, b); return; }
     const auto role = b.getProperties()["role"].toString();
     juce::Colour c = C::text;
-    if (b.getToggleState())      c = hw() ? C::play : C::accent;
-    else if (role == "primary")  c = hw() ? juce::Colour (0xff2a1806) : C::bg;
+    if (b.getToggleState())      c = hw() ? C::accent.brighter (0.3f) : C::accent;
+    else if (role == "primary")  c = hw() ? C::bg.darker (0.5f) : C::bg;
+    else if (hw())               c = C::text.withAlpha (0.88f);
     else if (role == "danger")   c = C::danger;
     g.setColour (c.withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.4f));
-    g.setFont (T::font (T::body, role == "primary" || role == "danger"));
+    g.setFont (T::font (T::body, hw() || role == "primary" || role == "danger"));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 2), juce::Justification::centred, 2);
 }
 
@@ -197,12 +192,15 @@ void PsyLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int
     const bool hot = box.hasKeyboardFocus (false) || box.isMouseOver (true);
     if (hw())
     {
-        HW::inset (g, r, 3.0f, hot ? juce::Colour (0xff15171a) : juce::Colour (0xff0f1012));
-        juce::Path a;
-        const float ax = (float) w - 14.0f, ay = (float) h * 0.5f;
-        a.addTriangle (ax - 4, ay - 2, ax + 4, ay - 2, ax, ay + 3);
-        g.setColour (C::play);
-        g.fillPath (a);
+        HW::inset (g, r, 3.0f);
+        if (hot) { g.setColour (C::accent.withAlpha (0.5f)); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f); }
+        juce::Path a;   // 16.12.: schlanker Pfeil statt orangem Dreieck
+        const float ax = (float) w - 13.0f, ay = (float) h * 0.5f;
+        a.startNewSubPath (ax - 3.5f, ay - 1.5f);
+        a.lineTo (ax, ay + 2.0f);
+        a.lineTo (ax + 3.5f, ay - 1.5f);
+        g.setColour (hot ? C::accent : C::textDim);
+        g.strokePath (a, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         return;
     }
     g.setColour (hot ? C::hover : C::raised);
@@ -3602,10 +3600,10 @@ void FractalKeysEditor::paint (juce::Graphics& g)
         auto active = (view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
         if (Design::hw())
         {
-            g.setColour (juce::Colour (0xff141518));
+            g.setColour (Design::C::bg.darker (0.35f));   // 16.12.: Reiterleiste aus dem Skin statt fester Farbe
             g.fillRect (tabBar.toFloat().withTrimmedBottom (0));
         }
-        g.setColour (Design::hw() ? Design::C::play : Design::C::accent);
+        g.setColour (Design::C::accent);
         g.fillRect (active.getX() + 4.0f, (float) tabBar.getBottom() - 2.0f, active.getWidth() - 8.0f, 2.0f);
         g.setColour (line.brighter (0.15f));
         g.drawHorizontalLine (tabBar.getBottom(), (float) tabBar.getX(), (float) tabBar.getRight());

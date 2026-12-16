@@ -346,3 +346,8 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Tauschen tauscht ganze Beat-Figuren; Stufe 7 (alles 16tel) mit Akzent-Gruppen (3-3-2 usw.).
 - Tests: `lead_test` (Kick-Regel 7 Stufen × 3 Phrasenlängen × 300 Würfe, Tauschen, Pausen), `dice_variety_test`, `range_test` (neuer Hash). Bassline unverändert, Windows-Build und REGDUMP-Prüfung grün.
 - Offen: Hörtest durch den Nutzer.
+
+## 16.12.2026 – Design Serum-Stil (Zweig dev/lead-studio)
+- Nur Optik, keine Funktion/Anordnung geändert: `Design.h` (Regler mit schmalem Leuchtbogen und heller matter Kappe, dunkle flache Tasten, aktive Tasten in Akzentfarbe, Power-Taster statt Pillen-Schalter, Menüs als Displays mit schlankem Pfeil) und `PsyLook` in `PluginEditor.cpp` (kein Orange mehr für aktiv/Hauptaktion/Reiter, alles aus dem Skin).
+- Skins (Midnight, Carbon Orange, Aurora, Studio Walnut, Psy Neon, Ice, Graphit) bleiben umschaltbar in EINSTELLUNGEN.
+- Geprüft über die Skin-Screenshots der Windows-CI; Build grün.

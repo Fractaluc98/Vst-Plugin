@@ -1200,18 +1200,20 @@ static int runMidiTests()
             {
                 ph.samples = loopStart;
                 r.reset();
-                const int kind = l % 3;
+                const int kind = l % 4;
                 if (l == 0)           { r.block ({ on (48) }); ph.samples += 512; }
                 else if (kind == 0)   { r.block ({ off (48), on (48) }); ph.samples += 512; }
                 else if (kind == 1)   { r.block ({ on (48) }); ph.samples += 512; r.block ({ off (48) }); ph.samples += 512; }   // altes Off zu spät
-                else                  { r.block ({ on (48), off (48) }); ph.samples += 512; }
+                else if (kind == 2)   { r.block ({ on (48), off (48) }); ph.samples += 512; }
+                else                  { r.block ({ off (48), on (48) }); ph.samples += 512;                                     // Alle-Noten-aus zu spät
+                                        r.block ({ juce::MidiMessage::allNotesOff (1) }); ph.samples += 512; }
                 while (ph.samples < loopStart + loopLen) { r.block(); ph.samples += 512; }
                 perLoop.push_back (r.ons);
             }
             bool alive = perLoop[0] > 8;
             for (int n : perLoop) alive = alive && n >= perLoop[0] - 2;
-            check (alive, retrig ? "Lead DAW-Loop (Neustart bei Taste): 12 Runden, nie stumm, auch wenn das alte Note-Off zu spaet kommt"
-                                 : "Lead DAW-Loop (Song-Position): 12 Runden, nie stumm, auch wenn das alte Note-Off zu spaet kommt");
+            check (alive, retrig ? "Lead DAW-Loop (Neustart bei Taste): 12 Runden, nie stumm, auch bei spaetem Note-Off / Alle-Noten-aus"
+                                 : "Lead DAW-Loop (Song-Position): 12 Runden, nie stumm, auch bei spaetem Note-Off / Alle-Noten-aus");
             r.block ({ off (48) }); ph.samples += 512; ph.playing = false; r.block(); r.run (40);
             check (r.sounding.empty(), "Lead DAW-Loop: nach dem Loslassen keine haengenden Noten");
             p.setPlayHead (nullptr);

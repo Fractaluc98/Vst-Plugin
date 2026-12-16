@@ -6984,6 +6984,22 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         playingStep = -1;
     }
     if (wasHostPlaying && ! hostPlaying) retrigLateOff.fill (0);   // 16.12.: nach dem Stopp keine verschluckten Note-Offs mehr offen
+    // 16.12.: Transport und Loop-Sprünge mitschreiben; Loop-Sprung = PPQ springt zurück, während die DAW läuft
+    if (hostPlaying && ! wasHostPlaying) midiLog.add (sampleClock, ppq, MidiLog::Play, 0, 0, (int) held.size());
+    if (! hostPlaying && wasHostPlaying)
+    {
+        midiLog.add (sampleClock, ppq, MidiLog::Stop, 0, 0, (int) held.size());
+        loopJumpSample = loopGraceUntil = -1;
+        for (int n = 0; n < 128; ++n)   // beim Stopp: im Loop ignorierte Note-Offs jetzt nachholen, damit nichts hängt
+            if (ignoredOff[(size_t) n]) { ignoredOff[(size_t) n] = false; handleNoteOff (n, 0, mode, channel); }
+    }
+    if (hostPlaying && wasHostPlaying && ppq < lastBlockEndPpq - 1.0e-3)
+    {
+        loopJumpSample = sampleClock;
+        loopGraceUntil = sampleClock + (int64_t) std::max (4096.0, 0.25 * spb);
+        midiLog.add (sampleClock, ppq, MidiLog::Jump, (int) std::lround (lastBlockEndPpq * 1000.0), 0, (int) held.size());
+    }
+    lastBlockEndPpq = hostPlaying ? ppq + (double) numSamples / spb : -1.0e9;
     wasHostPlaying = hostPlaying;
 
     double blockBeat = hostPlaying ? ppq : freeBeatAtBlockStart;
@@ -7048,11 +7064,20 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         advance (t);
 
         dlgNowBeat = blockBeat + (double) t / spb;
+        const int64_t evNow = sampleClock + t;
+        const double evPpq = blockBeat + (double) t / spb;
+        // 16.12.: kurz nach einem Loop-Sprung (Pattern-Modus, DAW läuft) – späte Nachrichten der alten Runde
+        const bool loopGrace = hostPlaying && mode == 2 && loopJumpSample >= 0 && evNow < loopGraceUntil;
         if (e.msg.isNoteOn())
         {
-            handleNoteOn (e.msg.getNoteNumber(), e.msg.getFloatVelocity(), t, mode, channel);
+            const int nn = e.msg.getNoteNumber();
+            keyOnSample[(size_t) nn] = evNow;
+            ignoredOff[(size_t) nn] = false;
+            handleNoteOn (nn, e.msg.getFloatVelocity(), t, mode, channel);
+            midiLog.add (evNow, evPpq, MidiLog::NoteOn, nn, e.msg.getVelocity(), (int) held.size());
             if (restartSeq)
             {
+                midiLog.add (evNow, evPpq, MidiLog::Restart, 0, 0, (int) held.size());
                 restartSeq = false;
                 arpIndex = patIndex = 0;
                 arpRunning = false;
@@ -7067,18 +7092,45 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
         else if (e.msg.isNoteOff())
         {
-            handleNoteOff (e.msg.getNoteNumber(), t, mode, channel);
+            const int nn = e.msg.getNoteNumber();
+            bool isHeld = false;
+            for (auto& h : held) isHeld = isHeld || h.inNote == nn;
+            if (loopGrace && isHeld && keyOnSample[(size_t) nn] >= loopJumpSample)
+            {
+                // Note-Off der alten Runde kommt nach dem Neuanschlag am Loop-Anfang -> ignorieren (beim Stopp nachgeholt)
+                ignoredOff[(size_t) nn] = true;
+                midiLog.add (evNow, evPpq, MidiLog::Swallowed, nn, 0, (int) held.size());
+            }
+            else
+            {
+                ignoredOff[(size_t) nn] = false;
+                handleNoteOff (nn, t, mode, channel);
+                midiLog.add (evNow, evPpq, MidiLog::NoteOff, nn, 0, (int) held.size());
+            }
         }
         else if (e.msg.isAllNotesOff() || e.msg.isAllSoundOff())
         {
+            // 16.12.: Alle-Noten-aus kurz nach dem Loop-Sprung beendet nicht die gerade neu angeschlagene Taste
+            std::vector<HeldKey> keep;
+            if (loopGrace)
+                for (auto& h : held) if (keyOnSample[(size_t) (h.inNote & 127)] >= loopJumpSample) keep.push_back (h);
             held.clear(); latched.clear(); homeExtraOn.fill (0); retrigLateOff.fill (0);
             allNotesOff (t, channel);
             outEvents.push_back ({ t, 2, e.msg });
+            if (! keep.empty())
+            {
+                held = keep;
+                arpSeqDirty = true;
+                updateDetectedChord();
+                midiLog.add (evNow, evPpq, MidiLog::Protected, keep.front().inNote, (int) keep.size(), (int) held.size());
+            }
+            midiLog.add (evNow, evPpq, MidiLog::AllOff, e.msg.getControllerNumber(), 0, (int) held.size());
         }
         else
         {
             // CC, Pitchbend, Aftertouch usw. auf den Ausgangskanal durchreichen
             auto m = e.msg;
+            if (m.isController()) midiLog.add (evNow, evPpq, MidiLog::Cc, m.getControllerNumber(), m.getControllerValue(), (int) held.size());
             if (m.getChannel() > 0) m.setChannel (channel);
             outEvents.push_back ({ t, 2, m });
         }
@@ -7088,6 +7140,25 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (activeKeys().empty() && ! (mode == 2 && flag ("patAuto") && hostPlaying))
         playingStep = -1;
     if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; hRunning = false; hPlaying = -1; }
+
+    // 16.12.: Mitschreiben, wenn der Pattern-Modus bei laufender DAW und gehaltener Taste 4 Beats lang keine Note schickt
+    if (hostPlaying && mode == 2 && ! activeKeys().empty())
+    {
+        bool anyOn = false;
+        for (auto& oe : outEvents) anyOn = anyOn || oe.msg.isNoteOn();
+        if (anyOn)
+        {
+            if (silentLogged) midiLog.add (sampleClock, blockBeat, MidiLog::Resumed, 0, 0, (int) held.size());
+            silentLogged = false;
+            lastOutNoteSample = sampleClock;
+        }
+        else if (! silentLogged && sampleClock - lastOutNoteSample > (int64_t) (4.0 * spb))
+        {
+            midiLog.add (sampleClock, blockBeat, MidiLog::Silent, playingStep, 0, (int) held.size());
+            silentLogged = true;
+        }
+    }
+    else lastOutNoteSample = sampleClock;
 
     runLibPreview (numSamples, spb, channel, killAll);   // Library-Vorschau (eigener kleiner Spieler)
     freeBeatAtBlockStart = blockBeat + numSamples / spb;

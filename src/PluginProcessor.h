@@ -1,4 +1,5 @@
 #pragma once
+#include "MidiLog.h"
 #include "core/BassEvolve.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -815,6 +816,13 @@ private:
     int64_t sampleClock = 0;
     double freeBeatAtBlockStart = 0.0;
     bool wasHostPlaying = false;
+    // 16.12.: Loop-Sprung der DAW – kurz danach dürfen späte Note-Offs / Alle-Noten-aus die neu angeschlagene Taste nicht beenden
+    MidiLog midiLog;
+    double lastBlockEndPpq = -1.0e9;
+    int64_t loopJumpSample = -1, loopGraceUntil = -1, lastOutNoteSample = 0;
+    std::array<int64_t, 128> keyOnSample {};
+    std::array<bool, 128> ignoredOff {};
+    bool silentLogged = false;
     int lastMode = -1;
     int lastChannel = 1;
     juce::Random random;

@@ -2023,7 +2023,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     if (auto* lvs = dynamic_cast<juce::Slider*> (ctrls["lvAmount"].comp.get()))
     {
         lvs->onDragEnd = [this, lvs] { showInfo (proc.leadVariationKnob ((float) lvs->getValue())); stepView.repaint(); };
-        lvs->setTooltip (U ("Variation: wie stark sich deine Melodie verändert (Rhythmus-Blöcke und Töne, bei FLAT nur der Rhythmus). Immer aus dem Original, 0 = Original."));
+        lvs->setTooltip (U ("Variation: wie viele Töne sich ändern und wie weit (unten 1 Note 1 Schritt, oben viele Noten bis Oktaven), mit den Tönen aus „Töne“. Bei FLAT nur der Rhythmus. Immer aus dem Original, 0 = Original."));
     }
     addCombo ("genLength", U ("Länge"));
     addCombo ("genStructure", "Struktur");
@@ -6545,6 +6545,9 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         setCtrlLabel ("genJump", U ("Sprünge"));
         setCtrlLabel ("genLegato", U ("Glide-Anteil"));
     }
+    // 16.12.: im LEAD ist „Oktaven“ keine Töne-Auswahl mehr (Oktavsprünge macht der Variation-Regler)
+    if (auto* tc = dynamic_cast<juce::ComboBox*> (ctrls["genTone"].comp.get()))
+        tc->setItemEnabled (2, ! proc.isLead());
 
     g.removeFromTop (20);                    // Hinweiszeile unter dem Pattern
     genLowerTitle = g.removeFromTop (16);   // D3: Trennlinie mit Titel „RHYTHMUS & TÖNE“ (nur Zeichnung)
@@ -6774,11 +6777,11 @@ juce::String FractalKeysEditor::describe (const juce::String& id) const
         { "genComplex",  "Komplexität: wie stark der Rhythmus aufgeteilt wird – von einer Note pro Kick bis „wie Sprache“." },
         { "genPhrase",   "Phrase: Länge eines rhythmischen Satzes (2 Beats wie im Video, 1 Takt oder 2 Takte), der sich wiederholt." },
         { "genLevel",    "Stufe: 1 eine Note pro Kick · 2 ein Viertel geteilt · 3 Achtel · 4 mit Sechzehnteln · 5 „Wörter“ · 6 „Fallen“ (neben dem Beat, groovig) · 7 alles Sechzehntel (durchgehend)." },
-        { "lvAmount",    "Variation: wie stark sich die Melodie verändert – immer aus dem Original, 0 = Original. Bei FLAT nur der Rhythmus." },
+        { "lvAmount",    "Variation: wie viele Töne sich ändern und wie weit – unten eine Note einen Schritt, oben viele Noten bis zu Oktaven. Immer aus dem Original, 0 = Original. Bei FLAT nur der Rhythmus." },
         { "genAnswer",   "Wiederholung: Gleich = jede Phrase identisch. Antwort = jede zweite Phrase behält den Anfang und endet anders." },
         { "genLength",   "Länge: Gesamtlänge des Patterns (16 Steps = 1 Takt bei 1/16)." },
         { "genStructure","Struktur: wie Phrasen sich wiederholen – gleich, Frage-Antwort oder leicht verändert." },
-        { "genTone",     "Töne: erst ein Ton (straight), dann Oktaven, Grundton-Quinte-Oktave oder Melodie – der Rhythmus bleibt gleich." },
+        { "genTone",     "Töne: welche Töne erlaubt sind – Grundton, Grundton + Quinte oder die ganze Skala. Wie viel sich ändert, sagt der Variation-Regler." },
         { "genRhythm",   "Rhythmus: Zellen nach der „erst Rhythmus“-Methode oder Zufall pro Step." },
         { "genEnding",   "Abschluss: die Phrase endet mit einer längeren Note – nach dem „Fallen“ kommt wieder Balance." },
         { "genStaccato", "Staccato: links lange Noten, rechts kurze, knackige Noten." },

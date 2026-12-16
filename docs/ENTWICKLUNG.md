@@ -356,3 +356,8 @@ Architekturprinzip: Eine Bassline ist tonhöhenstabil, solange keine Transpositi
 - Die Rhythmus-Bibliothek von heute Nachmittag ist wieder raus (sie brachte echte Lücken = „fehlende Noten“). `core/LeadBlocks.h` ist wieder die Block-Methode vom 6.12. (plus Stufe 7 und Umfang Okt.), Stufen 1–5 erzeugen exakt dieselben Rhythmen wie vorher (Referenzwert in `range_test` unverändert).
 - Neu nur: Kick-Regel (keine Note beginnt vor einem Beat und läuft über ihn – Generator, Legato, MIDI-Modifier) und Schere im LEAD (`lead::sliceBlocks`: 1–3 Blöcke zufällig teilen, nie eine Note weniger).
 - Design Serum-Stil bleibt.
+
+## 16.12.2026 (spät) – Loop-Aussetzer, Variation für Töne, Töne-Auswahl
+- DAW-Loop-Fehler: Kam in Cubase am Loop-Anfang das Note-On der Clip-Note vor dem Note-Off der alten (überlappende Note), beendete das späte Note-Off die neue Taste -> Lead (und alle Nicht-Home-Modi) wurden stumm. Jetzt wird dieses späte Note-Off verschluckt (`retrigLateOff`), zurückgesetzt bei Stopp/All-Notes-Off. Test: Snapshot „Lead DAW-Loop“ (12 Runden, mit/ohne Neustart bei Taste), läuft jetzt auch in der Windows-Prüfung (Information).
+- Variation-Regler (Lead, ohne FLAT): `leadvary::pitchVary` – unten genau 1 Note 1 Schritt in der Palette, aufgedreht mehr Noten/größere Schritte, ganz oben Oktaven. Rhythmus, Längen, Velocity, Sperren bleiben. FLAT: wie bisher nur Rhythmus.
+- Töne: Namen „Grundton“, „Grundton + Quinte“, „Skala“ (Palette für die Variation); „Oktaven“ im Lead ausgegraut, alte Projekte mit Oktaven spielen im Lead Grundton. Schnelle Melodie unverändert.

@@ -1358,7 +1358,7 @@ LeadSettings FractalKeysProcessor::currentLeadSettings() const
     s.level = param ("genLevel") + 1;
     s.ending = flag ("genEnding");
     s.answer = param ("genAnswer");
-    s.tone = g.tone;
+    s.tone = g.tone == ToneMode::Octaves ? ToneMode::Single : g.tone;   // 16.12.: im Lead gibt es „Oktaven“ nicht mehr (macht jetzt der Variation-Regler)
     s.rangeOctaves = g.rangeOctaves;
     s.lowestOctave = g.lowestOctave;
     s.jumpiness = g.jumpiness;
@@ -3474,11 +3474,20 @@ juce::String FractalKeysProcessor::leadVariationKnob (float amount)
     s.range = param ("lvRange");
     std::mt19937 rng ((uint32_t) juce::Random::getSystemRandom().nextInt());
     Pattern q = leadVaryBase;
-    for (int attempt = 0; attempt < 8; ++attempt)
+    if (! flat)
     {
-        q = psy::leadvary::vary (leadVaryBase, {}, s, currentKey().size(), rng);
-        if (psy::leadvary::difference (leadVaryBase, q) > 0.0f) break;
+        // 16.12.: Variation = wie viel sich die Töne ändern; „Töne“ = welche Töne erlaubt sind (Palette)
+        const auto ls = currentLeadSettings();
+        const int pal = ls.tone == ToneMode::Melody ? 2 : ls.tone == ToneMode::RootFifthOctave ? 1 : 0;
+        const int n = currentKey().size();
+        q = psy::leadvary::pitchVary (leadVaryBase, pal, amount, n, ls.lowestOctave * n, ls.rangeOctaves, rng);
     }
+    else
+        for (int attempt = 0; attempt < 8; ++attempt)
+        {
+            q = psy::leadvary::vary (leadVaryBase, {}, s, currentKey().size(), rng);
+            if (psy::leadvary::difference (leadVaryBase, q) > 0.0f) break;
+        }
     if (flat)
     {
         const int home = currentGeneratorSettings().lowestOctave * currentKey().size();
@@ -3490,7 +3499,7 @@ juce::String FractalKeysProcessor::leadVariationKnob (float amount)
     leadVaryVersion = patternVersion.load();
     const int pct = juce::roundToInt (psy::leadvary::difference (leadVaryBase, q) * 100.0f);
     return U8 ("Variation ") + juce::String (juce::roundToInt (amount * 100.0f)) + U8 (" %: ") + juce::String (pct)
-           + U8 (" % der Noten anders") + (flat ? U8 (" (FLAT: nur Rhythmus)") : juce::String()) + U8 (". Regler auf 0 = Original.");
+           + U8 (" % der Noten anders") + (flat ? U8 (" (FLAT: nur Rhythmus)") : U8 (" (Töne aus der Auswahl „Töne“)")) + U8 (". Regler auf 0 = Original.");
 }
 
 juce::String FractalKeysProcessor::leadVariationOriginal()
@@ -5421,9 +5430,16 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
         for (auto& h : held)
             if (h.inNote == note) { if (homeExtraOn[(size_t) note] < 255) ++homeExtraOn[(size_t) note]; return; }
 
-    // gleiche Taste nochmal ohne Note-Off -> erst loslassen
+    // gleiche Taste nochmal ohne Note-Off -> erst loslassen (Neustart). 16.12.: Das Note-Off der alten Note kommt bei einem
+    // DAW-Loop (Cubase-Cycle mit überlappender Clip-Note) erst danach – es darf die neue Note nicht beenden, sonst wird
+    // der Generator mitten im Loop stumm. Es wird gezählt und später verschluckt.
     for (auto& h : held)
-        if (h.inNote == note) { handleNoteOff (note, sample, mode, channel); break; }
+        if (h.inNote == note)
+        {
+            handleNoteOff (note, sample, mode, channel);
+            if (note >= 0 && note < 128 && retrigLateOff[(size_t) note] < 255) ++retrigLateOff[(size_t) note];
+            break;
+        }
 
     const auto key = currentKey();
     const auto km = (KeyMapMode) param ("keymap");
@@ -5579,6 +5595,13 @@ void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mo
 void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel)
 {
     if (note >= 0 && note < 128 && homeExtraOn[(size_t) note] > 0) { --homeExtraOn[(size_t) note]; return; }   // Home: Note-Off einer überlappten Note
+    if (note >= 0 && note < 128 && retrigLateOff[(size_t) note] > 0)   // 16.12.: spätes Note-Off der alten Note (DAW-Loop)
+    {
+        bool stillHeld = false;
+        for (auto& h : held) stillHeld = stillHeld || h.inNote == note;
+        --retrigLateOff[(size_t) note];
+        if (stillHeld) return;
+    }
     held.erase (std::remove_if (held.begin(), held.end(), [note] (const HeldKey& h) { return h.inNote == note; }),
                 held.end());
     for (int n : directOut[(size_t) note]) directNoteOff (n, sample, channel);
@@ -6958,6 +6981,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         genAllOff (0);
         playingStep = -1;
     }
+    if (wasHostPlaying && ! hostPlaying) retrigLateOff.fill (0);   // 16.12.: nach dem Stopp keine verschluckten Note-Offs mehr offen
     wasHostPlaying = hostPlaying;
 
     double blockBeat = hostPlaying ? ppq : freeBeatAtBlockStart;
@@ -7045,7 +7069,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
         else if (e.msg.isAllNotesOff() || e.msg.isAllSoundOff())
         {
-            held.clear(); latched.clear(); homeExtraOn.fill (0);
+            held.clear(); latched.clear(); homeExtraOn.fill (0); retrigLateOff.fill (0);
             allNotesOff (t, channel);
             outEvents.push_back ({ t, 2, e.msg });
         }
@@ -7112,7 +7136,7 @@ void FractalKeysProcessor::setJamMacroTarget (int m, int paramIndex)
 
 void FractalKeysProcessor::resetLiveState()
 {
-    held.clear(); homeExtraOn.fill (0);
+    held.clear(); homeExtraOn.fill (0); retrigLateOff.fill (0);
     latched.clear();
     arpRunning = progRunning = jRunning = hRunning = false;
     arpIndex = 0;

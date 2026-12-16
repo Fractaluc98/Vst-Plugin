@@ -34,7 +34,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "genComplex",   "Wie fein der Rhythmus aufgeteilt wird: von einer Note pro Kick bis zu Sechzehnteln und Figuren neben dem Beat." },
         { "genPhrase",    "Länge des rhythmischen Satzes, der sich wiederholt." },
         { "genLength",    "Gesamtlänge des Patterns; 16 Steps sind bei 1/16 ein Takt." },
-        { "genTone",      "Welche Töne der Rhythmus bekommt: ein Ton, Oktaven, Grundton-Quinte-Oktave oder Melodie. Der Rhythmus bleibt dabei gleich." },
+        { "genTone",      "Welche Töne der Rhythmus bekommt: Grundton, Oktaven, Grundton + Quinte oder Skala. Der Rhythmus bleibt dabei gleich." },
         { "genBassTone",  "Welche Töne die Bassline nutzt: nur Grundton, Oktave in der Mitte, Grundton-Quinte-Oktave, melodisch oder Beat-Wechsel. Würfeln bleibt in der gewählten Stufe." },
         { "genRhythm",    "Rhythmus aus Zellen (erst Rhythmus, dann Töne) oder Zufall pro Step." },
         { "genStructure", "Wie Phrasen sich wiederholen: gleich, als Frage und Antwort oder leicht verändert." },

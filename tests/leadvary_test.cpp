@@ -38,5 +38,48 @@ int main()
     leadvary::Settings s; s.strength = 0.8f;
     auto q = leadvary::vary (p, { 0, 2 }, s, 7, rng);
     for (int i = 6; i < 32; ++i) assert (q.steps[(size_t) i].on == p.steps[(size_t) i].on && q.steps[(size_t) i].degree == p.steps[(size_t) i].degree);
+    // 16.12. Töne-Variation: unten genau 1 Note, 1 Palettenschritt; oben viele Noten; Rhythmus bleibt; Palette wird eingehalten
+    {
+        Pattern b; b.steps.assign (16, Step {});
+        for (int i = 0; i < 16; i += 2) { b.steps[(size_t) i].on = true; b.steps[(size_t) i].degree = 21; b.steps[(size_t) i].gate = 1.5f; }
+        for (int pal = 0; pal <= 2; ++pal)
+            for (int seed = 1; seed <= 200; ++seed)
+            {
+                std::mt19937 rr ((uint32_t) seed);
+                const auto lo = leadvary::pitchVary (b, pal, 0.0f, 7, 21, 1, rr);
+                int changed = 0;
+                for (int i = 0; i < 16; ++i)
+                {
+                    assert (lo.steps[(size_t) i].on == b.steps[(size_t) i].on && lo.steps[(size_t) i].gate == b.steps[(size_t) i].gate);
+                    if (lo.steps[(size_t) i].degree != b.steps[(size_t) i].degree)
+                    {
+                        ++changed;
+                        const int d = lo.steps[(size_t) i].degree;
+                        if (pal == 2) assert (std::abs (d - 21) == 1);
+                        if (pal == 1) assert (d == 25);            // nächster Palettenton: Quinte
+                        if (pal == 0) assert (d == 28);            // nur Oktave
+                        assert (i != 0);                           // Anker bleibt
+                    }
+                }
+                assert (changed == 1);
+                const auto hi = leadvary::pitchVary (b, pal, 1.0f, 7, 21, 1, rr);
+                int ch2 = 0;
+                for (int i = 0; i < 16; ++i)
+                    if (hi.steps[(size_t) i].on)
+                    {
+                        const int d = hi.steps[(size_t) i].degree, m = ((d % 7) + 7) % 7;
+                        if (pal == 0) assert (m == 0);
+                        if (pal == 1) assert (m == 0 || m == 4);
+                        assert (d >= 21 && d <= 35);
+                        if (d != 21) ++ch2;
+                    }
+                assert (ch2 >= 5);
+            }
+        // gesperrte Noten bleiben
+        Pattern bl = b; bl.steps[2].locked = true;
+        std::mt19937 rl (3);
+        for (int k = 0; k < 50; ++k) assert (leadvary::pitchVary (bl, 2, 1.0f, 7, 21, 2, rl).steps[2].degree == 21);
+        std::printf ("Toene-Variation ok\n");
+    }
     std::printf ("leadvary ok\n");
 }

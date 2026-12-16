@@ -477,6 +477,7 @@ public:
     // Anzeige
     std::atomic<int> playingStep { -1 };
     std::atomic<int> liveCycleUi { -1 };
+    std::array<uint8_t, 128> retrigLateOff {};   // 16.12.: DAW-Loop – Taste neu angeschlagen, bevor ihr altes Note-Off kam; dieses späte Note-Off wird verschluckt
     std::array<uint8_t, 128> homeExtraOn {};   // Home: zusätzliche Note-Ons derselben Taste (überlappende Clip-Noten), Note-Offs werden damit verrechnet   // Entwicklung live: welche Variante gerade klingt (-1 = Original), nur Anzeige
     // Variationen sichtbar machen: Varianten, die beim Abspielen bzw. im MIDI-Clip anders klingen als die Pianoroll
     psy::Pattern liveCycleForUi (int c) const;

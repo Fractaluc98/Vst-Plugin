@@ -219,7 +219,7 @@ inline const std::vector<const char*>& contourNames()
 enum class ToneMode { Single = 0, Octaves, RootFifthOctave, Melody };
 inline const std::vector<const char*>& toneModeNames()
 {
-    static const std::vector<const char*> n = { "Ein Ton (straight)", "Oktaven", "Grundton-Quinte-Oktave", "Melodie (Skala)" };
+    static const std::vector<const char*> n = { "Grundton", "Oktaven", "Grundton + Quinte", "Skala" };
     return n;
 }
 

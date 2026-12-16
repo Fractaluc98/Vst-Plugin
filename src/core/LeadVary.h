@@ -176,4 +176,65 @@ inline float difference (const Pattern& a, const Pattern& b)
     }
     return on > 0 ? (float) diff / (float) on : 0.0f;
 }
+
+// 16.12. VARIATION der Töne (Lead): die „Töne“-Auswahl ist die Palette, der Regler sagt, wie viel sich ändert.
+//   palette: 0 = Grundton (nur Oktaven des Grundtons), 1 = Grundton + Quinte, 2 = Skala
+//   amount ganz unten: genau 1 Note, 1 Schritt in der Palette. Aufgedreht: mehr Noten, größere Schritte, ganz oben Oktaven.
+//   Rhythmus, Längen, Velocity und gesperrte Noten bleiben unverändert. Ergebnis immer aus dem Original.
+inline Pattern pitchVary (const Pattern& base, int palette, float amount, int n, int lowDeg, int rangeOct, std::mt19937& r)
+{
+    Pattern p = base;
+    n = std::max (1, n);
+    amount = std::clamp (amount, 0.0f, 1.0f);
+    std::vector<int> idx;
+    for (int i = 0; i < p.length(); ++i) if (p.steps[(size_t) i].on && ! p.steps[(size_t) i].locked) idx.push_back (i);
+    if (idx.empty()) return p;
+    // Palette als sortierte Stufenliste im erlaubten Bereich (ganz oben eine Oktave mehr Platz)
+    const bool wide = amount >= 0.75f;
+    const int lo = lowDeg, hi = lowDeg + std::max (1, rangeOct) * n + (wide ? n : 0);
+    const int fifth = std::clamp ((int) std::lround (n * 7.0 / 12.0), 1, std::max (1, n - 1));
+    std::vector<int> pal;
+    for (int d = lo - n; d <= hi; ++d)
+    {
+        const int m = ((d % n) + n) % n;
+        const bool ok = palette >= 2 ? true : palette == 1 ? (m == 0 || m == fifth) : m == 0;
+        if (ok && d >= lo) pal.push_back (d);
+    }
+    if (pal.size() < 2) { pal.clear(); pal.push_back (lo); pal.push_back (lo + n); }
+    auto nearest = [&pal] (int d) { size_t b = 0; for (size_t k = 1; k < pal.size(); ++k) if (std::abs (pal[k] - d) < std::abs (pal[b] - d)) b = k; return b; };
+
+    const int N = (int) idx.size();
+    const int count = std::clamp (1 + (int) std::lround (amount * 0.85f * (float) (N - 1)), 1, N);
+    const int maxStep = amount < 0.25f ? 1 : amount < 0.5f ? 2 : amount < 0.75f ? 3 : 4;
+    // unten bleibt die erste Note (Anker auf der Eins) stehen
+    std::vector<int> pick = idx;
+    if (amount < 0.5f && pick.size() > 1) pick.erase (pick.begin());
+    std::shuffle (pick.begin(), pick.end(), r);
+    if ((int) pick.size() > count) pick.resize ((size_t) count);
+    std::uniform_real_distribution<float> uni (0.0f, 1.0f);
+    for (int i : pick)
+    {
+        auto& st = p.steps[(size_t) i];
+        const int old = st.degree;
+        int nd = old;
+        if (palette >= 2 && wide && uni (r) < 0.3f)
+            nd = old + (uni (r) < 0.5f ? n : -n);                    // ganz oben: Oktavsprung
+        else
+        {
+            const int k = (int) nearest (old);
+            const int stepN = 1 + (int) (uni (r) * (float) maxStep) % maxStep;
+            int dir = uni (r) < 0.5f ? 1 : -1;
+            int t = k + dir * stepN;
+            if (t < 0 || t >= (int) pal.size()) t = k - dir * stepN;
+            t = std::clamp (t, 0, (int) pal.size() - 1);
+            nd = pal[(size_t) t];
+            if (nd == old) nd = pal[(size_t) (k + 1 < (int) pal.size() ? k + 1 : std::max (0, k - 1))];
+        }
+        nd = std::clamp (nd, lo, hi);
+        if (nd == old) nd = old + n <= hi ? old + n : old - n >= lo ? old - n : old;
+        st.degree = nd;
+        st.chroma = 0;
+    }
+    return p;
+}
 }

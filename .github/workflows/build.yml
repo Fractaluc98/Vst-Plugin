@@ -109,6 +109,13 @@ jobs:
             $diff | ForEach-Object { $s = $_.InputObject; if ($s.Length -gt 160) { $s = $s.Substring(0,160) }; Write-Output ($_.SideIndicator + " " + $s) }
             exit 1
           }
+      - name: MIDI-Tests Windows (Information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force -Path midishots | Out-Null
+          & $exe "$PWD/midishots" | Select-String -Pattern "^(OK|FAIL)" | ForEach-Object { $_.Line }
       - name: Skin-Screenshots (Information)
         continue-on-error: true
         shell: pwsh

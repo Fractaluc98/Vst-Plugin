@@ -1171,6 +1171,40 @@ static int runMidiTests()
             check (r.sounding.empty(), "Home DAW-Loop: keine haengenden Noten");
             p.setPlayHead (nullptr);
         }
+        // 16.12.: LEAD im DAW-Loop (8 Takte, Cubase-Cycle), Neustart mit „Neustart bei Taste“ an und aus.
+        // Die Clip-Note überlappt den Loop: Note-On der neuen Runde kommt vor dem Note-Off der alten -> darf nie stumm werden.
+        for (int retrig = 0; retrig <= 1; ++retrig)
+        {
+            FractalKeysProcessor p; p.prepareToPlay (48000.0, 512); p.apvts.getRawParameterValue ("vel100")->store (0.0f);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            setFloat (p, "patRetrig", (float) retrig);
+            setFloat (p, "hostSync", 1.0f);
+            p.dice();
+            TestPlayHead ph; ph.bpm = 145.0; p.setPlayHead (&ph);
+            const int64_t spBeat = (int64_t) std::lround (48000.0 * 60.0 / 145.0);
+            const int64_t loopStart = 960 * spBeat, loopLen = 32 * spBeat;
+            MidiRun r (p);
+            std::vector<int> perLoop;
+            for (int l = 0; l < 12; ++l)
+            {
+                ph.samples = loopStart;
+                r.reset();
+                const int kind = l % 3;
+                if (l == 0)           { r.block ({ on (48) }); ph.samples += 512; }
+                else if (kind == 0)   { r.block ({ off (48), on (48) }); ph.samples += 512; }
+                else if (kind == 1)   { r.block ({ on (48) }); ph.samples += 512; r.block ({ off (48) }); ph.samples += 512; }   // altes Off zu spät
+                else                  { r.block ({ on (48), off (48) }); ph.samples += 512; }
+                while (ph.samples < loopStart + loopLen) { r.block(); ph.samples += 512; }
+                perLoop.push_back (r.ons);
+            }
+            bool alive = perLoop[0] > 8;
+            for (int n : perLoop) alive = alive && n >= perLoop[0] - 2;
+            check (alive, retrig ? "Lead DAW-Loop (Neustart bei Taste): 12 Runden, nie stumm, auch wenn das alte Note-Off zu spaet kommt"
+                                 : "Lead DAW-Loop (Song-Position): 12 Runden, nie stumm, auch wenn das alte Note-Off zu spaet kommt");
+            r.block ({ off (48) }); ph.samples += 512; ph.playing = false; r.block(); r.run (40);
+            check (r.sounding.empty(), "Lead DAW-Loop: nach dem Loslassen keine haengenden Noten");
+            p.setPlayHead (nullptr);
+        }
         // Aus = bisheriges Verhalten: die Taste bestimmt den Grundton
         {
             auto firstNote = [&] (bool home, int key)

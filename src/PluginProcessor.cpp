@@ -7095,7 +7095,9 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             const int nn = e.msg.getNoteNumber();
             bool isHeld = false;
             for (auto& h : held) isHeld = isHeld || h.inNote == nn;
-            if (loopGrace && isHeld && keyOnSample[(size_t) nn] >= loopJumpSample)
+            // (Home-Bass und Neuanschlag ohne Off haben ihre eigene Verrechnung – dort nichts zusätzlich verschlucken)
+            if (loopGrace && isHeld && keyOnSample[(size_t) nn] >= loopJumpSample
+                && homeExtraOn[(size_t) nn] == 0 && retrigLateOff[(size_t) nn] == 0)
             {
                 // Note-Off der alten Runde kommt nach dem Neuanschlag am Loop-Anfang -> ignorieren (beim Stopp nachgeholt)
                 ignoredOff[(size_t) nn] = true;

@@ -7504,6 +7504,7 @@ void FractalKeysProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffe
     }
     // Bypass: Plugin ist stumm, vorher klingende Noten werden beendet
     writeOutput (midi, buffer.getNumSamples(), first, false);
+    if (first) jam.panicInto (midi);   // 17.12.: auch verzögerte / versetzte JAM-Noten (Scatter, Tonsprünge) beenden
 }
 
 // ============================================================================

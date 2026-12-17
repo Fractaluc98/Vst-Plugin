@@ -80,13 +80,14 @@ public:
         work.clear();
         auto push = [this, numSamples, clock] (int64_t when, int type, const juce::MidiMessage& m)
         {
-            if (when < clock + numSamples) work.push_back ({ (int) std::max<int64_t> (0, when - clock), type, m });
-            else if (pending.size() < 4000) pending.push_back ({ when, type, m });
+            const uint32_t q = nextSeq++;
+            if (when < clock + numSamples) work.push_back ({ (int) std::max<int64_t> (0, when - clock), type, m, q });
+            else if (pending.size() < 4000) pending.push_back ({ when, type, m, q });
         };
         // fällige Ereignisse aus früheren Blöcken
         for (size_t i = 0; i < pending.size();)
         {
-            if (pending[i].when < clock + numSamples) { work.push_back ({ (int) std::max<int64_t> (0, pending[i].when - clock), pending[i].type, pending[i].msg }); pending[i] = pending.back(); pending.pop_back(); }
+            if (pending[i].when < clock + numSamples) { work.push_back ({ (int) std::max<int64_t> (0, pending[i].when - clock), pending[i].type, pending[i].msg, pending[i].seq }); pending[i] = pending.back(); pending.pop_back(); }
             else ++i;
         }
         if (killAll)
@@ -129,7 +130,7 @@ public:
                 jMap[(size_t) c][(size_t) n] = -1;
                 push (t + delay, kOff, juce::MidiMessage::noteOff (c + 1, o));
             }
-            else work.push_back ({ meta.samplePosition, kOther, m });
+            else work.push_back ({ meta.samplePosition, kOther, m, nextSeq++ });
         }
 
         // LOOP abspielen
@@ -196,7 +197,7 @@ public:
                 const int v = juce::jlimit (0, 127, (int) std::lround (ccCur * 127.0f));
                 if (v != ccSentVal || ccSentNum != s.ccNum)
                 {
-                    work.push_back ({ i, kOther, juce::MidiMessage::controllerEvent (juce::jlimit (1, 16, channel), juce::jlimit (0, 127, s.ccNum), v) });
+                    work.push_back ({ i, kOther, juce::MidiMessage::controllerEvent (juce::jlimit (1, 16, channel), juce::jlimit (0, 127, s.ccNum), v), nextSeq++ });
                     ccSentVal = v; ccSentNum = s.ccNum;
                 }
             }
@@ -206,7 +207,7 @@ public:
         // ausgeben: zeitlich sortiert, Note-Offs vor Note-Ons; Buchhaltung, damit nichts hängen bleibt
         // 17.12.: stabiles Einfügesortieren statt std::stable_sort (das holt sich im Audio-Thread einen Hilfspuffer vom Heap)
         {
-            auto less = [] (const Ev& a, const Ev& b) { return a.s != b.s ? a.s < b.s : order (a.type) < order (b.type); };
+            auto less = [] (const Ev& a, const Ev& b) { return a.s != b.s ? a.s < b.s : (int32_t) (a.seq - b.seq) < 0; };   // gleiche Zeit: Reihenfolge des Eintreffens
             for (size_t i = 1; i < work.size(); ++i)
             {
                 if (! less (work[i], work[i - 1])) continue;
@@ -249,6 +250,19 @@ public:
             }
         }
         lastBeat = blockEndBeat;
+    }
+
+    // 17.12.: Bypass / Notfall – alles, was JAM noch offen hat, sofort beenden und Wartendes verwerfen.
+    // (Im Bypass läuft processMidi nicht; verzögerte Scatter-Noten kamen sonst nach dem Bypass ohne Note-Off.)
+    void panicInto (juce::MidiBuffer& midi)
+    {
+        for (int c = 0; c < 16; ++c)
+            for (int n = 0; n < 128; ++n)
+                if (cnt[(size_t) c][(size_t) n] > 0) { midi.addEvent (juce::MidiMessage::noteOff (c + 1, n), 0); cnt[(size_t) c][(size_t) n] = 0; }
+        pending.clear(); work.clear();
+        stopLoop (false);
+        loopFlush = false;
+        for (auto& c : jMap) c.fill (-1);
     }
 
     // ------------------------------------------------------------------ Audio (nach dem Instrument)
@@ -318,9 +332,11 @@ public:
 
 private:
     enum { kOn = 0, kOff, kGlitchOff, kGlitchOn, kOther };
-    static int order (int t) { return t == kOff || t == kGlitchOff ? 0 : t == kOther ? 1 : 2; }
-    struct Ev { int s; int type; juce::MidiMessage msg; };
-    struct PEv { int64_t when; int type; juce::MidiMessage msg; };
+    // 17.12.: seq = Reihenfolge des Eintreffens. Bei gleicher Zeit wird danach sortiert (vorher: Note-Off immer vor Note-On).
+    // Sonst landete das Note-Off einer sehr kurzen Note vor ihrem eigenen Note-On, wurde verworfen und die Note blieb hängen.
+    struct Ev { int s; int type; juce::MidiMessage msg; uint32_t seq = 0; };
+    struct PEv { int64_t when; int type; juce::MidiMessage msg; uint32_t seq = 0; };
+    uint32_t nextSeq = 0;
     struct HNote { double on = -1.0, off = -1.0; uint8_t note = 0, vel = 0, ch = 0; };
     struct LNote { double start, len; uint8_t note, vel, ch; };
     struct GlitchAt { int64_t base; double stepSamples; int div; };

@@ -193,6 +193,71 @@ struct DesignGallery : juce::Component
     }
 };
 
+// 17.12.: JAM allein – zufälliger, in sich ausgeglichener Notenstrom (wie ihn writeOutput liefert: Neuanschlag = Off und On an derselben
+// Stelle), verschiedene Blockgrößen, Scatter an. Am Ende darf nichts klingen.
+static int runJamFuzz (bool verbose)
+{
+    int fails = 0;
+    if (std::getenv ("FK_JAMONE") != nullptr)
+    {
+        JamEngine jam; jam.prepare (48000.0); JamSettings js; js.scatter = 0.4f; int64_t clock = 0;
+        for (int b = 0; b < 40; ++b)
+        {
+            juce::MidiBuffer midi;
+            if (b == 2) midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 10);
+            if (b == 10) midi.addEvent (juce::MidiMessage::noteOff (1, 60), 10);
+            jam.processMidi (midi, 512, (double) clock / 20571.0, 20571.0, clock, js, false, 1);
+            for (const auto meta : midi) std::printf ("Block %d Sample %d: %s\n", b, meta.samplePosition, meta.getMessage().getDescription().toRawUTF8());
+            clock += 512;
+        }
+        return 0;
+    }
+    for (uint32_t seed = 1; seed <= 60; ++seed)
+    {
+        JamEngine jam; jam.prepare (48000.0);
+        JamSettings js; js.scatter = 0.2f + 0.2f * (float) (seed % 4);
+        psy::orbit::Rand rnd (seed * 2654435761u);
+        std::array<int, 128> src {}; std::array<int, 128> cnt {};   // src: klingt in der Quelle; cnt: klingt am Ausgang
+        int64_t clock = 0; int dbl = 0;
+        static const int sizes[] = { 1, 16, 64, 128, 256, 441, 512, 1024 };
+        auto block = [&] (bool quiet)
+        {
+            const int n = sizes[rnd.next() % 8];
+            juce::MidiBuffer midi;
+            if (! quiet)
+                for (int k = 0, sPos = 0; k < 3 && sPos < n; ++k)   // Ereignisse in zeitlicher Reihenfolge
+                {
+                    const uint32_t r = rnd.next() % 100;
+                    const int note = 60 + (int) (rnd.next() % 4);
+                    sPos += (int) (rnd.next() % (uint32_t) std::max (1, n / 2));   // auch 0: mehrere Ereignisse an derselben Stelle (sehr kurze Noten)
+                    if (sPos >= n) break;
+                    if (r < 12 && ! src[(size_t) note]) { midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), sPos); src[(size_t) note] = 1; }
+                    else if (r < 24 && src[(size_t) note]) { midi.addEvent (juce::MidiMessage::noteOff (1, note), sPos); src[(size_t) note] = 0; }
+                    else if (r < 34 && src[(size_t) note]) { midi.addEvent (juce::MidiMessage::noteOff (1, note), sPos); midi.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), sPos); }
+                }
+            else
+                for (int note = 0; note < 128; ++note) if (src[(size_t) note]) { midi.addEvent (juce::MidiMessage::noteOff (1, note), 0); src[(size_t) note] = 0; }
+            const bool dbg = std::getenv ("FK_JAMDBG") != nullptr && seed == 1;
+            if (dbg) for (const auto meta : midi) if (meta.getMessage().getNoteNumber() == 60) std::printf ("  ein  %lld %s\n", (long long) clock + meta.samplePosition, meta.getMessage().isNoteOn() ? "ON" : "OFF");
+            jam.processMidi (midi, n, (double) clock / 20571.0, 20571.0, clock, js, false, 1);
+            for (const auto meta : midi)
+            {
+                const auto m = meta.getMessage();
+                if (! m.isNoteOnOrOff()) continue;
+                if (dbg && m.getNoteNumber() == 60) std::printf ("  aus  %lld %s\n", (long long) clock + meta.samplePosition, m.isNoteOn() ? "ON" : "OFF");
+                auto& c = cnt[(size_t) m.getNoteNumber()];
+                if (m.isNoteOn()) { if (c > 0) ++dbl; ++c; } else if (c > 0) --c;
+            }
+            clock += n;
+        };
+        for (int b = 0; b < 4000; ++b) block (false);
+        for (int b = 0; b < 300; ++b) block (true);
+        int hang = 0; for (int c : cnt) hang += c;
+        if (hang != 0 || dbl != 0) { ++fails; if (verbose) std::printf ("      JAM-Fuzz Seed %u: haengend %d, doppelt %d\n", seed, hang, dbl); }
+    }
+    return fails;
+}
+
 static int runJamTests()
 {
     int fails = 0;
@@ -328,6 +393,8 @@ static int runJamTests()
 }
 
 static int runLoopStressQuick();
+static int runJamFuzz (bool);
+static int runHostStress (bool);
 static int runMidiTests()
 {
     int fails = 0;
@@ -1316,6 +1383,9 @@ static int runMidiTests()
                 check (r.sounding.empty(), "ARP: keine haengenden Noten");
             }
         }
+        // 17.12.: JAM-Scatter mit sehr kurzen Noten und Host-Stress (Blockgrößen 1–2048, Tempowechsel, Stop/Start, Bypass, Modulwechsel)
+        check (runJamFuzz (true) == 0, "JAM Scatter: 60 Zufallslaeufe mit sehr kurzen Noten und Neuanschlaegen, nichts bleibt haengen");
+        check (runHostStress (false) == 0, "Host-Stress (7 Module x 12 Laeufe: Blockgroessen 1-2048, Tempo, Stop/Start, Sprung, Bypass, Modul-/Preset-Wechsel): nichts haengt, keine doppelten Noten");
         // 17.12.: DAW-Loop wie in Cubase (Loop-Bereich, Blockgrenzen nicht auf dem Loop-Ende, verschiedene Note-Off-Reihenfolgen)
         check (runLoopStressQuick() == 0, "DAW-Loop wie Cubase (Lead/Bassline, Block geteilt/ungeteilt, 4 Note-Off-Varianten, 8 Runden): nie stumm, nichts haengt");
         // Aus = bisheriges Verhalten: die Taste bestimmt den Grundton
@@ -3111,6 +3181,120 @@ static std::vector<int> runLoopCase (const LoopCase& c, int rounds, int& maxSoun
     return perRound;
 }
 
+// ---------------- 17.12.: Host-Stress – zufällige Blockgrößen, Tempowechsel, Stop/Start, Bypass, Modul- und Preset-Wechsel ----------------
+// Prüft für jedes Musik-Modul: nie zwei Note-Ons derselben Tonhöhe ohne Note-Off dazwischen, keine Velocity 0, kein Ereignis
+// außerhalb des Blocks, am Ende (Taste los, Transport steht) klingt nichts mehr.
+struct StressHead : juce::AudioPlayHead
+{
+    bool playing = true; double bpm = 140.0; double ppq = 0.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p; p.setIsPlaying (playing); p.setBpm (bpm); p.setPpqPosition (ppq); return p;
+    }
+};
+
+static int runHostStress (bool verbose)
+{
+    int fails = 0;
+    const char* modNames[] = { "Lead (Pattern)", "Bassline (Pattern)", "AKKORDE", "AKKORDE + ARP", "STIMMEN", "Noten + ARP", "GEOMETRIE (Auto-Play)" };
+    const int onlyMod = std::getenv ("FK_HS_MOD") ? std::atoi (std::getenv ("FK_HS_MOD")) : -1;
+    const int onlySeed = std::getenv ("FK_HS_SEED") ? std::atoi (std::getenv ("FK_HS_SEED")) : -1;
+    for (int mod = 0; mod < 7; ++mod)
+        for (uint32_t seed = 1; seed <= 12; ++seed)
+        {
+            if ((onlyMod >= 0 && mod != onlyMod) || (onlySeed >= 0 && (int) seed != onlySeed)) continue;
+            auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp;
+            const double sr = (seed % 3 == 0) ? 44100.0 : (seed % 3 == 1) ? 48000.0 : 96000.0;
+            p.prepareToPlay (sr, 2048);
+            setFloat (p, "hostSync", 1.0f);
+            auto setup = [&]
+            {
+                switch (mod)
+                {
+                    case 0: p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.dice(); break;
+                    case 1: p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset ((int) (seed % 40)); break;
+                    case 2: p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression ({ { 6, true }, { 7, false }, { 9, false }, { 11, true } }); p.setParamIndex ("progRhythm", (int) (seed % 9)); break;
+                    case 3: p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression ({ { 6, true }, { 7, false }, { 9, false }, { 11, true } }); p.setParamIndex ("progRhythm", psy::harmony::ArpRhythm); break;
+                    case 4: p.setParamIndex ("module", FractalKeysProcessor::ModVoices); setFloat (p, "voicesOn", 1.0f); break;
+                    case 5: p.setParamIndex ("module", 0); p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 1.0f); break;
+                    default: p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.setParamIndex ("orbCorners", 3 + (int) (seed % 9)); p.setParamIndex ("orbBall", (int) (seed % 3)); p.applyOrbit (true); setFloat (p, "patAuto", 1.0f); break;
+                }
+                if (seed % 4 == 0)   // Modifier LIVE + Scatter
+                {
+                    if (std::getenv ("FK_HS_NOMOD") == nullptr) p.setParamIndex ("modMode", 2);
+                    if (std::getenv ("FK_HS_NOSCATTER") == nullptr) setFloat (p, "jamScatter", 0.4f);
+                }
+                if (seed % 5 == 0) setFloat (p, "genGlide", 0.5f);
+            };
+            setup();
+            StressHead ph; p.setPlayHead (&ph);
+            psy::orbit::Rand rnd (seed * 7919u + (uint32_t) mod * 104729u);
+            std::array<std::array<int, 128>, 16> cnt {};
+            int ons = 0, dbl = 0, vel0 = 0, outside = 0; bool keyDown = false; bool bypass = false;
+            struct Rec { int block; int note; int kind; }; std::vector<Rec> rec; int blockNo = 0;   // kind: 1 on, 0 off, 10+ = Host-Ereignis
+            const int note = mod == 1 ? 42 : 54;
+            auto run = [&] (int n, const std::vector<juce::MidiMessage>& in)
+            {
+                juce::AudioBuffer<float> buf (2, n); juce::MidiBuffer midi;
+                for (auto& m : in) midi.addEvent (m, (int) (rnd.next() % (uint32_t) n));
+                if (bypass) p.processBlockBypassed (buf, midi); else p.processBlock (buf, midi);
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+                    if (meta.samplePosition < 0 || meta.samplePosition >= n) ++outside;
+                    if (! m.isNoteOnOrOff()) continue;
+                    auto& c = cnt[(size_t) (juce::jlimit (1, 16, m.getChannel()) - 1)][(size_t) m.getNoteNumber()];
+                    if (m.isNoteOn()) { ++ons; if (m.getVelocity() == 0) ++vel0; if (c > 0) ++dbl; ++c; }
+                    else if (c > 0) --c;
+                    rec.push_back ({ blockNo, m.getNoteNumber(), m.isNoteOn() ? 1 : 0 });
+                }
+                ++blockNo;
+                if (ph.playing) ph.ppq += (double) n / sr * ph.bpm / 60.0;
+            };
+            static const int sizes[] = { 1, 7, 32, 64, 128, 256, 441, 512, 1024, 2048 };
+            for (int b = 0; b < 1500; ++b)
+            {
+                const int n = sizes[rnd.next() % 10];
+                std::vector<juce::MidiMessage> in;
+                uint32_t ev = rnd.next() % 400;
+                if (const char* sk = std::getenv ("FK_HS_SKIP")) { const std::string list = std::string (",") + sk + ","; if (list.find ("," + std::to_string (ev) + ",") != std::string::npos) ev = 399; }
+                if (! keyDown && (b == 2 || ev < 6)) { in.push_back (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100)); keyDown = true; }
+                else if (keyDown && ev < 3) { in.push_back (juce::MidiMessage::noteOff (1, note)); keyDown = false; }
+                else if (ev == 10) ph.bpm = 90.0 + (double) (rnd.next() % 110);            // Tempowechsel
+                else if (ev == 11) ph.playing = ! ph.playing;                             // Stop / Start
+                else if (ev == 12) ph.ppq = (double) (rnd.next() % 64) * 4.0;             // Sprung im Song
+                else if (ev == 13) bypass = ! bypass;                                     // Bypass
+                else if (ev == 14 && mod <= 1) p.dice();                                  // neues Pattern während der Wiedergabe
+                else if (ev == 15) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); }   // Modulwechsel …
+                else if (ev == 16) setup();                                               // … und zurück
+                else if (ev == 17) in.push_back (juce::MidiMessage::allNotesOff (1));
+                else if (ev == 18) p.setParamIndex ("octShift", (int) (rnd.next() % 5) - 2);          // Master Oktave bewegen
+                if (ev >= 10 && ev <= 18) rec.push_back ({ blockNo, -1, (int) ev + (ev == 13 ? (bypass ? 100 : 200) : 0) });
+                run (n, in);
+            }
+            const int endBlock = blockNo;
+            bypass = false; ph.playing = false; p.setParamIndex ("octShift", 0);
+            run (512, { juce::MidiMessage::noteOff (1, note) });
+            for (int i = 0; i < 600; ++i) run (512, {});
+            int hang = 0; for (auto& row : cnt) for (int c : row) hang += c;
+            if (hang > 0 && std::getenv ("FK_HS_WHICH") != nullptr)
+                for (int c = 0; c < 16; ++c) for (int n = 0; n < 128; ++n) if (cnt[(size_t) c][(size_t) n] > 0)
+                {
+                    std::printf ("      haengt: Kanal %d Note %d (Ende der Zufallsphase bei Block %d)\n      ", c + 1, n, endBlock);
+                    int lastOn = 0; for (auto& r : rec) if (r.note == n && r.kind == 1) lastOn = r.block;
+                    for (auto& r : rec) if (r.block >= lastOn - 60 && (r.note == n || r.note < 0)) std::printf ("[%d:%s%d] ", r.block, r.note < 0 ? "EV" : r.kind ? "ON" : "OFF", r.note < 0 ? r.kind : 0);
+                    std::printf ("\n");
+                }
+            const bool ok = hang == 0 && dbl == 0 && vel0 == 0 && outside == 0;   // (0 Noten ist erlaubt: der Zufall kann die Wiedergabe früh anhalten)
+            if (! ok || verbose)
+                std::printf ("%s  Host-Stress %s, Seed %u: %d Noten, haengend %d, doppelt %d, Velocity 0: %d, ausserhalb Block %d\n",
+                             ok ? "      " : "FAIL  ", modNames[mod], seed, ons, hang, dbl, vel0, outside);
+            if (! ok) ++fails;
+            p.setPlayHead (nullptr);
+        }
+    return fails;
+}
+
 // 17.12.: Probe – was spielt der ARP auf der Akkordseite / im Noten-Modus mit Standard-Einstellungen? (Anteil Töne in der Skala)
 static int runArpProbe()
 {
@@ -3258,6 +3442,8 @@ int main (int argc, char** argv)
         return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "--arpprobe") return runArpProbe();
+    if (argc > 1 && juce::String (argv[1]) == "--jamfuzz") { const int f = runJamFuzz (true); std::printf ("JAM-Fuzz: %d von 60 Seeds mit Fehler\n", f); return f == 0 ? 0 : 1; }
+    if (argc > 1 && juce::String (argv[1]) == "--hoststress") { const int f = runHostStress (true); std::printf ("Host-Stress: %d Fehler\n", f); return f == 0 ? 0 : 1; }
     if (argc > 1 && juce::String (argv[1]) == "--loopstress") return runLoopStress() == 0 ? 0 : 1;
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();

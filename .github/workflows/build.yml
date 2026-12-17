@@ -74,6 +74,24 @@ jobs:
           name: FractalKeys-Mac
           path: FractalKeys-Mac.zip
 
+  # 17.12.: alle Kern-Tests (tests/*.cpp, reines C++ ohne JUCE) – liefen bisher nur von Hand
+  unit-tests:
+    name: Kern-Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Alle Tests bauen und ausführen
+        run: |
+          mkdir -p ut; fail=0; n=0
+          for t in tests/*.cpp; do
+            b=$(basename "$t" .cpp); n=$((n+1))
+            if ! g++ -std=c++17 -O1 -Isrc -Isrc/core "$t" -o "ut/$b" 2> "ut/$b.build"; then echo "BUILD-FEHLER $b"; head -5 "ut/$b.build"; fail=1; continue; fi
+            if ! "ut/$b" > "ut/$b.out" 2>&1; then echo "FEHLER $b"; tail -5 "ut/$b.out"; fail=1; else echo "OK $b"; fi
+          done
+          echo "$n Tests"; exit $fail
+
   windows-checks:
     name: Windows-Pruefung (REGDUMP-Vergleich, Plattform, Messbank)
     runs-on: windows-latest

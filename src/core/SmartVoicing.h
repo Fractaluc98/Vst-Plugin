@@ -92,7 +92,7 @@ inline std::vector<Voicing> plan (const std::vector<std::vector<int>>& chords, c
     for (size_t i = 0; i < n; ++i) { cand[i] = detail::candidates (chords[i], chords[i].empty() ? 0 : chords[i][0]); if (cand[i].empty()) return result; }
     // Schleife: zwei Runden hintereinander planen, die Lagen der zweiten Runde nehmen (Übergang letzter -> erster zählt)
     const size_t total = n == 1 ? 1 : 2 * n;
-    std::vector<std::vector<long>> cost (total);
+    std::vector<std::vector<int64_t>> cost (total);   // 17.12.: int64_t statt long (long hat unter Windows nur 32 Bit; 1L << 50 war dort ungültig -> Voicing ohne Wirkung)
     std::vector<std::vector<int>> from (total);
     for (size_t t = 0; t < total; ++t)
     {
@@ -101,13 +101,13 @@ inline std::vector<Voicing> plan (const std::vector<std::vector<int>>& chords, c
         cost[t].assign (cs.size(), 0); from[t].assign (cs.size(), -1);
         for (size_t j = 0; j < cs.size(); ++j)
         {
-            const long st = detail::staticCost (cs[j], root, s);
+            const int64_t st = detail::staticCost (cs[j], root, s);
             if (t == 0) { cost[t][j] = st; continue; }
             const auto& ps = cand[(t - 1) % n];
-            long best = 1L << 50; int arg = 0;
+            int64_t best = (int64_t) 1 << 50; int arg = 0;
             for (size_t i = 0; i < ps.size(); ++i)
             {
-                const long c = cost[t - 1][i] + detail::transitionCost (ps[i], cs[j], s);
+                const int64_t c = cost[t - 1][i] + detail::transitionCost (ps[i], cs[j], s);
                 if (c < best) { best = c; arg = (int) i; }
             }
             cost[t][j] = best + st; from[t][j] = arg;
@@ -134,7 +134,7 @@ inline Voicing chooseNext (const int* pcs, int n, const int* prev, int prevN, co
     Voicing pv; pv.count = std::min (prevN, kMaxTones);
     for (int i = 0; i < pv.count; ++i) pv.n[(size_t) i] = prev[i];
     std::sort (pv.n.begin(), pv.n.begin() + pv.count);
-    long bestCost = 1L << 50;
+    int64_t bestCost = (int64_t) 1 << 50;   // 17.12.: siehe plan()
     for (int inv = 0; inv < n; ++inv)
         for (int base = 36; base <= 72; base += 12)
             for (int drop = 0; drop < (n >= 4 ? 2 : 1); ++drop)
@@ -150,7 +150,7 @@ inline Voicing chooseNext (const int* pcs, int n, const int* prev, int prevN, co
                 }
                 if (drop == 1) { v.n[(size_t) n - 2] -= 12; std::sort (v.n.begin(), v.n.begin() + n); }
                 if (v.n[0] < 28 || v.n[(size_t) n - 1] > 96) continue;
-                long c = detail::staticCost (v, pcs[0], s);
+                int64_t c = detail::staticCost (v, pcs[0], s);
                 if (pv.count > 0) c += detail::transitionCost (pv, v, s);
                 if (c < bestCost) { bestCost = c; best = v; }
             }

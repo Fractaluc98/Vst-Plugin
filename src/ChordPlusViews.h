@@ -117,7 +117,7 @@ private:
         const int idx = std::max (0, proc.playingChord.load());
         const auto now = proc.voicingPreview (idx);
         int h = idx * 131 + proc.progVersion.load() * 7;
-        for (int n : now) h = h * 31 + n;
+        for (int n : now) h = (int) ((uint32_t) h * 31u + (uint32_t) (n));
         if (h != lastHash) { lastHash = h; repaint(); }
     }
     FractalKeysProcessor& proc;

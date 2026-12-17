@@ -1,4 +1,7 @@
 #pragma once
+#include <initializer_list>
+#include <stdexcept>
+#include <array>
 // Step-Arpeggiator: bis zu 16 Steps, jeder mit eigener Aktion, eigenem Tempo,
 // eigener Chance und Oktave. Dazu Wiederholungen, Versatz, Transponieren (Shift/Range),
 // globale Chance und Gate. Plattformunabhängig, im Audio-Thread und beim MIDI-Export nutzbar.
@@ -53,9 +56,36 @@ struct ArpSettings
     ArpStepDef steps[kMaxArpSteps];
 };
 
+// 17.12.: Notenliste mit festem Speicher (kein Heap) – der Arp wird im Audio-Thread für jeden Step aufgerufen.
+// Gleiche Bedienung wie std::vector<int> für alles, was hier gebraucht wird.
+struct NoteList
+{
+    static constexpr int kCap = 128;
+    std::array<int, kCap> v {};
+    int n = 0;
+    NoteList() = default;
+    NoteList (std::initializer_list<int> init) { for (int x : init) push_back (x); }
+    void push_back (int x) { if (n < kCap) v[(size_t) n++] = x; }
+    bool empty() const { return n == 0; }
+    size_t size() const { return (size_t) n; }
+    void resize (size_t k) { n = (int) std::min<size_t> (k, (size_t) n); }   // nur kürzen
+    void clear() { n = 0; }
+    int* begin() { return v.data(); }
+    int* end() { return v.data() + n; }
+    const int* begin() const { return v.data(); }
+    const int* end() const { return v.data() + n; }
+    int at (size_t i) const { if (i >= (size_t) n) throw std::out_of_range ("NoteList"); return v[i]; }
+    int operator[] (size_t i) const { return v[i]; }
+    int front() const { return v[0]; }
+    int back() const { return v[(size_t) (n - 1)]; }
+    bool operator== (const NoteList& o) const { return n == o.n && std::equal (begin(), end(), o.begin()); }
+    bool operator!= (const NoteList& o) const { return ! (*this == o); }
+    operator std::vector<int>() const { return std::vector<int> (begin(), end()); }
+};
+
 struct ArpEvent
 {
-    std::vector<int> notes;      // leer = Pause
+    NoteList notes;              // leer = Pause
     double lengthBeats = 0.25;   // bis zum nächsten Step
     double gateBeats = 0.125;    // wie lang die Noten klingen
     bool tie = false;            // vorige Noten weiterklingen lassen
@@ -102,7 +132,7 @@ public:
             };
             std::uniform_real_distribution<float> uni (0.0f, 1.0f);
             const auto action = (ArpAction) st.action;
-            std::vector<int> notes;
+            NoteList notes;
             switch (action)
             {
                 case ArpAction::Next:   advance (1);  notes.push_back (pool[(size_t) ptr]); break;

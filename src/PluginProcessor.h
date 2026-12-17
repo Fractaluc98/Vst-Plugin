@@ -162,6 +162,7 @@ public:
     int leadVaryVersion = -1;
     // Akkordfolge & Muster (Seite ARP & AKKORDE)
     std::vector<psy::Chord> getProgression() const;
+    void fillProgression (std::vector<psy::Chord>& out) const;   // 17.12.: ohne neue Speicheranforderung
     void setProgression (const std::vector<psy::Chord>& prog);
     void setProgressionRt (const std::vector<psy::Chord>& prog);
     juce::String progressionString() const;

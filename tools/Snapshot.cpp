@@ -2717,9 +2717,26 @@ static int runHoertest (const juce::String& dirName)
 // Nur Messung, ändert nichts am Plugin. Zählt Allokationen über einen globalen operator new (nur in diesem Werkzeug).
 static std::atomic<bool> gCountAllocs { false };
 static std::atomic<long long> gAllocs { 0 };
+// 17.12.: FK_ALLOCTRACE=1 (nur Linux) schreibt für jede gezählte Speicheranforderung die Aufrufstelle nach stderr
+#if defined (__linux__)
+ #include <execinfo.h>
+ static std::atomic<bool> gTraceAllocs { false };
+ static thread_local bool gInTrace = false;
+ static void traceAlloc()
+ {
+     if (! gTraceAllocs.load (std::memory_order_relaxed) || gInTrace) return;
+     gInTrace = true;
+     void* bt[12]; const int n = backtrace (bt, 12);
+     backtrace_symbols_fd (bt, n, 2);
+     static const char sep[] = "----\n"; (void) ! write (2, sep, sizeof (sep) - 1);
+     gInTrace = false;
+ }
+#else
+ static void traceAlloc() {}
+#endif
 void* operator new (std::size_t n)
 {
-    if (gCountAllocs.load (std::memory_order_relaxed)) gAllocs.fetch_add (1, std::memory_order_relaxed);
+    if (gCountAllocs.load (std::memory_order_relaxed)) { gAllocs.fetch_add (1, std::memory_order_relaxed); traceAlloc(); }
     if (void* p = std::malloc (n == 0 ? 1 : n)) return p;
     throw std::bad_alloc();
 }
@@ -2733,6 +2750,19 @@ void* operator new[] (std::size_t n)
 }
 void operator delete[] (void* p) noexcept { std::free (p); }
 void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+// 17.12.: auch die nothrow-Varianten zählen (std::stable_sort holt seinen Hilfspuffer darüber – wurde bisher nicht gezählt)
+void* operator new (std::size_t n, const std::nothrow_t&) noexcept
+{
+    if (gCountAllocs.load (std::memory_order_relaxed)) { gAllocs.fetch_add (1, std::memory_order_relaxed); traceAlloc(); }
+    return std::malloc (n == 0 ? 1 : n);
+}
+void* operator new[] (std::size_t n, const std::nothrow_t&) noexcept
+{
+    if (gCountAllocs.load (std::memory_order_relaxed)) { gAllocs.fetch_add (1, std::memory_order_relaxed); traceAlloc(); }
+    return std::malloc (n == 0 ? 1 : n);
+}
+void operator delete (void* p, const std::nothrow_t&) noexcept { std::free (p); }
+void operator delete[] (void* p, const std::nothrow_t&) noexcept { std::free (p); }
 
 static int runBench()
 {
@@ -2772,6 +2802,12 @@ static int runBench()
         { "MELODIE Kombination (gespielt)", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog); }, playing },
         { "MELODIE intelligent, Verwandeln + Mut (gespielt)", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModMelody); p.setParamIndex ("meInMode", 2); p.setProgression (prog);
               setFloat (p, "meIntel", 1.0f); p.setParamIndex ("meProfile", 2); setFloat (p, "meCourage", 0.6f); }, playing },
+        { "GEOMETRIE (Fuenfeck + Dreieck + Ball), Auto-Play", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+              p.setParamIndex ("orbCorners2", 3); p.setParamIndex ("orbBall", 1); p.applyOrbit (false); setFloat (p, "patAuto", 1.0f); }, [] (int) { return std::vector<juce::MidiMessage>(); } },
+        { "Lead + MIDI-Modifier LIVE + Scatter", [] (FractalKeysProcessor& p) { p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.dice();
+              p.setParamIndex ("modMode", 2); setFloat (p, "jamScatter", 0.5f); }, held (55) },
+        { "AKKORDE mit Folge, Voicing Intelligent", [prog] (FractalKeysProcessor& p) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); p.setProgression (prog);
+              p.setParamIndex ("progVoicing", psy::chordplus::VSmart); }, held (54) },
         { "Bassline + ZUSAMMENSPIEL (Akkordfolge, Energie) + 2 LFOs", [prog] (FractalKeysProcessor& p) {
               p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 1); p.loadBassPreset (0); p.setProgression (prog);
               setFloat (p, "relChord", 1.0f); p.setParamIndex ("relEnergy", 1);
@@ -2779,10 +2815,16 @@ static int runBench()
     };
     std::printf ("BENCH: %d Bloecke a %d Samples bei %.0f Hz (Blockdauer %.2f ms), Host laeuft mit 140 BPM\n", blocks, bs, sr, blockMs);
     std::printf ("BENCH: %-55s %9s %9s %9s %8s %10s %10s\n", "Szenario", "Mittel us", "99% us", "Max us", "CPU %", "Alloc/Bl.", "Alloc max");
+    const char* traceName = std::getenv ("FK_ALLOCTRACE");   // Teil des Szenario-Namens: Aufrufstellen der Speicheranforderungen ausgeben
     for (auto& s : sc)
     {
-        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& p = *procPtr; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
         p.prepareToPlay (sr, bs);
+       #if defined (__linux__)
+        const bool traceThis = traceName != nullptr && std::string (s.name).find (traceName) != std::string::npos;
+       #else
+        const bool traceThis = false; (void) traceName;
+       #endif
         TestPlayHead ph; ph.bpm = 140.0; ph.sr = sr; p.setPlayHead (&ph);
         s.setup (p);
         juce::AudioBuffer<float> buf (2, bs);
@@ -2793,11 +2835,17 @@ static int runBench()
             juce::MidiBuffer midi;
             for (auto& m : s.midi (b)) midi.addEvent (m, 0);
             gAllocs = 0;
+           #if defined (__linux__)
+            gTraceAllocs = traceThis && b >= 10;
+           #endif
             gCountAllocs = true;
             const auto t0 = std::chrono::high_resolution_clock::now();
             p.processBlock (buf, midi);
             const auto t1 = std::chrono::high_resolution_clock::now();
             gCountAllocs = false;
+           #if defined (__linux__)
+            gTraceAllocs = false;
+           #endif
             if (b >= 10)   // Einschwingen nicht mitzählen
             {
                 t.push_back (std::chrono::duration<double, std::micro> (t1 - t0).count());

@@ -28,7 +28,7 @@ struct Setup { Key key; hctx::Context hc; };
 static Setup makeSetup (int root, int scale, const std::vector<Chord>& prog)
 {
     Setup s; s.key.root = root; s.key.scale = scale;
-    std::array<int, 16> packed {}; std::array<double, 16> lens {};
+    std::array<int, 64> packed {}; std::array<double, 64> lens {};
     for (size_t i = 0; i < prog.size(); ++i) packed[i] = prog[i].pack();
     const int m = chordplus::computeLens (prog, chordplus::LenSettings {}, 0, lens);
     hctx::build (s.hc, packed, (int) prog.size(), lens, m, s.key, 0, 1);

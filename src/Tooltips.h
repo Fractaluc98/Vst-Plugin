@@ -66,7 +66,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "genStaccato",  "Links lange, rechts kurze, knackige Noten." },
         { "genDensity",   "Links mehr Pausen, rechts mehr Noten." },
         { "patRate",      "Notenwert pro Step; T = Triole." },
-        { "expEvolve",    "VARIATIONEN an: Spätere Wiederholungen bekommen andere Töne – live beim Halten der Taste genauso wie im MIDI-Clip. In der Pianoroll bernsteinfarben umrandet, die Zahl sagt, in welcher Wiederholung. Aus: live und Clip spielen genau die Pianoroll." },
+        { "expEvolve",    "VARIATIONEN an: Spätere Wiederholungen bekommen andere Töne – live genauso wie im MIDI-Clip, in der Pianoroll bernsteinfarben umrandet. Aus: live und Clip spielen genau die Pianoroll." },
         { "liveEvolve",   "Beim Spielen laufen 8 Varianten nacheinander." },
         { "bassHome",     "An: Die Bassline spielt immer genau die Pianoroll, die Taste startet und stoppt nur. Aus: Die Taste bestimmt den Grundton." },
         { "patAuto",      "Spielt das Pattern mit dem Song, ohne dass eine Taste gehalten wird." },

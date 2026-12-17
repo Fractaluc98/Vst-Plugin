@@ -29,7 +29,7 @@ static melody::Context legacyContext (const std::vector<Chord>& prog, const chor
     *cp = -1; *np = -1;
     const int n = (int) prog.size();
     if (n <= 0) return ctx;
-    std::array<double, 16> lens {};
+    std::array<double, 64> lens {};
     const int m = chordplus::computeLens (prog, ls, 0, lens);
     double total = 0.0;
     for (int i = 0; i < m; ++i) total += lens[(size_t) i];
@@ -55,9 +55,9 @@ static melody::Context legacyContext (const std::vector<Chord>& prog, const chor
 
 static void buildFrom (hctx::Context& out, const std::vector<Chord>& prog, const chordplus::LenSettings& ls, const Key& key, int kick)
 {
-    std::array<int, 16> packed {};
+    std::array<int, 64> packed {};
     for (size_t i = 0; i < prog.size() && i < 16; ++i) packed[i] = prog[i].pack();
-    std::array<double, 16> lens {};
+    std::array<double, 64> lens {};
     const int m = prog.empty() ? 0 : chordplus::computeLens (prog, ls, 0, lens);
     const int n = (int) std::min<size_t> (16, prog.size());
     hctx::build (out, packed, n, lens, m, key, kick, hctx::signatureOf (packed, n, lens, m, key.root, key.scale, kick));
@@ -111,7 +111,7 @@ int main()
     }
     // ---- 2) Bau und Abfrage ohne Speicheranforderung ----
     {
-        std::array<int, 16> packed {}; std::array<double, 16> lens {};
+        std::array<int, 64> packed {}; std::array<double, 64> lens {};
         for (int i = 0; i < 4; ++i) { Chord c; c.root = i * 3; packed[(size_t) i] = c.pack(); lens[(size_t) i] = 4.0; }
         Key key; key.root = 6; key.scale = 1;
         auto* hc = new hctx::Context();
@@ -164,7 +164,7 @@ int main()
         hctx::Context c;
         for (int k = 0; k < 20000; ++k)
         {
-            std::array<int, 16> packed {}; std::array<double, 16> lens {};
+            std::array<int, 64> packed {}; std::array<double, 64> lens {};
             const int n = 1 + k % 16;
             for (int i = 0; i < n; ++i) { packed[(size_t) i] = Chord { i, false }.pack(); lens[(size_t) i] = 4.0; }
             Key key; hctx::build (c, packed, n, lens, n, key, 0, (uint64_t) k);

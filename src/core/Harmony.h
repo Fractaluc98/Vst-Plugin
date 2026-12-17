@@ -440,9 +440,11 @@ inline std::vector<Hit> hits (int rhythm, double lenBeats, int voices, uint32_t 
             break;
         case RSkank:        // Reggae: kurzer Akkord auf 2 und 4
             for (int i = 0; i < sixteenths; ++i) if (i % 8 == 4) out.push_back ({ i * 0.25, 0.3, -1, 0.9f });
+            if (out.empty()) out.push_back ({ std::min (0.5, lenBeats * 0.5), 0.3, -1, 0.9f });   // 17.12.: Akkord kürzer als 2 Beats blieb stumm -> Skank auf dem Offbeat
             break;
         case RSkankDouble:  // doppelter Skank: 2, 2+, 4, 4+
             for (int i = 0; i < sixteenths; ++i) if (i % 8 == 4 || i % 8 == 6) out.push_back ({ i * 0.25, 0.22, -1, i % 8 == 4 ? 0.9f : 0.7f });
+            if (out.empty()) out.push_back ({ std::min (0.5, lenBeats * 0.5), 0.22, -1, 0.9f });   // 17.12.: kurzer Akkord blieb stumm
             break;
         case RCallStab:     // Frage & Antwort: ein kurzer Stab am Anfang des Akkords, danach Stille
             out.push_back ({ 0.0, std::min (1.5, lenBeats), -1, 1.0f });

@@ -520,8 +520,8 @@ private:
         // Regler geändert -> Phrase neu berechnen (GUI-Thread), damit „Taste halten“ und Export immer aktuell sind
         int h = 17;
         for (auto* id : { "gsRoot", "gsSteps", "gsRate", "gsOct", "gsCombine", "gsRhythm", "gsMirror", "gsSnap", "gsMelEng", "root", "scale" })
-            h = h * 31 + proc.param (id);
-        h = h * 31 + (int) std::lround (proc.value ("gsGate") * 1000.0f);
+            h = (int) ((uint32_t) h * 31u + (uint32_t) (proc.param (id)));
+        h = (int) ((uint32_t) h * 31u + (uint32_t) ((int) std::lround (proc.value ("gsGate") * 1000.0f)));
         if (h != lastHash)
         {
             const bool first = lastHash == 0;

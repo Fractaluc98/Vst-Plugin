@@ -44,10 +44,11 @@ inline int popCount (int m) { int c = 0; for (int i = 0; i < 5; ++i) c += (m >> 
 // rotate verschiebt die Auswahl (z. B. per LFO), sparseProb = Wahrscheinlichkeit pro Stimme im Modus "Sparsam".
 inline int activeMask (int mode, long long seg, int maxActive, int enabled, uint32_t seed, int rotate = 0, float sparseProb = 0.4f)
 {
-    std::vector<int> en;
-    for (int i = 0; i < 5; ++i) if ((enabled >> i) & 1) en.push_back (i);
-    if (en.empty()) return 0;
-    const int n = (int) en.size();
+    // 17.12.: feste Felder statt std::vector (wird im Audio-Thread für jeden Step aufgerufen – keine Speicheranforderung)
+    std::array<int, 5> en {};
+    int n = 0;
+    for (int i = 0; i < 5; ++i) if ((enabled >> i) & 1) en[(size_t) n++] = i;
+    if (n == 0) return 0;
     maxActive = std::clamp (maxActive, 1, 5);
     const uint32_t s = seed ^ (uint32_t) (seg * 2654435761LL);
     auto at = [&] (long long k) { return en[(size_t) (((k % n) + n) % n)]; };
@@ -61,10 +62,10 @@ inline int activeMask (int mode, long long seg, int maxActive, int enabled, uint
             break;
         case RandomVoice:                            // zufällige Auswahl, aber pro Abschnitt fest
         {
-            std::vector<int> order = en;
+            std::array<int, 5> order = en;
             std::mt19937 r (s);
-            std::shuffle (order.begin(), order.end(), r);
-            for (int v : order) add (v);
+            std::shuffle (order.begin(), order.begin() + n, r);
+            for (int k = 0; k < n; ++k) add (order[(size_t) k]);
             break;
         }
         case Sequential:                             // ein Fenster wandert durch die Stimmen

@@ -204,8 +204,18 @@ public:
         else ccSentVal = -1;
 
         // ausgeben: zeitlich sortiert, Note-Offs vor Note-Ons; Buchhaltung, damit nichts hängen bleibt
-        std::stable_sort (work.begin(), work.end(), [] (const Ev& a, const Ev& b)
-                          { return a.s != b.s ? a.s < b.s : order (a.type) < order (b.type); });
+        // 17.12.: stabiles Einfügesortieren statt std::stable_sort (das holt sich im Audio-Thread einen Hilfspuffer vom Heap)
+        {
+            auto less = [] (const Ev& a, const Ev& b) { return a.s != b.s ? a.s < b.s : order (a.type) < order (b.type); };
+            for (size_t i = 1; i < work.size(); ++i)
+            {
+                if (! less (work[i], work[i - 1])) continue;
+                Ev x = std::move (work[i]);
+                size_t j = i;
+                while (j > 0 && less (x, work[j - 1])) { work[j] = std::move (work[j - 1]); --j; }
+                work[j] = std::move (x);
+            }
+        }
         midi.clear();
         const int last = std::max (0, numSamples - 1);
         if (killAll || loopFlush)

@@ -715,6 +715,8 @@ FractalKeysProcessor::FractalKeysProcessor()
     gModDepth = apvts.getRawParameterValue ("modDepthAll");
     gModSlew = apvts.getRawParameterValue ("modSlew");
     inEvents.reserve (512);
+    outEvents.reserve (2048);   // 17.12.: wuchs sonst im Audio-Thread
+    lastArpNotes.reserve (psy::NoteList::kCap);
     for (auto& r : gRun) r = true;
     for (auto& b : gPassBase) b = 0;
     lastLfoCC.fill (-1);
@@ -1748,7 +1750,10 @@ juce::String FractalKeysProcessor::arpRandomize()
 // ================= Beziehungs-Engine (Stufe 1) =================
 int FractalKeysProcessor::progRootAtBeat (double beat) const
 {
-    const auto prog = getProgression();
+    // 17.12.: wird im Audio-Thread für jeden Bass-Step aufgerufen – Puffer pro Thread einmal anlegen statt bei jedem Aufruf
+    static thread_local std::vector<Chord> prog;
+    if (prog.capacity() < (size_t) maxProg) prog.reserve ((size_t) maxProg);
+    fillProgression (prog);
     if (prog.empty()) return -1;
     std::array<double, maxProg> lens {};
     const int n = psy::chordplus::computeLens (prog, lenSettings(), 0, lens);
@@ -2084,6 +2089,14 @@ juce::String FractalKeysProcessor::glitch (bool remove, const std::vector<int>& 
 std::vector<Chord> FractalKeysProcessor::getProgression() const
 {
     std::vector<Chord> out;
+    fillProgression (out);
+    return out;
+}
+
+// wie getProgression(), aber in einen vorhandenen Puffer (17.12.: keine Speicheranforderung, wenn der Puffer schon groß genug ist)
+void FractalKeysProcessor::fillProgression (std::vector<Chord>& out) const
+{
+    out.clear();
     const int n = juce::jlimit (0, maxProg, progLen.load());
     for (int i = 0; i < n; ++i)
     {
@@ -2092,7 +2105,6 @@ std::vector<Chord> FractalKeysProcessor::getProgression() const
         for (int j = 0; j < c.nNotes; ++j) c.notes[(size_t) j] = (int8_t) progNoteData[(size_t) i][(size_t) j].load();
         out.push_back (c);
     }
-    return out;
 }
 
 // Audio-Thread-sicher (ohne ValueTree): nur die Atomics
@@ -2972,13 +2984,13 @@ std::vector<int> FractalKeysProcessor::kosmosPool (const std::vector<HeldKey>& k
 int FractalKeysProcessor::kosmosHash (const std::vector<int>& pool) const
 {
     int h = 23;
-    for (int n : pool) h = h * 31 + n;
-    for (auto* id : { "mzDir", "mzFig", "mzRhy", "mzLen" }) h = h * 31 + param (id);
-    for (auto* id : { "mzChaos", "mzEvo", "mzDens" }) h = h * 31 + juce::roundToInt (value (id) * 100.0f);
+    for (int n : pool) h = (int) ((uint32_t) h * 31u + (uint32_t) (n));
+    for (auto* id : { "mzDir", "mzFig", "mzRhy", "mzLen" }) h = (int) ((uint32_t) h * 31u + (uint32_t) (param (id)));
+    for (auto* id : { "mzChaos", "mzEvo", "mzDens" }) h = (int) ((uint32_t) h * 31u + (uint32_t) (juce::roundToInt (value (id) * 100.0f)));
     if (geometryActive())
     {
-        for (auto* id : { "geoForm", "geoSym", "mzOct", "scale", "root" }) h = h * 31 + param (id);
-        for (auto* id : { "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" }) h = h * 31 + juce::roundToInt (value (id) * 200.0f);
+        for (auto* id : { "geoForm", "geoSym", "mzOct", "scale", "root" }) h = (int) ((uint32_t) h * 31u + (uint32_t) (param (id)));
+        for (auto* id : { "geoRot", "geoExp", "geoDist", "geoCplx", "geoEvo" }) h = (int) ((uint32_t) h * 31u + (uint32_t) (juce::roundToInt (value (id) * 200.0f)));
     }
     return h ^ (int) kzSeed.load();
 }
@@ -3127,9 +3139,9 @@ int FractalKeysProcessor::helixHash() const
 {
     int h = 17;
     for (auto* id : { "helixMode", "helixDir", "helixOct", "helixInt", "helixRate", "helixRateB", "helixOctA", "helixOctB", "helixIntB", "scale", "root" })
-        h = h * 31 + param (id);
+        h = (int) ((uint32_t) h * 31u + (uint32_t) (param (id)));
     for (auto* id : { "helixProb", "helixRep", "helixDens", "helixGate", "helixSwing", "helixVel", "helixRProb" })
-        h = h * 31 + juce::roundToInt (value (id) * 100.0f);
+        h = (int) ((uint32_t) h * 31u + (uint32_t) (juce::roundToInt (value (id) * 100.0f)));
     return h ^ (int) hSeed.load();
 }
 
@@ -5358,6 +5370,20 @@ juce::String FractalKeysProcessor::loadUserPreset (const juce::File& file)
 // ============================================================================
 //  Audio-Thread: MIDI-Verarbeitung
 // ============================================================================
+// Stabiles Sortieren ohne Speicheranforderung (Audio-Thread). Die Listen sind kurz und fast immer schon sortiert.
+template <typename Vec, typename Less>
+static void stableInsertionSort (Vec& v, Less less)
+{
+    for (size_t i = 1; i < v.size(); ++i)
+    {
+        if (! less (v[i], v[i - 1])) continue;
+        auto x = std::move (v[i]);
+        size_t j = i;
+        while (j > 0 && less (x, v[j - 1])) { v[j] = std::move (v[j - 1]); --j; }
+        v[j] = std::move (x);
+    }
+}
+
 const std::vector<FractalKeysProcessor::HeldKey>& FractalKeysProcessor::activeKeys() const
 {
     if (! held.empty()) return held;
@@ -6490,7 +6516,7 @@ void FractalKeysProcessor::runArp (double beatFrom, double beatTo, int sampleFro
                 if (sw < 1.0) seqNoteOn (n, v, ev.gateBeats * noteLengthFactor() * spb, smp, channel);
                 else pendingOns.push_back ({ n, v, ev.gateBeats * noteLengthFactor() * spb, sampleClock + smp + (int64_t) sw });
             }
-            if (! ev.notes.empty()) lastArpNotes = ev.notes;
+            if (! ev.notes.empty()) lastArpNotes.assign (ev.notes.begin(), ev.notes.end());   // 17.12.: ohne neue Speicheranforderung (Platz ist reserviert)
         }
         arpNextBeat += ev.lengthBeats;
     }
@@ -7127,8 +7153,10 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // und Generator/Stimmen bleiben stumm, bis die nächste Note kommt.
     {
         auto rank = [] (const juce::MidiMessage& m) { return (m.isAllNotesOff() || m.isAllSoundOff()) ? 0 : m.isNoteOff() ? 1 : m.isNoteOn() ? 2 : 3; };
-        std::stable_sort (in.begin(), in.end(), [&] (const auto& a, const auto& b)
-                          { return a.sample != b.sample ? a.sample < b.sample : rank (a.msg) < rank (b.msg); });
+        // 17.12.: std::stable_sort holt sich bei jedem Aufruf einen Hilfspuffer vom Heap (Speicheranforderung im Audio-Thread)
+        // -> stabiles Einfügesortieren ohne Speicher; pro Block sind es nur wenige Ereignisse
+        stableInsertionSort (in, [&] (const auto& a, const auto& b)
+                             { return a.sample != b.sample ? a.sample < b.sample : rank (a.msg) < rank (b.msg); });
     }
 
     int pos = 0;
@@ -7254,9 +7282,8 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     sampleClock += numSamples;
 
     // --- Ausgabe ---
-    std::stable_sort (outEvents.begin(), outEvents.end(),
-                      [] (const OutEvent& a, const OutEvent& b)
-                      { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });
+    stableInsertionSort (outEvents, [] (const OutEvent& a, const OutEvent& b)
+                         { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });   // 17.12.: ohne Heap (siehe oben)
     writeOutput (midi, numSamples, killAll, panicNow);
 
     // 17.12.: Ausgabe mitschreiben – pro Takt: gesendete Noten und gerade klingende; Ausgabe-Note länger als 16 Beats = hängt

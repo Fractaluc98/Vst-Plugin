@@ -110,7 +110,7 @@ int main()
             for (int x : r) assert (x >= 0 && x <= 127);
         }
         // neue Voicing-Arten
-        assert ((int) allVoicingNames().size() == NumAllVoicings);
+        assert ((int) allVoicingNames().size() == NumAllVoicings + 1);   // + „Intelligent“ (VSmart), bewusst nicht in NumAllVoicings
         auto cl = postVoicing ({ 40, 59, 76 }, VClose, 0.5f, {}, 0, 0);
         assert (cl.back() - cl.front() < 12 && pcs (cl) == pcs ({ 40, 59, 76 }));
         for (int c = 0; c < 20; ++c) { auto r = postVoicing (v, VRandom, 0.5f, {}, c, c % 4); assert (pcs (r) == pcs (v)); }
@@ -177,7 +177,8 @@ int main()
             {
                 auto h = harmony::hits (r, L, 3, 5u);
                 assert (! h.empty());
-                assert (std::abs (h.front().start) < 1e-9);       // die Eins ist immer da
+                const bool skank = r == harmony::RSkank || r == harmony::RSkankDouble;   // Reggae: bewusst ohne die Eins
+                assert (skank || std::abs (h.front().start) < 1e-9);       // die Eins ist immer da
                 for (auto& e : h) assert (e.start >= 0.0 && e.start < L && e.len > 0.0);
             }
         // Triolen liegen auf Dritteln

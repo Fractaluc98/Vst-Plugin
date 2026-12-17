@@ -197,7 +197,7 @@ inline std::vector<int> leadTight (std::vector<int> v, const std::vector<int>& p
     }
     if (opts.size() > 8) return v;
     std::vector<int> best (v), cur (v.size()), idx (v.size(), 0);
-    long bestCost = 1L << 40;
+    int64_t bestCost = (int64_t) 1 << 40;   // 17.12.: int64_t statt long (Windows: long = 32 Bit, 1L << 40 ungültig)
     while (true)
     {
         for (size_t k = 0; k < v.size(); ++k) cur[k] = opts[k][(size_t) idx[k]];
@@ -205,7 +205,7 @@ inline std::vector<int> leadTight (std::vector<int> v, const std::vector<int>& p
         std::sort (sc.begin(), sc.end());
         if (std::adjacent_find (sc.begin(), sc.end()) == sc.end())
         {
-            long cost = 0;
+            int64_t cost = 0;
             for (size_t k = 0; k < sc.size(); ++k)
             {
                 const size_t j = sc.size() == ps.size() ? k : (size_t) std::lround ((double) k * (double) (ps.size() - 1) / std::max<double> (1.0, (double) sc.size() - 1));

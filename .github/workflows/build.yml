@@ -47,7 +47,8 @@ jobs:
     name: Mac (VST3 + AU)
     # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.ref == 'refs/heads/dev/professional'   # 17.12.: Abschluss-Zweig baut und prüft auch auf dem Mac
-    runs-on: macos-15
+    # 17.12.: macOS-arm64-Runner waren ausgelastet (Jobs wurden nach 15 min abgebrochen) -> Abschluss-Zweig nutzt die Intel-Runner
+    runs-on: ${{ github.ref == 'refs/heads/dev/professional' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,7 +165,8 @@ jobs:
   snapshot:
     name: Design-Screenshot
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.ref == 'refs/heads/dev/professional'   # 17.12.: Abschluss-Zweig baut und prüft auch auf dem Mac
-    runs-on: macos-15
+    # 17.12.: macOS-arm64-Runner waren ausgelastet (Jobs wurden nach 15 min abgebrochen) -> Abschluss-Zweig nutzt die Intel-Runner
+    runs-on: ${{ github.ref == 'refs/heads/dev/professional' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
         with:

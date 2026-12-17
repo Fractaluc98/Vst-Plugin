@@ -383,4 +383,7 @@ Auftrag „Final Professionalization“. Entscheidungen von Lucas: KOSMOS/DIALOG
 - Oberfläche: Skin Obsidian Gold (Index 7), `Design::upperDE`, ARP-Vorschau sichtbar (Leiste 502/548 statt 474/520), Stufe-Wert, „+“ über ARP-Hinweis, Akkord-Einführung einmal pro Installation (`akkord-einfuehrung-gesehen.txt`).
 - Tests: 5 veraltete Testdateien korrigiert; neu `--hoststress`, `--jamfuzz`, `--arpprobe`, Messbank mit `FK_ALLOCTRACE`; CI-Job „Kern-Tests (Linux)“; `dev/professional` baut auch Mac und Design-Screenshot.
 - Nicht geändert: Bassline-Presets, Gewichte der Akkord-Bewertung, ausgeblendete Module, Aufteilung Processor/Editor.
+- Regression: `tests/regression/referenz.txt` neu aus dem Mac-Lauf (Intel-Runner) vom 17.12.; `tests/regression/referenz-linux.txt` = derselbe Stand unter Linux (zum lokalen Vergleich). macOS weicht in 65 Zeilen von Linux/Windows ab (Zufallsverteilungen der C++-Bibliothek; sichtbar betroffen: Start-Pattern Lead/Bassline aus festem Seed, ARP mit Zufalls-Schritten).
+- CI: Windows-MIDI-Tests streng; Mac-Jobs des Abschluss-Zweigs auf `macos-15-intel` (arm64-Runner ausgelastet).
+- Ergebnis: Windows 304/304, macOS 304/304, Linux 304/304 MIDI-Tests; 75/75 Kern-Tests; Windows- und Mac-Build grün. Kein DAW-Test, kein Hörtest.
 

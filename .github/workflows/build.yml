@@ -128,13 +128,19 @@ jobs:
             $diff | ForEach-Object { $s = $_.InputObject; if ($s.Length -gt 160) { $s = $s.Substring(0,160) }; Write-Output ($_.SideIndicator + " " + $s) }
             exit 1
           }
-      - name: MIDI-Tests Windows (Information)
-        continue-on-error: true
+      # 17.12.: streng – unter Windows bestehen jetzt alle MIDI-Tests; ein Fehler macht den Build rot (vorher nur Information,
+      # dadurch blieb der Windows-Fehler im Voicing unbemerkt)
+      - name: MIDI-Tests Windows (streng)
         shell: pwsh
         run: |
           $exe = (Get-ChildItem -Recurse -Path snapwin -Filter FractalKeysSnapshot.exe | Select-Object -First 1).FullName
           New-Item -ItemType Directory -Force -Path midishots | Out-Null
-          & $exe "$PWD/midishots" | Select-String -Pattern "^(OK|FAIL)" | ForEach-Object { $_.Line }
+          $lines = & $exe "$PWD/midishots" | Select-String -Pattern "^(OK|FAIL|MIDI-Tests gesamt)" | ForEach-Object { $_.Line }
+          $lines
+          $failed = @($lines | Where-Object { $_ -like "FAIL*" })
+          $ok = @($lines | Where-Object { $_ -like "OK*" })
+          Write-Output ("OK: " + $ok.Count + "  FAIL: " + $failed.Count)
+          if ($failed.Count -gt 0 -or $ok.Count -lt 250) { exit 1 }
       - name: Skin-Screenshots (Information)
         continue-on-error: true
         shell: pwsh

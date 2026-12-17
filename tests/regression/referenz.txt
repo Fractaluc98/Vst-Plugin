@@ -1,29 +1,29 @@
-rhythm0            ons=   28 offs=   24 hash=8b6ffebfa0359683  57@0 61@0 66@0 59@82286 62@82286 66@82286 67@82286 57@164571 62@164571 66@164571 56@246857 61@246857 
-rhythm1            ons=   97 offs=   96 hash=022f035a0f62ef6d  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
-rhythm2            ons=  261 offs=  260 hash=d39dc947ac77f948  57@0 61@0 66@0 57@5143 61@5143 66@5143 57@15429 61@15429 66@15429 57@20571 61@20571 66@20571 
-rhythm3            ons=   97 offs=   96 hash=a621a8ee06adf5cd  57@5143 61@5143 66@5143 57@25714 61@25714 66@25714 57@46286 61@46286 66@46286 57@66857 61@66857 66@66857 
-rhythm4            ons=  117 offs=  116 hash=05f436cd3e581123  57@0 61@5143 66@10286 61@15429 57@20571 61@25714 66@30857 61@36000 57@41143 61@46286 66@51429 61@56571 
-rhythm5            ons=  117 offs=  116 hash=5979ddcd543111a7  57@0 61@5143 66@10286 57@15429 61@20571 66@25714 57@30857 61@36000 66@41143 57@46286 61@51429 66@56571 
-rhythm6            ons=  117 offs=  116 hash=14699c958aa929c7  66@0 61@5143 57@10286 66@15429 61@20571 57@25714 66@30857 61@36000 57@41143 66@46286 61@51429 57@56571 
-rhythm7            ons=   60 offs=   59 hash=2c26821e2ac93ffe  57@0 61@10286 66@20571 57@30857 61@41143 66@51429 57@61714 61@72000 59@82286 62@92571 66@102857 67@113143 
-rhythm8            ons=  143 offs=  142 hash=74a14888381e4bc5  57@0 61@0 66@0 57@15429 61@15429 66@15429 57@30857 61@30857 66@30857 57@41143 61@41143 66@41143 
-melody1            ons=   78 offs=   74 hash=d99fc813e1419d1d  57@0 61@0 66@0 73@0 73@20571 71@30857 73@41143 73@61714 71@72000 59@82286 62@82286 66@82286 
-melody2            ons=  129 offs=  125 hash=0b2e413302653247  57@0 61@0 66@0 73@0 73@10286 71@15429 73@20571 73@30857 71@36000 69@41143 71@46286 69@51429 
-voicing0           ons=   97 offs=   96 hash=022f035a0f62ef6d  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
-voicing1           ons=   97 offs=   96 hash=18468bf3d770ccf9  49@10286 57@10286 66@10286 49@30857 57@30857 66@30857 49@51429 57@51429 66@51429 49@72000 57@72000 66@72000 
-voicing2           ons=   97 offs=   96 hash=31886253e60f616d  45@10286 61@10286 78@10286 45@30857 61@30857 78@30857 45@51429 61@51429 78@51429 45@72000 61@72000 78@72000 
-voicing3           ons=   97 offs=   96 hash=a69322f91eef4685  61@10286 66@10286 69@10286 61@30857 66@30857 69@30857 61@51429 66@51429 69@51429 61@72000 66@72000 69@72000 
-voicing4           ons=   97 offs=   96 hash=02fa272fc6a49159  54@10286 57@10286 61@10286 54@30857 57@30857 61@30857 54@51429 57@51429 61@51429 54@72000 57@72000 61@72000 
-voicing5           ons=   97 offs=   96 hash=20ed50bb7f2b3aa9  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
-tension            ons=   56 offs=   49 hash=144c47f9d16e50ce  57@0 61@0 66@0 76@0 79@0 83@0 59@82286 62@82286 66@82286 67@82286 78@82286 80@82286 
-chaos              ons=  232 offs=  231 hash=e7b8193c32c08293  57@0 61@0 66@0 57@5143 61@5143 66@5143 57@15429 61@15429 66@15429 57@20571 61@20571 66@20571 
-evolve             ons=   29 offs=   25 hash=bd50e38246ddce98  57@0 61@0 66@0 59@82286 62@82286 66@82286 67@82286 57@164571 62@164571 66@164571 56@246857 61@246857 
-all                ons=  207 offs=  206 hash=ba258c4e100cd444  57@0 88@0 61@5143 66@10286 90@10286 76@15429 88@15429 79@20571 90@20571 76@25714 66@30857 91@30857 
-chordLen0          ons=   98 offs=   98 hash=4c15b8ccccc0e349  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 59@51429 62@51429 66@51429 67@51429 59@72000 62@72000 
-chordLen1          ons=   97 offs=   96 hash=022f035a0f62ef6d  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
-chordLen2          ons=   96 offs=   95 hash=2e8267a9eaa182eb  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
-perChordLens       ons=  104 offs=  104 hash=eaa2daf331bcabf1  57@5143 61@5143 66@5143 57@25714 61@25714 66@25714 59@46286 62@46286 66@46286 67@46286 59@66857 62@66857 
-perChordLensMel    ons=  109 offs=  109 hash=5a1b694c5accb934  57@0 73@0 61@10286 66@20571 73@20571 57@30857 71@30857 59@41143 71@41143 62@51429 66@61714 71@61714 
+rhythm0            ons=   28 offs=   24 hash=fe7f80b753be1317  57@0 61@0 66@0 59@82286 62@82286 66@82286 67@82286 57@164571 62@164571 66@164571 56@246857 61@246857 
+rhythm1            ons=  100 offs=  100 hash=6a2b775ba92b9a8f  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
+rhythm2            ons=  272 offs=  272 hash=e77eca922f42719f  57@0 61@0 66@0 57@5143 61@5143 66@5143 57@15429 61@15429 66@15429 57@20571 61@20571 66@20571 
+rhythm3            ons=  100 offs=  100 hash=41ef78f19b106f97  57@5143 61@5143 66@5143 57@25714 61@25714 66@25714 57@46286 61@46286 66@46286 57@66857 61@66857 66@66857 
+rhythm4            ons=  120 offs=  120 hash=09988e4671138327  57@0 61@5143 66@10286 61@15429 57@20571 61@25714 66@30857 61@36000 57@41143 61@46286 66@51429 61@56571 
+rhythm5            ons=  122 offs=  122 hash=94819cdf01325fb7  57@0 61@5143 66@10286 57@15429 61@20571 66@25714 57@30857 61@36000 66@41143 57@46286 61@51429 66@56571 
+rhythm6            ons=  121 offs=  121 hash=834b9b4dcb58e3a7  66@0 61@5143 57@10286 66@15429 61@20571 57@25714 66@30857 61@36000 57@41143 66@46286 61@51429 57@56571 
+rhythm7            ons=   62 offs=   62 hash=eb95540e7f7b8257  57@0 61@10286 66@20571 57@30857 61@41143 66@51429 57@61714 61@72000 59@82286 62@92571 66@102857 67@113143 
+rhythm8            ons=  148 offs=  148 hash=be453b15c8662683  57@0 61@0 66@0 57@15429 61@15429 66@15429 57@30857 61@30857 66@30857 57@41143 61@41143 66@41143 
+melody1            ons=   78 offs=   74 hash=d17c5a04c58a08a3  57@0 61@0 66@0 73@0 73@20571 71@30857 73@41143 73@61714 71@72000 59@82286 62@82286 66@82286 
+melody2            ons=  129 offs=  125 hash=ff1e65e3d3103c4b  57@0 61@0 66@0 73@0 73@10286 71@15429 73@20571 73@30857 71@36000 69@41143 71@46286 69@51429 
+voicing0           ons=  100 offs=  100 hash=6a2b775ba92b9a8f  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
+voicing1           ons=  100 offs=  100 hash=204f806bb63d9107  49@10286 57@10286 66@10286 49@30857 57@30857 66@30857 49@51429 57@51429 66@51429 49@72000 57@72000 66@72000 
+voicing2           ons=  100 offs=  100 hash=fa97b304dd87db5f  45@10286 61@10286 78@10286 45@30857 61@30857 78@30857 45@51429 61@51429 78@51429 45@72000 61@72000 78@72000 
+voicing3           ons=  100 offs=  100 hash=ca35edd918527ca7  61@10286 66@10286 69@10286 61@30857 66@30857 69@30857 61@51429 66@51429 69@51429 61@72000 66@72000 69@72000 
+voicing4           ons=  100 offs=  100 hash=69f9a8e083bdff87  54@10286 57@10286 61@10286 54@30857 57@30857 61@30857 54@51429 57@51429 61@51429 54@72000 57@72000 61@72000 
+voicing5           ons=  100 offs=  100 hash=e23f27fcf01dd54b  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
+tension            ons=   56 offs=   49 hash=9b140713e709d1ba  57@0 61@0 66@0 76@0 79@0 83@0 59@82286 62@82286 66@82286 67@82286 78@82286 80@82286 
+chaos              ons=  241 offs=  241 hash=a6bdcfd734ad9fd9  57@0 61@0 66@0 57@5143 61@5143 66@5143 57@15429 61@15429 66@15429 57@20571 61@20571 66@20571 
+evolve             ons=   29 offs=   25 hash=2ef7d6d98d76756f  57@0 61@0 66@0 59@82286 62@82286 66@82286 67@82286 57@164571 62@164571 66@164571 56@246857 61@246857 
+all                ons=  208 offs=  208 hash=0dce78eefc7e44db  57@0 88@0 61@5143 66@10286 90@10286 76@15429 88@15429 79@20571 90@20571 76@25714 66@30857 91@30857 
+chordLen0          ons=  101 offs=  101 hash=fa8856f8ec0f3b86  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 59@51429 62@51429 66@51429 67@51429 59@72000 62@72000 
+chordLen1          ons=  100 offs=  100 hash=6a2b775ba92b9a8f  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
+chordLen2          ons=  100 offs=  100 hash=c823d33e51def07d  57@10286 61@10286 66@10286 57@30857 61@30857 66@30857 57@51429 61@51429 66@51429 57@72000 61@72000 66@72000 
+perChordLens       ons=  105 offs=  105 hash=0ad5fca8ae0bc401  57@5143 61@5143 66@5143 57@25714 61@25714 66@25714 59@46286 62@46286 66@46286 67@46286 59@66857 62@66857 
+perChordLensMel    ons=  110 offs=  110 hash=54565ff1dd0af2b3  57@0 73@0 61@10286 66@20571 73@20571 57@30857 71@30857 59@41143 71@41143 62@51429 66@61714 71@61714 
 bassPresets        count=274 hash=80ed62ffe1954321
 kosmos0            ons=   55 hash=68170f4efafa20d7
 kosmos1            ons=   55 hash=fc69ded5287adb03
@@ -31,31 +31,31 @@ kosmos2            ons=   28 hash=fa66b1049c49835b
 generator0         ons=   29 hash=dfa3efc9211f325b
 generator1         ons=   29 hash=dfa3efc9211f325b
 generator2         ons=   43 hash=fa26fe6fc9a693cf
-kosmos.klassisch   ons=   83 hash=cc246e7df83c2807 vel=e87ff74307e4fd36
-kosmos.stern       ons=   83 hash=fa62205c514ed74f vel=e87ff74307e4fd36
-kosmos.torus       ons=   83 hash=8173d5fabee9be7b vel=e87ff74307e4fd36
-helix.mode0        ons=   83 hash=2ea55a10dc34d29f vel=e87ff74307e4fd36
-helix.mode1        ons=   71 hash=d7ef90de696177ff vel=7e562cf6a4ee0130
-helix.mode2        ons=   84 hash=ebd688d49075fa1e vel=44043ce0131a9c70
-helix.mode3        ons=  103 hash=e8164f1598404e1d vel=5dd3f64ed6814ad7
-kosmos.coltrane    ons=   83 hash=454ed251f227a65f vel=e87ff74307e4fd36
-kosmos.messiaen    ons=   83 hash=765a668e423de14f vel=e87ff74307e4fd36
-kosmos.reise       ons=  141 hash=87d18859a9927059 vel=78755f4b3d0c7444
-kosmos.kosmosreise ons=  183 hash=7e0d1cecdc9c2067 vel=daf1832172613b8e
-geo.form0          ons=   87 hash=0d2557a0ac09d843 vel=c80c45c5d71310fa
-geo.form1          ons=   72 hash=85d2540065850e6f vel=0b3f71a3b12fdb39
-geo.form2          ons=   87 hash=896cc28cf5dd5c1b vel=127071d80adb1291
-geo.form3          ons=   87 hash=dd95fbde28635d83 vel=223db0c32794c41b
-geo.form4          ons=   87 hash=83d39d359d6bc463 vel=403fa2f9e5da8b79
-geo.form5          ons=   86 hash=e30f51b5ab6074f3 vel=bbd1cf6441684ab6
-geo.form6          ons=   87 hash=c83c1cfcca6e724b vel=bbbe1188b1213602
-geo.form7          ons=   37 hash=ca3f932e5c3e8e27 vel=82552d9e4edb8fd6
-geo.form8          ons=   67 hash=a2a8de8ccbcb4e0b vel=0b3a398169f194b0
-geo.form9          ons=   87 hash=84bd7d7cf5cab4cb vel=c75d9b8864bca188
-geo.form10         ons=  176 hash=b68072b8c57dad7b vel=bba4140c461e0a6f
-geo.form11         ons=   53 hash=44f35fc60ebb9e23 vel=e2a21d087a79b336
-geo.form12         ons=   56 hash=ab22e8bd6723bca7 vel=5ce032faca9bae2e
-reise.chaos        ons=  138 hash=d5201a2902d9349d vel=896e8b348bd37872
+kosmos.klassisch   ons=   83 hash=cc246e7df83c2807 vel=50d5520c99941147
+kosmos.stern       ons=   83 hash=fa62205c514ed74f vel=50d5520c99941147
+kosmos.torus       ons=   83 hash=8173d5fabee9be7b vel=50d5520c99941147
+helix.mode0        ons=   83 hash=2ea55a10dc34d29f vel=50d5520c99941147
+helix.mode1        ons=   71 hash=d7ef90de696177ff vel=8c105f8103e4c777
+helix.mode2        ons=   84 hash=ebd688d49075fa1e vel=fbba82698a8efc73
+helix.mode3        ons=  103 hash=e8164f1598404e1d vel=65b4b7f35ae25bef
+kosmos.coltrane    ons=   83 hash=454ed251f227a65f vel=50d5520c99941147
+kosmos.messiaen    ons=   83 hash=765a668e423de14f vel=50d5520c99941147
+kosmos.reise       ons=  141 hash=87d18859a9927059 vel=9384cc47d689ea1f
+kosmos.kosmosreise ons=  183 hash=7e0d1cecdc9c2067 vel=235a3f91ede93113
+geo.form0          ons=   87 hash=0d2557a0ac09d843 vel=6c6f17dac57f9b26
+geo.form1          ons=   72 hash=85d2540065850e6f vel=57343ae0e0a82b81
+geo.form2          ons=   87 hash=896cc28cf5dd5c1b vel=6c6f17dac57f9b26
+geo.form3          ons=   87 hash=dd95fbde28635d83 vel=6c6f17dac57f9b26
+geo.form4          ons=   87 hash=83d39d359d6bc463 vel=6c6f17dac57f9b26
+geo.form5          ons=   86 hash=e30f51b5ab6074f3 vel=4d6cd5359b3dee1e
+geo.form6          ons=   87 hash=c83c1cfcca6e724b vel=6c6f17dac57f9b26
+geo.form7          ons=   37 hash=ca3f932e5c3e8e27 vel=88b5dbbbb88ba462
+geo.form8          ons=   67 hash=a2a8de8ccbcb4e0b vel=ee9901ad025fb784
+geo.form9          ons=   87 hash=84bd7d7cf5cab4cb vel=6c6f17dac57f9b26
+geo.form10         ons=  176 hash=b68072b8c57dad7b vel=1860e48f0a26ce0b
+geo.form11         ons=   53 hash=44f35fc60ebb9e23 vel=7c25112abb83d0c6
+geo.form12         ons=   56 hash=ab22e8bd6723bca7 vel=d6f925f850db9687
+reise.chaos        ons=  138 hash=d5201a2902d9349d vel=c719af5fb75d641d
 zentrale.s0.p0     events=  52 notes=   52 hash=b71509f9abceb09e
 zentrale.s1.p0     events=  44 notes=   44 hash=b54f9616a0b21f95
 zentrale.s2.p0     events=  93 notes=   93 hash=a3569f9daa4aea17
@@ -108,22 +108,22 @@ zentrale.s9.p3     events=  50 notes=   50 hash=7d0a93352daa2b8c
 zentrale.s10.p3    events=  51 notes=   51 hash=6bbe63b4e6c1e531
 zentrale.s11.p3    events=  36 notes=   36 hash=42807fffdd40a891
 zentrale.s12.p3    events=  30 notes=   30 hash=23fe4d530cd8eb00
-arp.mode0          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode1          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode2          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode3          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode5          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode6          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode7          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode8          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode9          ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode10         ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode11         ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode12         ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode13         ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.mode14         ons=   68 hash=3f5b80ba1ea245d3 vel=14cddc797dfcc862
-arp.steps0         ons=   68 hash=d9b8fe08f154c477 vel=14cddc797dfcc862
-arp.steps1         ons=   55 hash=50b2010e5843dedb vel=4dbf7cb5468e1381
-arp.steps2         ons=   38 hash=d0a70eeedd37c0d5 vel=4d3fb38aae2bfb60
-arp.steps3         ons=   16 hash=e5dde220d3e69291 vel=3fcbb94bb161b472
-bassMidi           count=274 ons=  6516 hash=d4d324b96d786bfb vel=efdb80eb23187b7a
+arp.mode0          ons=   68 hash=5aaac163a5ac5013 vel=14cddc797dfcc862
+arp.mode1          ons=   68 hash=b996e9464b9f5cf3 vel=14cddc797dfcc862
+arp.mode2          ons=   68 hash=ac1413f4baf4eceb vel=14cddc797dfcc862
+arp.mode3          ons=   68 hash=adda4ba720853ecb vel=14cddc797dfcc862
+arp.mode5          ons=   68 hash=5aaac163a5ac5013 vel=14cddc797dfcc862
+arp.mode6          ons=   68 hash=55d40bfa012eb95f vel=14cddc797dfcc862
+arp.mode7          ons=   68 hash=2148c5a3bf958c7f vel=14cddc797dfcc862
+arp.mode8          ons=   68 hash=7cb08c8087c00c53 vel=14cddc797dfcc862
+arp.mode9          ons=   68 hash=7cb08c8087c00c53 vel=14cddc797dfcc862
+arp.mode10         ons=   68 hash=88abac5e2cc35483 vel=14cddc797dfcc862
+arp.mode11         ons=   68 hash=489d2cd2bcda83f3 vel=14cddc797dfcc862
+arp.mode12         ons=   68 hash=6d1bf94aaa9361b3 vel=14cddc797dfcc862
+arp.mode13         ons=   68 hash=d145343e21a6097f vel=14cddc797dfcc862
+arp.mode14         ons=   41 hash=cf8a1b8554256305 vel=5a661965de39c4f4
+arp.steps0         ons=   68 hash=90c5c2b83ebb439b vel=14cddc797dfcc862
+arp.steps1         ons=   21 hash=729be65b8f46b7c6 vel=8f485ee2dd5e81ec
+arp.steps2         ons=   20 hash=e0135286839aea3d vel=c1a49c74a87ba5de
+arp.steps3         ons=    9 hash=85c80765824e4232 vel=52145f51aaad0b93
+bassMidi           count=274 ons=  6516 hash=d4d324b96d786bfb vel=457252565ce3779b

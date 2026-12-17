@@ -1383,6 +1383,24 @@ static int runMidiTests()
                 check (r.sounding.empty(), "ARP: keine haengenden Noten");
             }
         }
+        {   // 17.12.: Projekt speichern/laden – neue Einstellungen (GEOMETRIE, Grundton = Clip-Note) und das Pattern bleiben erhalten
+            auto a = std::make_unique<FractalKeysProcessor>(); a->prepareToPlay (48000.0, 512);
+            a->setParamIndex ("module", 0); a->setParamIndex ("mode", 2); a->setParamIndex ("cat", 0);
+            a->setParamIndex ("orbCorners", 7); a->setParamIndex ("orbCorners2", 3); a->setParamIndex ("orbRot", 5); a->setParamIndex ("orbBall", 2);
+            a->setParamIndex ("orbBars", 2); setFloat (*a, "orbGravity", 0.25f); setFloat (*a, "rootFollow", 0.0f);
+            a->applyOrbit (true);
+            juce::MemoryBlock mb; a->getStateInformation (mb);
+            auto b = std::make_unique<FractalKeysProcessor>(); b->prepareToPlay (48000.0, 512);
+            b->setStateInformation (mb.getData(), (int) mb.getSize());
+            bool same = b->getPattern().serialise() == a->getPattern().serialise();
+            for (auto* id : { "orbCorners", "orbCorners2", "orbRot", "orbBall", "orbBars" }) same = same && a->param (id) == b->param (id);
+            same = same && std::abs (b->value ("orbGravity") - 0.25f) < 0.011f && ! b->flag ("rootFollow");
+            same = same && (int) b->apvts.state.getProperty ("orbSeed", 0) == (int) a->apvts.state.getProperty ("orbSeed", -1);
+            const auto before = b->getPattern().serialise();
+            b->applyOrbit (false);   // gleiche Einstellungen + gleicher Seed = exakt dasselbe Pattern
+            check (same, "Speichern/Laden: GEOMETRIE-Einstellungen, Seed, Grundton = Clip-Note und Pattern bleiben erhalten");
+            check (b->getPattern().serialise() == before, "GEOMETRIE nach dem Laden: gleiche Einstellungen ergeben exakt dasselbe Pattern");
+        }
         // 17.12.: JAM-Scatter mit sehr kurzen Noten und Host-Stress (Blockgrößen 1–2048, Tempowechsel, Stop/Start, Bypass, Modulwechsel)
         check (runJamFuzz (true) == 0, "JAM Scatter: 60 Zufallslaeufe mit sehr kurzen Noten und Neuanschlaegen, nichts bleibt haengen");
         check (runHostStress (false) == 0, "Host-Stress (7 Module x 12 Laeufe: Blockgroessen 1-2048, Tempo, Stop/Start, Sprung, Bypass, Modul-/Preset-Wechsel): nichts haengt, keine doppelten Noten");

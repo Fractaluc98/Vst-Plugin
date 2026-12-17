@@ -7267,7 +7267,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             const auto& m = meta.getMessage();
             if (! m.isNoteOnOrOff()) continue;
             const int c = juce::jlimit (1, 16, m.getChannel()) - 1, n = m.getNoteNumber();
-            if (m.isNoteOn()) { ++logBarOns; outOnSample[(size_t) c][(size_t) n] = sampleClock - numSamples + meta.samplePosition; outHangLogged[(size_t) c][(size_t) n] = false; }
+            if (m.isNoteOn()) { ++logBarOns; outOnSample[(size_t) (c * 128 + n)] = sampleClock - numSamples + meta.samplePosition; outHangLogged[(size_t) (c * 128 + n)] = 0; }
         }
         const int64_t bar = (int64_t) std::floor (blockBeat / 4.0 + 1.0e-9);
         if (bar != logBar)
@@ -7278,9 +7278,9 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     if (outActive[(size_t) c][(size_t) n] > 0)
                     {
                         ++sounding;
-                        if (! outHangLogged[(size_t) c][(size_t) n] && sampleClock - outOnSample[(size_t) c][(size_t) n] > (int64_t) (16.0 * spb))
+                        if (outHangLogged[(size_t) (c * 128 + n)] == 0 && sampleClock - outOnSample[(size_t) (c * 128 + n)] > (int64_t) (16.0 * spb))
                         {
-                            outHangLogged[(size_t) c][(size_t) n] = true;
+                            outHangLogged[(size_t) (c * 128 + n)] = 1;
                             midiLog.add (sampleClock, blockBeat, MidiLog::OutHang, n, c + 1, (int) held.size());
                         }
                     }

@@ -837,8 +837,8 @@ private:
     };
     // 17.12.: Ausgabe mitschreiben (Noten pro Takt, hängende Ausgabe-Noten) – zeigt, ob FractalKeys selbst stumm wird
     int64_t logBar = -1; int logBarOns = 0;
-    std::array<std::array<int64_t, 128>, 16> outOnSample {};
-    std::array<std::array<bool, 128>, 16> outHangLogged {};
+    std::vector<int64_t> outOnSample = std::vector<int64_t> (16 * 128, 0);   // im Heap: das Processor-Objekt bleibt klein
+    std::vector<uint8_t> outHangLogged = std::vector<uint8_t> (16 * 128, 0);
     int lastMode = -1;
     int lastChannel = 1;
     juce::Random random;

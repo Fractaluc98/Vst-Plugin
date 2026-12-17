@@ -1224,7 +1224,7 @@ static int runMidiTests()
         for (int cat : { 0, 1 })
             for (int key : { 43, 36, 72, 55 })
             {
-                FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+                auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);   // Heap (MSVC-Stack)
                 p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", cat);
                 p.setParamIndex ("root", 6);   // F#
                 setFloat (p, "hostSync", 1.0f);
@@ -1255,7 +1255,7 @@ static int runMidiTests()
             // ohne laufende DAW (live am Keyboard) und mit Schalter aus: Grundton bleibt
             for (int variant = 0; variant < 2; ++variant)
             {
-                FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+                auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
                 p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.setParamIndex ("root", 6);
                 p.dice();
                 TestPlayHead ph; ph.playing = variant == 1; p.setPlayHead (&ph);
@@ -1270,7 +1270,7 @@ static int runMidiTests()
             }
         }
         {   // 17.12.: GEOMETRIE -> Pattern: Länge, Noten, gesperrte Noten bleiben, Rückgängig, spielt in der DAW
-            FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+            auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
             p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
             p.dice();
             auto before = p.getPattern();
@@ -2954,7 +2954,7 @@ struct LoopCase
 // liefert Noten-Ons pro Runde; maxSound = höchste Anzahl gleichzeitig klingender Ausgabe-Noten (Mono-Lead: 1–2)
 static std::vector<int> runLoopCase (const LoopCase& c, int rounds, int& maxSound, int& hangingAtEnd, std::string& logOut)
 {
-    FractalKeysProcessor p; p.prepareToPlay (c.sr, c.blockSize);
+    auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (c.sr, c.blockSize);
     p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", c.cat);
     setFloat (p, "patRetrig", c.retrig ? 1.0f : 0.0f);
     setFloat (p, "patAuto", c.autoPlay ? 1.0f : 0.0f);
@@ -3143,7 +3143,7 @@ int main (int argc, char** argv)
         for (int sk = 0; sk < Design::Skin::names().size(); ++sk)
         {
             Design::skinOverride() = sk;
-            FractalKeysProcessor proc;
+            auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
             proc.setParamIndex ("mode", 2);
             proc.setParamIndex ("cat", 0);
             proc.setParamIndex ("orbCorners", 5); proc.setParamIndex ("orbCorners2", 3); proc.setParamIndex ("orbRot2", 2);

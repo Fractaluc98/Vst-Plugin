@@ -1745,7 +1745,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     arpTabPower.setTooltip (U ("Arp an/aus"));
     arpTabPower.onClick = [this] { showInfo (arpTabPower.getToggleState() ? U ("ARP an.") : U ("ARP aus.")); arpView.repaint(); };
 
-    const char* pageNames[] = { "GENERATOR", "KOSMOS", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };
+    const char* pageNames[] = { "GENERATOR", "GEOMETRIE", "ARP", "DIALOG", "STIMMEN", "LFO", "GENERATOREN" };   // 17.12.: Platz 1 = GEOMETRIE (KOSMOS ausgeblendet)
     for (int i = 0; i < 7; ++i)
     {
         pageButtons[i].setButtonText (pageNames[i]);
@@ -1819,6 +1819,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // KOSMOS: Umschalter MUSTER | GEOMETRIE
     geometryView = std::make_unique<GeometryView> (proc);
     addChildComponent (*geometryView);
+    orbitView = std::make_unique<OrbitView> (proc);   // 17.12.: Seite GEOMETRIE
+    orbitView->onInfo = [this] (const juce::String& t) { showInfo (t); };
+    addChildComponent (*orbitView);
     kosShowGeo = (bool) proc.apvts.state.getProperty ("kosGeoView", false);
     for (auto* b : { &kosViewMuster, &kosViewGeo })
     {
@@ -1883,6 +1886,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
     }
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
+    orbitPage = view == 0 && page == 0 && (bool) proc.apvts.state.getProperty ("orbitPage", false);   // 17.12.: GEOMETRIE war offen
     // 15.12.: GENERATOR beim Öffnen = PATTERN an (außer sichtbar ausgeschaltet)
     if (view == 0 && page == 0 && ! (bool) proc.apvts.state.getProperty ("genPatternOff", false) && proc.param ("mode") != 2) setMode (2);
     // Untere Leiste
@@ -1990,6 +1994,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addKnob ("swing", "Swing");
     addToggle ("patAuto", "Auto-Play mit Song");
     addToggle ("patRetrig", "Neustart bei Taste");
+    addToggle ("rootFollow", U ("Grundton = Clip-Note"));   // 17.12.
 
     // Generator
     addCombo ("genRhythm", "Rhythmus");
@@ -3426,6 +3431,13 @@ void FractalKeysEditor::setPage (int p)
     if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
     if (p == 5) { if (dock != 2) setDock (2); return; }
     if (p == 6) p = 0;
+    // 17.12.: Platz 1 = GEOMETRIE – liegt über dem GENERATOR (gleiches Modul, Pattern spielt), alle anderen Seiten schließen sie
+    if (p != 2 && p != 5)
+    {
+        orbitPage = p == 1;
+        proc.apvts.state.setProperty ("orbitPage", orbitPage, nullptr);
+        if (orbitPage) showInfo (U ("GEOMETRIE: Formen auf dem Kreis = Rhythmus, Schwerkraft = Töne, Ball = Fill. Jede Änderung landet sofort im Pattern."));
+    }
     if (p == 1 || p == 3) p = 0;   // 14.12.: KOSMOS und DIALOG ausgeblendet (Code bleibt)
     if (p == 10) p = 0;            // 15.12.: MELODIE ausgeblendet (Code bleibt)
     auto setP = [this] (const char* id, float v)
@@ -3606,7 +3618,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     // Seiten-Leiste
     {
         // D2: aktiver Reiter = Akzentlinie darunter (eine Farbe für alle Seiten)
-        auto active = (view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : pageButtons[page]).getBounds().toFloat();
+        auto active = (view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : (view == 0 && orbitPage) ? pageButtons[1] : pageButtons[page]).getBounds().toFloat();
         if (Design::hw())
         {
             g.setColour (Design::C::bg.darker (0.35f));   // 16.12.: Reiterleiste aus dem Skin statt fester Farbe
@@ -3819,11 +3831,12 @@ void FractalKeysEditor::resized()
         auto t = tabBar.reduced (0, 3);
         // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
         // 14.12.: KOSMOS und DIALOG ausgeblendet – oben nur noch GENERATOR | STIMMEN | MELODIE
-        const int order[] = { 0, 4 };
-        const int pw[] = { 100, 88 };
-        for (int i = 0; i < 2; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); t.removeFromLeft (6); }
+        // 17.12.: GENERATOR | GEOMETRIE | STIMMEN
+        const int order[] = { 0, 1, 4 };
+        const int pw[] = { 100, 104, 88 };
+        for (int i = 0; i < 3; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); pageButtons[order[i]].setVisible (true); t.removeFromLeft (6); }
         melodyPageBtn.setVisible (false);   // 15.12.: Seite MELODIE ausgeblendet (Code bleibt)
-        for (int i : { 1, 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
+        for (int i : { 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
         initButton.setBounds (t.removeFromRight (52));
@@ -3833,6 +3846,7 @@ void FractalKeysEditor::resized()
         t.removeFromRight (4);
         midiLeds = t.removeFromRight (40);
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
+        if (view == 0) { pageButtons[0].setToggleState (! orbitPage, juce::dontSendNotification); pageButtons[1].setToggleState (orbitPage, juce::dontSendNotification); }
         // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
         t.removeFromLeft (12);
         const int topOrder[] = { 2, 3, 4 };
@@ -3895,6 +3909,19 @@ void FractalKeysEditor::resized()
     }
     layoutMain (area);
     layoutDock();
+    // 17.12.: GEOMETRIE liegt über dem GENERATOR (die untere Leiste ARP/LFO bleibt frei)
+    if (orbitView != nullptr)
+    {
+        const bool show = orbitPage && view == 0 && page == 0;
+        orbitView->setVisible (show);
+        if (show)
+        {
+            orbitView->setBounds (dock > 0 && ! dockRect.isEmpty() ? area.withBottom (dockRect.getY() - 6) : area);
+            orbitView->toFront (false);
+            for (juce::Component* ov : { (juce::Component*) libBrowser.get(), (juce::Component*) jamPanel.get(), (juce::Component*) evolvePanel.get() })
+                if (ov != nullptr) ov->toFront (false);   // Fenster (Bibliothek, JAM, EVOLVE) bleiben oben
+        }
+    }
 }
 
 void FractalKeysEditor::setDock (int d)
@@ -5816,7 +5843,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     static const char* arpTopIds[] = { "arpMode", "arpOn", "latch", "arpRate", "arpOct", "arpGate", "arpTrans", "arpThru", "arpRetrig",
                                        "arpLaunchQ", "arpTrip", "arpDot", "arpHzMode", "arpHz", "arpShift", "arpRange", "arpChance",
                                        "arpRepeats", "arpOffset", "arpSteps" };
-    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing" };
+    static const char* patIds[]   = { "patAuto", "patRetrig", "liveEvolve", "patRate", "patOct", "swing", "rootFollow" };
     for (auto* id : chordIds) showCtrl (id, false);
     for (auto* id : { "progOn", "progThru", "progHear", "progFollow", "progRhythm", "progAuto", "progAutoBars", "progSurprise", "progColor", "progCourage",
                       "progTension", "progEvolve", "progChaos", "progVoicing", "progMelody", "progVColor", "progVWidth", "progVSmooth",
@@ -5885,7 +5912,8 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         auto toggles = r.removeFromLeft (560);
         place ("patAuto", toggles.removeFromLeft (140).withTrimmedTop (22));
         place ("patRetrig", toggles.removeFromLeft (140).withTrimmedTop (22));
-        toggles.removeFromLeft (140); showCtrl ("liveEvolve", false);   // „Entwicklung live“ ist jetzt Teil von VARIATIONEN
+        showCtrl ("liveEvolve", false);   // „Entwicklung live“ ist jetzt Teil von VARIATIONEN
+        place ("rootFollow", toggles.removeFromLeft (160).withTrimmedTop (22));   // 17.12.: Clip-Note in Cubase = Grundton
         place ("bassHome", toggles.removeFromLeft (140).withTrimmedTop (22));   // nur bei Bassline sichtbar
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));

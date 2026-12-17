@@ -327,6 +327,7 @@ static int runJamTests()
     return fails;
 }
 
+static int runLoopStressQuick();
 static int runMidiTests()
 {
     int fails = 0;
@@ -1155,6 +1156,7 @@ static int runMidiTests()
         {
             FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); setupBass (p, melodic, 6);
             setFloat (p, "hostSync", 1.0f);
+            setFloat (p, "rootFollow", 0.0f);   // 17.12.: dieser Test prüft „Taste transponiert nicht“ (Grundton = Clip-Note aus)
             TestPlayHead ph; ph.bpm = 150.0; p.setPlayHead (&ph);
             const int64_t spBeat = 19200, loopStart = 352 * spBeat, loopLen = 20 * spBeat;
             const auto ex = exportPitches (p);
@@ -1218,6 +1220,85 @@ static int runMidiTests()
             check (r.sounding.empty(), "Lead DAW-Loop: nach dem Loslassen keine haengenden Noten");
             p.setPlayHead (nullptr);
         }
+        // 17.12.: Grundton = Clip-Note – G1 im Clip spielt das Pattern in G ab G1, C4 ab C4 (Lead und Bassline)
+        for (int cat : { 0, 1 })
+            for (int key : { 43, 36, 72, 55 })
+            {
+                FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+                p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", cat);
+                p.setParamIndex ("root", 6);   // F#
+                setFloat (p, "hostSync", 1.0f);
+                if (cat == 1) setFloat (p, "bassHome", 1.0f);
+                p.dice();
+                TestPlayHead ph; ph.bpm = 145.0; ph.samples = 0; p.setPlayHead (&ph);
+                MidiRun r (p);
+                r.block ({ on (key) }); ph.samples += 512;
+                for (int b = 0; b < 300 && r.onNotes.empty(); ++b) { r.block(); ph.samples += 512; }
+                const auto pat = p.getPattern();
+                int firstDeg = 0; for (auto& st : pat.steps) if (st.on) { firstDeg = st.degree; break; }
+                const int rootAfter = p.currentKey().root;
+                p.syncFollowRoot();
+                const bool knob = p.param ("root") == key % 12 && p.followRoot.load() < 0;
+                // erste Pattern-Note = Stufe firstDeg über der Clip-Note (Lead: Taste = Oktave; Bassline Home: Oktave 1 der Pianoroll)
+                const int expect = (cat == 0 || key / 12 - 2 == 1) ? p.currentKey().degreeToNote ((key / 12) * p.currentKey().size() + firstDeg) : -1;
+                const bool ok = rootAfter == key % 12 && knob && ! r.onNotes.empty() && (expect < 0 || r.onNotes.front() == expect);
+                char msg[200];
+                std::snprintf (msg, sizeof msg, "Grundton = Clip-Note: %s, Clip-Note %s -> Grundton %s, Regler nachgezogen, Pattern ab der Note",
+                               cat == 0 ? "Lead" : "Bassline", juce::MidiMessage::getMidiNoteName (key, true, true, 3).toRawUTF8(),
+                               juce::MidiMessage::getMidiNoteName (key, true, false, 3).toRawUTF8());
+                check (ok, msg);
+                r.block ({ off (key) }); ph.playing = false; r.block(); r.run (200);
+                check (r.sounding.empty(), "Grundton = Clip-Note: keine haengenden Noten");
+                p.setPlayHead (nullptr);
+            }
+        {
+            // ohne laufende DAW (live am Keyboard) und mit Schalter aus: Grundton bleibt
+            for (int variant = 0; variant < 2; ++variant)
+            {
+                FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+                p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.setParamIndex ("root", 6);
+                p.dice();
+                TestPlayHead ph; ph.playing = variant == 1; p.setPlayHead (&ph);
+                if (variant == 1) setFloat (p, "rootFollow", 0.0f);
+                MidiRun r (p);
+                r.block(); r.block ({ on (43) }); r.run (50);
+                p.syncFollowRoot();
+                check (p.param ("root") == 6 && p.currentKey().root == 6, variant == 0 ? "Grundton = Clip-Note: live ohne DAW bleibt der Grundton (Taste transponiert wie bisher)"
+                                                                                       : "Grundton = Clip-Note aus: Grundton bleibt");
+                r.block ({ off (43) }); r.run (100);
+                p.setPlayHead (nullptr);
+            }
+        }
+        {   // 17.12.: GEOMETRIE -> Pattern: Länge, Noten, gesperrte Noten bleiben, Rückgängig, spielt in der DAW
+            FractalKeysProcessor p; p.prepareToPlay (48000.0, 512);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            p.dice();
+            auto before = p.getPattern();
+            int lockIdx = -1;
+            for (int i = 0; i < before.length(); ++i) if (before.steps[(size_t) i].on && i % 16 == 2) { lockIdx = i; break; }
+            if (lockIdx < 0) { before.steps[2].on = true; before.steps[2].degree = 3; before.steps[2].gate = 1.0f; lockIdx = 2; }
+            before.steps[(size_t) lockIdx].locked = true;
+            p.setPattern (before, true);
+            p.setParamIndex ("orbCorners", 5); p.setParamIndex ("orbBars", 1);
+            p.beginNoteEdit(); p.applyOrbit (false, false); p.endNoteEdit();
+            const auto after = p.getPattern();
+            const auto& L = after.steps[(size_t) lockIdx];
+            const auto& B = before.steps[(size_t) lockIdx];
+            check (after.length() == 32, "GEOMETRIE: 2 Takte = 32 Steps im Pattern");
+            check (L.on && L.locked && L.degree == B.degree, "GEOMETRIE: gesperrte Note bleibt beim Übernehmen");
+            int ons = 0; for (auto& st : after.steps) ons += st.on ? 1 : 0;
+            check (ons >= 10, "GEOMETRIE: Fünfeck über 2 Takte = mindestens 10 Noten im Pattern");
+            TestPlayHead ph; ph.bpm = 145.0; p.setPlayHead (&ph);
+            setFloat (p, "patAuto", 1.0f);
+            MidiRun r (p);
+            for (int b = 0; b < 400; ++b) { r.block(); ph.samples += 512; }
+            check (r.ons >= 10, "GEOMETRIE: Pattern spielt in der DAW");
+            ph.playing = false; r.run (400);
+            check (r.sounding.empty(), "GEOMETRIE: keine haengenden Noten");
+            p.setPlayHead (nullptr);
+        }
+        // 17.12.: DAW-Loop wie in Cubase (Loop-Bereich, Blockgrenzen nicht auf dem Loop-Ende, verschiedene Note-Off-Reihenfolgen)
+        check (runLoopStressQuick() == 0, "DAW-Loop wie Cubase (Lead/Bassline, Block geteilt/ungeteilt, 4 Note-Off-Varianten, 8 Runden): nie stumm, nichts haengt");
         // Aus = bisheriges Verhalten: die Taste bestimmt den Grundton
         {
             auto firstNote = [&] (bool home, int key)
@@ -2848,6 +2929,183 @@ static int runMetrics()
     return 0;
 }
 
+
+// ---------------- 17.12.: DAW-Loop wie in Cubase (Cycle 8 Takte, Takt 241–249), viele Runden ----------------
+// Realistischer als der Test vom 16.12.: Host meldet Loop-Bereich, Blockgrenzen fallen NICHT auf das Loop-Ende
+// (Cubase teilt den Block am Cycle-Ende oder nicht), Clip-Note mit verschiedenen Enden, 40 Runden.
+struct LoopHead : juce::AudioPlayHead
+{
+    bool playing = true; double bpm = 145.0, sr = 48000.0; double ppq = 0.0; double loopA = 0, loopB = 0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        p.setIsPlaying (playing); p.setBpm (bpm); p.setPpqPosition (ppq);
+        p.setTimeInSamples ((int64_t) std::llround (ppq * 60.0 / bpm * sr));
+        p.setIsLooping (true); p.setLoopPoints (juce::AudioPlayHead::LoopPoints { loopA, loopB });
+        return p;
+    }
+};
+
+struct LoopCase
+{
+    const char* name; int cat; bool retrig; bool autoPlay; int modMode; int blockSize; double sr; bool split; int offKind; double noteEnd;   // noteEnd in Beats ab Loop-Start (32 = ganzer Loop)
+};
+
+// liefert Noten-Ons pro Runde; maxSound = höchste Anzahl gleichzeitig klingender Ausgabe-Noten (Mono-Lead: 1–2)
+static std::vector<int> runLoopCase (const LoopCase& c, int rounds, int& maxSound, int& hangingAtEnd, std::string& logOut)
+{
+    FractalKeysProcessor p; p.prepareToPlay (c.sr, c.blockSize);
+    p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", c.cat);
+    setFloat (p, "patRetrig", c.retrig ? 1.0f : 0.0f);
+    setFloat (p, "patAuto", c.autoPlay ? 1.0f : 0.0f);
+    setFloat (p, "hostSync", 1.0f);
+    p.setParamIndex ("modMode", c.modMode);
+    if (const char* sc = std::getenv ("FK_SCATTER")) setFloat (p, "jamScatter", (float) std::atof (sc));
+    if (const char* gl = std::getenv ("FK_GLITCH")) setFloat (p, "jamGlitch", (float) std::atof (gl));
+    p.dice();
+    LoopHead ph; ph.sr = c.sr; ph.loopA = 960.0; ph.loopB = 992.0; p.setPlayHead (&ph);
+    const double spb = c.sr * 60.0 / ph.bpm;
+    const int note = c.cat == 1 ? 43 : 55;   // G1 bzw. G2
+    std::set<int> sounding;
+    std::vector<int> perRound;
+    maxSound = 0;
+    ph.ppq = ph.loopA - 4.0;   // Vorlauf: ein Takt vor dem Loop
+    bool keyDown = false;
+    int ons = 0, round = -1;
+    auto process = [&] (int n, const std::vector<std::pair<int, juce::MidiMessage>>& ev)
+    {
+        juce::AudioBuffer<float> buf (2, n);
+        juce::MidiBuffer midi;
+        for (auto& e : ev) midi.addEvent (e.second, e.first);
+        p.processBlock (buf, midi);
+        for (const auto meta : midi)
+        {
+            const auto m = meta.getMessage();
+            if (m.isNoteOn()) { ++ons; sounding.insert (m.getNoteNumber()); }
+            else if (m.isNoteOff()) sounding.erase (m.getNoteNumber());
+            if (std::getenv ("FK_LOOPDBG") != nullptr && (m.isNoteOnOrOff() || m.isAllNotesOff()))
+                std::printf ("  dbg ppq %.4f s %d %s %d\n", ph.ppq, meta.samplePosition, m.isNoteOn() ? "ON " : m.isNoteOff() ? "OFF" : "ALL", m.getNoteNumber());
+        }
+        maxSound = std::max (maxSound, (int) sounding.size());
+    };
+    const double endPpq = ph.loopA + (double) rounds * (ph.loopB - ph.loopA);
+    double virt = ph.ppq;   // fortlaufende Zeit (ohne Loop), daraus die Host-Position
+    int guard = 0;
+    while (virt < endPpq && guard++ < 2000000)
+    {
+        // Host-Position für diesen Block
+        auto hostPos = [&] (double v) { if (v < ph.loopA) return v; const double L = ph.loopB - ph.loopA; return ph.loopA + std::fmod (v - ph.loopA, L); };
+        const double startHost = hostPos (virt);
+        int n = c.blockSize;
+        const double blockBeats = n / spb;
+        // Cubase teilt den Block am Cycle-Ende (split) – sonst läuft der Block über das Loop-Ende hinaus
+        if (c.split && startHost < ph.loopB && startHost + blockBeats > ph.loopB + 1e-9 && virt >= ph.loopA - 1e-9)
+            n = std::max (1, (int) std::floor ((ph.loopB - startHost) * spb + 1e-6));
+        ph.ppq = startHost;
+        const int curRound = virt >= ph.loopA ? (int) std::floor ((virt - ph.loopA) / (ph.loopB - ph.loopA) + 1e-9) : -1;
+        if (curRound != round) { if (round >= 0) perRound.push_back (ons); ons = 0; round = curRound; }
+        std::vector<std::pair<int, juce::MidiMessage>> ev;
+        // Clip-Note in fortlaufender Zeit: beginnt bei jedem Loop-Start V_k = loopA + k·L, endet bei V_k + noteEnd
+        const double L = ph.loopB - ph.loopA, v0 = virt, v1 = virt + n / spb;
+        auto smp = [&] (double v) { return juce::jlimit (0, n - 1, (int) std::lround ((v - v0) * spb)); };
+        for (int k = 0; k <= rounds; ++k)
+        {
+            const double Vk = ph.loopA + k * L;
+            // Off der alten Runde im letzten Block VOR dem Sprung (Clip-Note genau bis zum Loop-Ende)
+            if (keyDown && c.offKind == 3 && c.noteEnd >= 32.0 && k >= 1 && Vk > v0 + 1e-9 && Vk <= v1 + 1e-9)
+            { ev.push_back ({ smp (Vk - 1.0 / spb), juce::MidiMessage::noteOff (1, note) }); keyDown = false; }
+            if (Vk >= v0 - 1e-9 && Vk < v1 - 1e-9)
+            {
+                const int s0 = smp (Vk);
+                if (keyDown)   // Note-Off der alten Runde noch offen (Clip-Note bis zum Loop-Ende)
+                {
+                    if (c.offKind == 0) { ev.push_back ({ s0, juce::MidiMessage::noteOff (1, note) }); ev.push_back ({ s0, juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) }); }
+                    else if (c.offKind == 1) { ev.push_back ({ s0, juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) }); ev.push_back ({ s0, juce::MidiMessage::noteOff (1, note) }); }
+                    else { ev.push_back ({ s0, juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) }); ev.push_back ({ std::min (n - 1, s0 + 37), juce::MidiMessage::noteOff (1, note) }); }
+                }
+                else ev.push_back ({ s0, juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) });
+                keyDown = true;
+            }
+            const double Ek = Vk + c.noteEnd;
+            if (c.noteEnd < 32.0 && keyDown && Ek >= v0 - 1e-9 && Ek < v1 - 1e-9) { ev.push_back ({ smp (Ek), juce::MidiMessage::noteOff (1, note) }); keyDown = false; }
+        }
+        process (n, ev);
+        virt += n / spb;
+        // nicht geteilter Block über das Loop-Ende: Host springt im nächsten Block zurück (virt läuft weiter)
+    }
+    perRound.push_back (ons);
+    ph.playing = false; process (c.blockSize, { { 0, juce::MidiMessage::noteOff (1, note) } });
+    for (int i = 0; i < 400; ++i) process (c.blockSize, {});
+    hangingAtEnd = (int) sounding.size();
+    logOut.clear();
+    p.setPlayHead (nullptr);
+    if (! perRound.empty()) perRound.erase (perRound.begin());   // Vorlauf
+    return perRound;
+}
+
+static int runLoopStressQuick()
+{
+    int fails = 0;
+    for (int cat : { 0, 1 })
+        for (int split = 0; split <= 1; ++split)
+            for (int offKind = 0; offKind <= 3; ++offKind)
+            {
+                LoopCase c { "", cat, true, false, 2, 441, 48000.0, split != 0, offKind, 32.0 };
+                int maxS = 0, hang = 0; std::string log;
+                const auto pr = runLoopCase (c, 8, maxS, hang, log);
+                int mn = 1 << 30, mx = 0;
+                for (size_t i = 0; i + 1 < pr.size(); ++i) { mn = std::min (mn, pr[i]); mx = std::max (mx, pr[i]); }
+                if (! (mn > 0 && mn >= mx * 0.7 && hang == 0 && maxS <= 3))
+                { ++fails; std::printf ("      Loop cat=%d split=%d off=%d: min %d max %d gleichzeitig %d haengend %d\n", cat, split, offKind, mn, mx, maxS, hang); }
+            }
+    return fails;
+}
+
+static int runLoopStress()
+{
+    if (const char* one = std::getenv ("FK_LOOPONE"))
+    {
+        int v[9] = {}; std::sscanf (one, "%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
+        LoopCase c { "", v[0], v[1] != 0, v[2] != 0, v[3], v[4], 48000.0, v[5] != 0, v[6], (double) v[7] };
+        int maxS = 0, hang = 0; std::string log;
+        const auto pr = runLoopCase (c, v[8] > 0 ? v[8] : 2, maxS, hang, log);
+        std::printf ("haengend %d, gleichzeitig %d\n", hang, maxS);
+        return 0;
+    }
+    int fails = 0;
+    const int cats[] = { 0, 1 };
+    int idx = 0;
+    for (int cat : cats)
+        for (int retrig = 0; retrig <= 1; ++retrig)
+            for (int autoP = 0; autoP <= 1; ++autoP)
+                for (int mm : { 0, 2 })
+                    for (int bs : { 512, 441 })
+                        for (double sr : { 48000.0 })
+                            for (int split = 0; split <= 1; ++split)
+                                for (int offKind = 0; offKind <= 3; ++offKind)
+                                    for (double ne : { 32.0, 31.0, 16.0 })
+                                    {
+                                        if (ne < 32.0 && offKind > 0) continue;
+                                        ++idx;
+                                        LoopCase c { "", cat, retrig != 0, autoP != 0, mm, bs, sr, split != 0, offKind, ne };
+                                        int maxS = 0, hang = 0; std::string log;
+                                        const auto pr = runLoopCase (c, 12, maxS, hang, log);
+                                        int mn = 1 << 30, mx = 0;
+                                        for (size_t i = 0; i + 1 < pr.size(); ++i) { mn = std::min (mn, pr[i]); mx = std::max (mx, pr[i]); }   // letzte Runde evtl. unvollständig
+                                        const bool ok = mn > 0 && mn >= mx * 0.7 && hang == 0 && maxS <= 3;
+                                        if (! ok)
+                                        {
+                                            ++fails;
+                                            std::printf ("FAIL  Loop cat=%d retrig=%d auto=%d mod=%d block=%d sr=%.0f split=%d off=%d end=%.0f: Noten/Runde min %d max %d, gleichzeitig max %d, haengend %d  [",
+                                                         cat, retrig, autoP, mm, bs, sr, split, offKind, ne, mn, mx, maxS, hang);
+                                            for (int v : pr) std::printf ("%d ", v);
+                                            std::printf ("]\n");
+                                        }
+                                    }
+    std::printf ("Loop-Stress: %d Faelle, %d Fehler\n", idx, fails);
+    return fails;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -2881,8 +3139,32 @@ int main (int argc, char** argv)
             std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
             ed.reset();
         }
+        // 17.12.: Seite GEOMETRIE in jedem Skin
+        for (int sk = 0; sk < Design::Skin::names().size(); ++sk)
+        {
+            Design::skinOverride() = sk;
+            FractalKeysProcessor proc;
+            proc.setParamIndex ("mode", 2);
+            proc.setParamIndex ("cat", 0);
+            proc.setParamIndex ("orbCorners", 5); proc.setParamIndex ("orbCorners2", 3); proc.setParamIndex ("orbRot2", 2);
+            proc.setParamIndex ("orbPrec", 1); proc.setParamIndex ("orbBall", 1); proc.setParamIndex ("orbBars", 1);
+            proc.apvts.state.setProperty ("orbSeed", 7, nullptr);
+            proc.apvts.state.setProperty ("orbitPage", true, nullptr);
+            proc.applyOrbit (false);
+            proc.playingStep = 6;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setVisible (true);
+            ed->resized();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto f = outDir.getChildFile ("geometrie_" + juce::String (sk) + ".png");
+            f.deleteFile();
+            if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+            std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+            ed.reset();
+        }
         return 0;
     }
+    if (argc > 1 && juce::String (argv[1]) == "--loopstress") return runLoopStress() == 0 ? 0 : 1;
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();
     if (argc > 1 && juce::String (argv[1]) == "--bench") return runBench();

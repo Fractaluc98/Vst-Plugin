@@ -282,6 +282,19 @@ Damit der Track spannend bleibt, muss sich das Pattern nicht stur wiederholen:
 
 Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, sobald Cubase läuft – praktisch zum Würfeln, während der Loop läuft.
 
+## Grundton = Clip-Note (17.12.)
+
+Schalter im Bereich PATTERN LIVE, Standard **an**. Zeichnest du in Cubase eine Note in den Clip der FractalKeys-Spur, wird sie zum Grundton: **G1 im Clip = Pattern in G ab G1**, C4 = in C ab C4. Der Grundton-Regler oben zieht sichtbar mit und wird mit dem Projekt gespeichert. Gilt nur, solange Cubase läuft (Clip-Wiedergabe) – live am Keyboard ohne laufende DAW transponiert die Taste wie bisher tonleitereigen. Bassline mit „Taste startet nur“: der Grundton folgt der Note, die Oktave bleibt die der Pianoroll (Oktave 1).
+
+## Seite GEOMETRIE (17.12.)
+
+Oben neben GENERATOR. Ein Takt ist ein Kreis mit 16 Punkten (Sechzehntel), die Kicks liegen auf 1–4. Alles, was du hier änderst, landet **sofort im Pattern** (Pianoroll, Ausgabe, MIDI-Clip); gesperrte Noten bleiben, jede Bewegung ist ein Rückgängig-Schritt.
+
+- **Form = Rhythmus:** **Ecken** legt eine Form auf den Kreis (Dreieck, Fünfeck, Siebeneck …) – ihre Ecken sind die Noten, so gleichmäßig verteilt, wie es auf 16 Plätzen geht. **Drehen** verschiebt den Rhythmus. **Zweite Form** (optional): ihre Ecken antworten eine Oktave höher; wo sich beide Formen treffen, ist der Grundton. **Drehung/Takt** dreht die Form jeden Takt ein Stück weiter (der Rhythmus wandert über 2 oder 4 Takte).
+- **Schwerkraft = Töne:** Der Grundton zieht die Töne an. Viel Schwerkraft = bleibt nah am Grundton (flacher Hitech-Lead), wenig = die Melodie fliegt weit. **Schwung** = wie weit jeder Ton springen will. **Töne:** Grundton · Grundton + Quinte · Skala. **Länge** = wie lang jede Note bis zur nächsten Ecke klingt.
+- **Ball am Ende:** ein Fill wie ein fallender Ball – jeder Aufprall kommt schneller, am Ende Zweiunddreißigstel-Rolls; die Tonhöhe fällt auf den Grundton (**Ball steigt** = umgekehrt). **Kick frei** setzt Ecken, die auf der Kick liegen, eine Sechzehntel dahinter. Die Kick-Regel gilt immer: keine Note läuft über die nächste Kick.
+- **Am Kreis:** ziehen = Form drehen, Mausrad = Ecken, mit Shift = zweite Form, Doppelklick = neue Töne. **NEUE TÖNE** behält den Rhythmus, **ÜBERRASCH MICH** würfelt eine ganze neue Geometrie.
+
 ## ARP & AKKORDE (Unterseiten)
 
 **MUSTER** – der Arp spielt ein Muster ab der Taste, die du hältst (Arp an):
@@ -443,7 +456,7 @@ Oben: **DICE** (neue Variante; Shift-Klick würfelt auch Tempo, Länge, Dichte, 
 - **GLOBAL ▾**: verschiebt Intelligenz, Kreativität, Chaos, Evolution, Dichte und Spannung für alle zusammen (Mitte = neutral).
 - **MIDI-Clip ziehen / speichern**: exportiert die Reise – so viele Durchläufe wie „Wiederh.“ (4x = 16 Takte), auf Wunsch eine Spur pro Generator.
 
-## GEOMETRIE – Formen und Mathematik als Melodie
+## KOSMOS-GEOMETRIE (alt, Seite KOSMOS ist ausgeblendet) – Formen und Mathematik als Melodie
 
 Im KOSMOS unter **Muster → „Geometrie (Formen & Mathematik)“**. Eine Taste halten genügt – die Taste selbst ist nicht zu hören, nur die Melodie (Schalter **Eigene Taste hören**, falls gewünscht).
 

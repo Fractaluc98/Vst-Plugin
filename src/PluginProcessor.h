@@ -48,6 +48,7 @@
 #include "core/Generators.h"
 #include "core/ChordPlus.h"
 #include "core/ChordLibrary.h"
+#include "core/Orbit.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -95,6 +96,11 @@ public:
     // --- Pattern / Generator (nur vom GUI-Thread aufrufen) ---
     psy::Pattern getPattern() const;
     void setPattern (const psy::Pattern& p, bool addToHistory);
+    // 17.12.: GEOMETRIE (Orbit) und Grundton = Clip-Note
+    psy::orbit::Settings orbitSettings() const;
+    void applyOrbit (bool newSeed, bool addToHistory = true);
+    void syncFollowRoot();
+    std::atomic<int> followRoot { -1 };   // Audio-Thread setzt, Nachrichten-Thread zieht den Grundton-Regler nach
     // MIDI-Bearbeitung von Hand (Mausrad/Info-Leiste, 9.12.): begin -> beliebig viele apply -> end = ein Rückgängig-Schritt
     void beginNoteEdit();
     void applyNoteEdit (const psy::Pattern& p);
@@ -822,6 +828,17 @@ private:
     std::array<int64_t, 128> keyOnSample {};
     std::array<bool, 128> ignoredOff {};
     bool silentLogged = false;
+    bool rootFollowActive (int mode) const;
+    struct RootSync : juce::Timer
+    {
+        FractalKeysProcessor& p;
+        explicit RootSync (FractalKeysProcessor& o) : p (o) { startTimerHz (15); }
+        void timerCallback() override { p.syncFollowRoot(); }
+    };
+    // 17.12.: Ausgabe mitschreiben (Noten pro Takt, hängende Ausgabe-Noten) – zeigt, ob FractalKeys selbst stumm wird
+    int64_t logBar = -1; int logBarOns = 0;
+    std::array<std::array<int64_t, 128>, 16> outOnSample {};
+    std::array<std::array<bool, 128>, 16> outHangLogged {};
     int lastMode = -1;
     int lastChannel = 1;
     juce::Random random;
@@ -829,6 +846,7 @@ private:
     PreviewSynth preview;
 public:
     MidiLog midiLog;   // 17.12.: Mitschreiben (öffentlich: Editor zeigt den Status)
+    RootSync rootSync { *this };   // 17.12.: Grundton-Regler folgt der Clip-Note (Nachrichten-Thread)
     InstrumentHost host;   // geladenes Instrument (VST3), spielt die erzeugten Noten direkt
     JamEngine jam;         // JAM: Loop, Glitch, Scatter, Tonsprünge, CC-Zufall, Audio-Glitch, Pan-Jitter
 private:

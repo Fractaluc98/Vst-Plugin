@@ -2,6 +2,7 @@
 #include "StimmeView.h"
 #include "IdeasView.h"
 #include "GeometryView.h"
+#include "OrbitView.h"
 #include "ChordSimpleView.h"
 #include <set>
 
@@ -751,6 +752,8 @@ private:
     std::unique_ptr<StimmeView> stimmeView;          // Voice-to-Melody (A0 + B)
     std::unique_ptr<IdeasView> ideasView;            // MELODIE · IDEEN (4 Ideen zur Akkordfolge)
     std::unique_ptr<GeometryView> geometryView;      // KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
+    std::unique_ptr<OrbitView> orbitView;            // 17.12.: Seite GEOMETRIE (Formen auf dem Kreis, Schwerkraft, Ball) – liegt über dem GENERATOR
+    bool orbitPage = false;
     juce::TextButton kosViewMuster, kosViewGeo;      // Umschalter MUSTER | GEOMETRIE
     bool kosShowGeo = false;
     std::unique_ptr<ChordSimpleView> chordSimpleView; // AKKORDE – einfache Ansicht (Standard): Ideen, Folge, Klaviatur, Spielweise

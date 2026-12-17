@@ -628,6 +628,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("modGroove", "Modifier: Groove", true);
     real ("lvAmount", "Lead: Variation", 0.0f, 1.0f, 0.0f);
     boolean ("lenSnap32", "Notenlänge: Raster 1/32", true);
+    // 17.12.: Grundton folgt der Clip-Note (G1 im Cubase-Clip -> Pattern in G, ab G1). Nur bei laufender DAW im Pattern-Modus.
+    boolean ("rootFollow", "Grundton = Clip-Note", true);
+    // 17.12.: GEOMETRIE (Orbit) – Formen auf dem Kreis, Schwerkraft, Ball
+    choice ("orbBars", "Geometrie: Takte", { "1 Takt", "2 Takte", "4 Takte" }, 1);
+    integer ("orbCorners", "Geometrie: Ecken", 1, 16, 5);
+    integer ("orbRot", "Geometrie: Drehen", 0, 15, 0);
+    integer ("orbCorners2", "Geometrie: Zweite Form", 0, 16, 0);
+    integer ("orbRot2", "Geometrie: Drehen 2", 0, 15, 2);
+    integer ("orbPrec", "Geometrie: Drehung pro Takt", 0, 15, 0);
+    real ("orbGravity", "Geometrie: Schwerkraft", 0.0f, 1.0f, 0.6f);
+    real ("orbEnergy", "Geometrie: Schwung", 0.0f, 1.0f, 0.5f);
+    choice ("orbTones", "Geometrie: Töne", { "Grundton", "Grundton + Quinte", "Skala" }, 2);
+    real ("orbLen", "Geometrie: Länge", 0.15f, 1.0f, 0.85f);
+    choice ("orbBall", "Geometrie: Ball", { "Aus", String::fromUTF8 ("½ Takt"), "1 Takt" }, 0);
+    boolean ("orbBallUp", "Geometrie: Ball steigt", false);
+    boolean ("orbKickFree", "Geometrie: Kick frei", false);
     return l;
 }
 
@@ -1144,7 +1160,8 @@ juce::String FractalKeysProcessor::modParamName (int slot) const
 Key FractalKeysProcessor::currentKey() const
 {
     Key k;
-    k.root = param ("root");
+    const int fr = followRoot.load (std::memory_order_relaxed);   // 17.12.: Clip-Note gibt den Grundton vor (bis der Regler nachgezogen ist)
+    k.root = fr >= 0 ? fr : param ("root");
     k.scale = param ("scale");
     return k;
 }
@@ -1218,6 +1235,56 @@ int FractalKeysProcessor::exportBaseDegree() const
 // ============================================================================
 //  Pattern-Verwaltung (GUI-Thread)
 // ============================================================================
+bool FractalKeysProcessor::rootFollowActive (int mode) const
+{
+    // nur die Clip-Wiedergabe (DAW läuft) im reinen Pattern-Weg; live ohne DAW bleibt „Taste transponiert tonleitereigen“
+    return mode == 2 && wasHostPlaying && flag ("rootFollow") && activeModule() == ModGenerator && ! generatorsActive()
+           && ! dialogActive() && ! voicesActive() && ! melodyActive() && ! gsActive();
+}
+
+// Nachrichten-Thread: Grundton-Regler auf die Clip-Note nachziehen (sichtbar, wird mit dem Projekt gespeichert)
+void FractalKeysProcessor::syncFollowRoot()
+{
+    int fr = followRoot.load (std::memory_order_relaxed);
+    if (fr < 0) return;
+    if (auto* prm = apvts.getParameter ("root"))
+        if (param ("root") != fr) prm->setValueNotifyingHost (prm->convertTo0to1 ((float) fr));
+    if (param ("root") == fr) followRoot.compare_exchange_strong (fr, -1);
+}
+
+psy::orbit::Settings FractalKeysProcessor::orbitSettings() const
+{
+    psy::orbit::Settings o;
+    static const int bars[] = { 1, 2, 4 };
+    o.bars = bars[juce::jlimit (0, 2, param ("orbBars"))];
+    o.corners = param ("orbCorners");
+    o.rotate = param ("orbRot");
+    o.corners2 = param ("orbCorners2");
+    o.rotate2 = param ("orbRot2");
+    o.precess = param ("orbPrec");
+    o.gravity = value ("orbGravity");
+    o.energy = value ("orbEnergy");
+    o.tones = param ("orbTones");
+    o.length = value ("orbLen");
+    o.ball = param ("orbBall");
+    o.ballUp = flag ("orbBallUp");
+    o.kickFree = flag ("orbKickFree");
+    o.seed = (uint32_t) (int) apvts.state.getProperty ("orbSeed", 1);
+    return o;
+}
+
+// GEOMETRIE -> Pattern (Pianoroll, Ausgabe, Clip). Gesperrte Noten bleiben. newSeed = neue Tonhöhen (Rhythmus bleibt).
+void FractalKeysProcessor::applyOrbit (bool newSeed, bool addToHistory)
+{
+    if (newSeed) apvts.state.setProperty ("orbSeed", 1 + juce::Random::getSystemRandom().nextInt (1 << 30), nullptr);
+    const auto before = getPattern();
+    auto p = psy::orbit::build (orbitSettings(), currentKey().size());
+    p.glideOverlap = before.glideOverlap;
+    psy::keepLockedNotes (before, p);
+    patternFromImport = true;   // Regler des Lead-Generators würfeln dieses Pattern nicht neu
+    setPattern (p, addToHistory);
+}
+
 bool FractalKeysProcessor::homeBassActive (int mode) const
 {
     // nur der reine Pattern-Weg (Generator, Kategorie Bassline); andere Module behandeln die Taste selbst
@@ -5424,6 +5491,13 @@ std::vector<int> FractalKeysProcessor::notesForArp() const
 void FractalKeysProcessor::handleNoteOn (int note, float vel, int sample, int mode, int channel)
 {
     lastInputNote = note;
+    // 17.12.: Grundton = Clip-Note – bei laufender DAW im Pattern-Modus des GENERATORS wird die Tonart der Note übernommen.
+    // Die Oktave folgt schon bisher der Taste (G1 -> Pattern ab G1); mit dem Grundton liegt die Note jetzt genau auf Stufe 0.
+    if (rootFollowActive (mode) && note >= 0 && note < 128)
+    {
+        const int pc = note % 12;
+        if (pc != currentKey().root) followRoot.store (pc, std::memory_order_relaxed);
+    }
 
     // Home: dieselbe Taste noch einmal, bevor ihr Note-Off kam (DAW-Loop mit überlappender Note) -> Bassline läuft
     // unverändert weiter; das spätere Note-Off der alten Note wird mit diesem Zähler verrechnet und stoppt nichts.
@@ -6999,6 +7073,17 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         loopJumpSample = sampleClock;
         loopGraceUntil = sampleClock + (int64_t) std::max (4096.0, 0.25 * spb);
         midiLog.add (sampleClock, ppq, MidiLog::Jump, (int) std::lround (lastBlockEndPpq * 1000.0), 0, (int) held.size());
+        // 17.12.: sauberer Schnitt am Loop-Sprung (Pattern-Modus) – Noten der alten Runde enden genau hier.
+        // Sonst überlappt die letzte Note der Runde die erste der neuen; Mono-/Legato-Synths (z. B. Serum) schlagen
+        // dann nicht neu an. Neue Noten der Runde kommen danach (Note-Off vor Note-On an derselben Stelle).
+        if (mode == 2)
+        {
+            int cut = 0;
+            for (int n = 0; n < 128; ++n)
+                if (seqSounding[(size_t) n]) { outEvents.push_back ({ 0, 0, juce::MidiMessage::noteOff (channel, n) }); seqSounding[(size_t) n] = false; ++cut; }
+            pendingOffs.clear(); pendingOns.clear();
+            if (cut > 0) midiLog.add (sampleClock, ppq, MidiLog::SeamCut, cut, 0, (int) held.size());
+        }
     }
     lastBlockEndPpq = hostPlaying ? ppq + (double) numSamples / spb : -1.0e9;
     wasHostPlaying = hostPlaying;
@@ -7145,7 +7230,8 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (activeKeys().empty()) { arpRunning = false; playingArpStep = -1; progRunning = false; playingChord = -1; jRunning = false; jChapter = -1; jMask = 0; hRunning = false; hPlaying = -1; }
 
     // 16.12.: Mitschreiben, wenn der Pattern-Modus bei laufender DAW und gehaltener Taste 4 Beats lang keine Note schickt
-    if (hostPlaying && mode == 2 && ! activeKeys().empty())
+    // (17.12.: auch bei Auto-Play ohne Taste)
+    if (hostPlaying && mode == 2 && (! activeKeys().empty() || flag ("patAuto")))
     {
         bool anyOn = false;
         for (auto& oe : outEvents) anyOn = anyOn || oe.msg.isNoteOn();
@@ -7172,6 +7258,37 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                       [] (const OutEvent& a, const OutEvent& b)
                       { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });
     writeOutput (midi, numSamples, killAll, panicNow);
+
+    // 17.12.: Ausgabe mitschreiben – pro Takt: gesendete Noten und gerade klingende; Ausgabe-Note länger als 16 Beats = hängt
+    if (hostPlaying)
+    {
+        for (const auto meta : midi)
+        {
+            const auto& m = meta.getMessage();
+            if (! m.isNoteOnOrOff()) continue;
+            const int c = juce::jlimit (1, 16, m.getChannel()) - 1, n = m.getNoteNumber();
+            if (m.isNoteOn()) { ++logBarOns; outOnSample[(size_t) c][(size_t) n] = sampleClock - numSamples + meta.samplePosition; outHangLogged[(size_t) c][(size_t) n] = false; }
+        }
+        const int64_t bar = (int64_t) std::floor (blockBeat / 4.0 + 1.0e-9);
+        if (bar != logBar)
+        {
+            int sounding = 0;
+            for (int c = 0; c < 16; ++c)
+                for (int n = 0; n < 128; ++n)
+                    if (outActive[(size_t) c][(size_t) n] > 0)
+                    {
+                        ++sounding;
+                        if (! outHangLogged[(size_t) c][(size_t) n] && sampleClock - outOnSample[(size_t) c][(size_t) n] > (int64_t) (16.0 * spb))
+                        {
+                            outHangLogged[(size_t) c][(size_t) n] = true;
+                            midiLog.add (sampleClock, blockBeat, MidiLog::OutHang, n, c + 1, (int) held.size());
+                        }
+                    }
+            if (logBar >= 0) midiLog.add (sampleClock, blockBeat, MidiLog::OutBar, logBarOns, sounding, (int) held.size());
+            logBar = bar; logBarOns = 0;
+        }
+    }
+    else logBar = -1;
 
     // JAM: MIDI-Nachbearbeitung (Loop, Glitch, Scatter, Tonsprünge, CC-Zufall) – alles aus = unverändert
     const auto js = jamSettings();

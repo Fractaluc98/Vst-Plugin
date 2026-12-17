@@ -11,7 +11,7 @@
 class MidiLog : private juce::Thread
 {
 public:
-    enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart, Start };
+    enum Type { NoteOn = 1, NoteOff, AllOff, Cc, Jump, Play, Stop, Swallowed, Protected, Silent, Resumed, Restart, Start, OutBar, OutHang, SeamCut };
     struct Entry { int64_t sample; double ppq; int type; int a; int b; int held; };
 
     // 17.12.: eigener kleiner Schreib-Thread (unabhängig davon, in welchem Thread die DAW das Plugin anlegt).
@@ -72,6 +72,9 @@ private:
             case Jump: return "LOOP-SPRUNG"; case Play: return "PLAY     "; case Stop: return "STOP     ";
             case Swallowed: return "OFF IGNORIERT (Loop)"; case Protected: return "ALLE-AUS: neue Taste geschuetzt";
             case Silent: return "!!! STUMM, obwohl Taste gehalten"; case Resumed: return "spielt wieder"; case Restart: return "Neustart Pattern"; case Start: return "PLUGIN AKTIV (prepareToPlay)";
+            case OutBar: return "AUSGABE letzter Takt: Noten / klingend";
+            case OutHang: return "!!! AUSGABE-NOTE HAENGT (Note / Kanal)";
+            case SeamCut: return "Loop-Sprung: alte Noten beendet";
             default: return "?";
         }
     }

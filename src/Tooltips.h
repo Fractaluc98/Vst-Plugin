@@ -70,6 +70,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "liveEvolve",   "Beim Spielen laufen 8 Varianten nacheinander." },
         { "bassHome",     "An: Die Bassline spielt immer genau die Pianoroll, die Taste startet und stoppt nur. Aus: Die Taste bestimmt den Grundton." },
         { "patAuto",      "Spielt das Pattern mit dem Song, ohne dass eine Taste gehalten wird." },
+        { "rootFollow",   "An: Die Note im Cubase-Clip wird zum Grundton (G1 im Clip = Pattern in G ab G1). Nur bei laufender DAW." },
         { "lvStrength",   "Wie stark die Variation von deiner Melodie abweicht." },
         { "lvWhat",       "Was sich ändern darf: Töne, Rhythmus oder beides." },
         { "lvShape",      "Wie sich die Variation über die Länge verteilt." },

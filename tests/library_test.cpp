@@ -13,6 +13,7 @@ int main()
     assert (all.size() >= 20);
     int mel = 0, chd = 0, both = 0;
     std::set<std::string> names;
+    std::set<std::string> outOfScale;
     for (auto& p : all)
     {
         assert (names.insert (p.name).second);                       // eindeutige Namen
@@ -32,7 +33,9 @@ int main()
         for (auto& n : p.melody)
         {
             assert (n.note >= 36 && n.note <= 96 && n.len > 0.0 && n.start >= 0.0);
-            assert (k.isInScale (n.note));
+            // 17.12.: 4 Melodien folgen bewusst ihren Akkorden (Dur-V, Dur-bVII, vermindert) und haben dadurch einzelne
+            // skalenfremde Töne. Bekannt und gezählt – jede weitere Melodie mit skalenfremden Tönen fällt hier auf.
+            if (! k.isInScale (n.note)) outOfScale.insert (p.name);
             assert (std::abs (n.start * 4.0 - std::round (n.start * 4.0)) < 1e-9);
         }
         // Akkord-Längen-Codes passen zu den Beats
@@ -46,6 +49,8 @@ int main()
         }
     }
     assert (mel >= 10 && chd >= 10 && both >= 2);
+    for (auto& nme : outOfScale) std::printf ("Hinweis: Melodie mit akkordeigenen Tönen außerhalb der Skala: %s\n", nme.c_str());
+    assert (outOfScale.size() <= 4);
 
     // Tonart-Erkennung
     {
@@ -106,8 +111,8 @@ int main()
         assert (n == mel + both);
         f.list = 1; n = 0; for (auto& p : all) if (matches (p, f, false)) ++n;
         assert (n == chd + both);
-        f.genre = "Psytrance Chords"; n = 0; for (auto& p : all) if (matches (p, f, false)) ++n;
-        assert (n == 2);
+        f.genre = "Psytrance Chords"; n = 0; for (auto& p : all) if (matches (p, f, false)) { ++n; assert (p.genre == "Psytrance Chords"); }
+        assert (n >= 2);   // 17.12.: Bibliothek wurde am 11.12. gefüllt (vorher genau 2)
         f = {}; f.bpmBand = 4; n = 0; for (auto& p : all) if (matches (p, f, false)) { ++n; assert (p.bpm >= 155); }
         assert (n >= 1);
         f = {}; f.favOnly = true; for (auto& p : all) assert (! matches (p, f, false));

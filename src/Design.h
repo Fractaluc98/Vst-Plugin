@@ -86,13 +86,16 @@ struct Skin
     static Skin neon()         { return make ("Psy Neon",      0xff0e0918, 0xff160f24, 0xff1e1530, 0xff2c1f45, 0xff36264f, 0xfff7f1ff, 0xffc3b2e6, 0xff7c6aa2, 0xff35f2e0, 0xffff4fd8, 0xffff5fd2, 0xffff3fd0, 0xff2e2346, 0xff130c1f); }
     static Skin ice()          { return make ("Ice",           0xff0e1416, 0xff141c1f, 0xff1a2427, 0xff253235, 0xff2a383c, 0xffeefaf6, 0xff9fbdb5, 0xff5e7a73, 0xff5cf2b5, 0xff7fb8ff, 0xffb8f7e0, 0xff5cf2b5, 0xff283538, 0xff111819); }
 
+    // 17.12.: Obsidian Black mit goldenen Akzenten (hinten angehängt – gespeicherte Skin-Nummern bleiben gültig)
+    static Skin obsidian()     { return make ("Obsidian Gold", 0xff08080a, 0xff0f0f12, 0xff17161a, 0xff25242a, 0xff302e35, 0xfff5f0e4, 0xffb3a88f, 0xff6f685a, 0xffe2b54d, 0xffb59cff, 0xff62e3d2, 0xffe2b54d, 0xff2b2924, 0xff121113); }
+
     static juce::StringArray names()
     {
-        return { "Midnight", "Carbon Orange", "Aurora", "Studio Walnut", "Psy Neon", "Ice", "Graphit (klassisch)" };
+        return { "Midnight", "Carbon Orange", "Aurora", "Studio Walnut", "Psy Neon", "Ice", "Graphit (klassisch)", "Obsidian Gold" };
     }
     static Skin byIndex (int i)
     {
-        switch (i) { case 1: return carbon(); case 2: return aurora(); case 3: return walnut(); case 4: return neon(); case 5: return ice(); case 6: return graphit(); default: return midnight(); }
+        switch (i) { case 1: return carbon(); case 2: return aurora(); case 3: return walnut(); case 4: return neon(); case 5: return ice(); case 6: return graphit(); case 7: return obsidian(); default: return midnight(); }
     }
     // Auswahl gilt für alle Projekte: Datei im FractalKeys-Ordner (Dokumente)
     static juce::File settingsFile()
@@ -102,7 +105,7 @@ struct Skin
     static int savedIndex()
     {
         const auto f = settingsFile();
-        return f.existsAsFile() ? juce::jlimit (0, 6, f.loadFileAsString().trim().getIntValue()) : 0;   // Standard: Midnight
+        return f.existsAsFile() ? juce::jlimit (0, names().size() - 1, f.loadFileAsString().trim().getIntValue()) : 0;   // Standard: Midnight
     }
     static void saveIndex (int i)
     {
@@ -143,6 +146,22 @@ namespace C
 }
 
 // ---------------- Schrift ----------------
+// 17.12.: Großschreibung mit Umlauten (juce::String::toUpperCase lässt ä/ö/ü klein -> „HöREN“)
+inline juce::String upperDE (const juce::String& t)
+{
+    return t.toUpperCase().replace (juce::String::fromUTF8 ("ä"), juce::String::fromUTF8 ("Ä"))
+                          .replace (juce::String::fromUTF8 ("ö"), juce::String::fromUTF8 ("Ö"))
+                          .replace (juce::String::fromUTF8 ("ü"), juce::String::fromUTF8 ("Ü"));
+}
+
+// 17.12.: Einstellungen, die für die ganze Installation gelten (nicht pro Projekt) – kleine Merker-Dateien wie skin2.txt
+inline juce::File globalFlagFile (const juce::String& name)
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("FractalKeys").getChildFile (name);
+}
+inline bool globalFlag (const juce::String& name) { return globalFlagFile (name).existsAsFile(); }
+inline void setGlobalFlag (const juce::String& name) { auto f = globalFlagFile (name); f.getParentDirectory().createDirectory(); f.replaceWithText ("1"); }
+
 namespace T
 {
     constexpr float caption = 10.5f;   // Hinweise
@@ -200,7 +219,7 @@ inline void panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String
     {
         g.setColour (C::text);
         g.setFont (T::titleFont());
-        g.drawText (title.toUpperCase(), r.getX() + S::md, r.getY(), r.getWidth() - 2 * S::md, S::titleH, juce::Justification::centredLeft);
+        g.drawText (upperDE (title), r.getX() + S::md, r.getY(), r.getWidth() - 2 * S::md, S::titleH, juce::Justification::centredLeft);
     }
 }
 
@@ -287,7 +306,7 @@ namespace HW
             g.fillEllipse (r.getX() + 12.0f, r.getY() + (float) titleH * 0.5f - 2.5f, 5.0f, 5.0f);
             g.setColour (k.textDim);
             g.setFont (T::font (11.0f, true).withExtraKerningFactor (0.14f));
-            g.drawText (title.toUpperCase(), ri.getX() + 24, ri.getY() + 4, ri.getWidth() - 36, titleH - 8, juce::Justification::centredLeft);
+            g.drawText (upperDE (title), ri.getX() + 24, ri.getY() + 4, ri.getWidth() - 36, titleH - 8, juce::Justification::centredLeft);
         }
     }
     // Eingelassene Fläche (Display, Feld)

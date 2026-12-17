@@ -1000,7 +1000,7 @@ ArpStepView::Layout ArpStepView::layout() const
     {   // D3: Reicht die Höhe nicht (ARP-Leiste), werden die Zeilen ab AKTION gestaucht, damit LÄNGE und VELOCITY sichtbar bleiben
         float need = 9.0f * 3.0f;
         for (float h : heights) need += h;
-        const float avail = r.getHeight() - 6.0f;
+        const float avail = r.getHeight() - 24.0f;   // 17.12.: Platz für die Zeile VORSCHAU freihalten (war abgeschnitten)
         if (avail < need)
         {
             float fixed = 9.0f * 3.0f, flex = 0.0f;
@@ -2024,6 +2024,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     addCombo ("genPhrase", "Phrase");
     addCombo ("genAnswer", "Wiederholung");
     addKnob ("genLevel", "Stufe");
+    if (auto* sl = dynamic_cast<juce::Slider*> (ctrls["genLevel"].comp.get())) sl->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 88, 16);   // 17.12.: „7 Alles 16tel“ war abgeschnitten
     addKnob ("lvAmount", U ("Variation"));   // 15.12.: ersetzt VARIATION ▾ und VERWANDELN im Lead
     if (auto* lvs = dynamic_cast<juce::Slider*> (ctrls["lvAmount"].comp.get()))
     {
@@ -3548,7 +3549,7 @@ void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, co
     g.drawRoundedRectangle (rf.reduced (0.5f), S::rPanel, 1.0f);
     g.setColour (C::text);
     g.setFont (T::titleFont());
-    g.drawText (title.toUpperCase(), r.getX() + 12, r.getY() + 5, r.getWidth() - 24, 20, juce::Justification::centredLeft);
+    g.drawText (Design::upperDE (title), r.getX() + 12, r.getY() + 5, r.getWidth() - 24, 20, juce::Justification::centredLeft);
 }
 
 // Fraktal-Logo: 5 sich verzweigende Ranken (selbstähnlich, wie die Ornamente) um eine goldene Mitte
@@ -3904,7 +3905,7 @@ void FractalKeysEditor::resized()
     dockRect = {};
     if (dock > 0)
     {
-        const int dh = dock == 1 ? (arpMore ? 520 : 474) : dock == 2 ? 346 : dock == 4 ? 360 : dock == 5 ? 250 : 532;
+        const int dh = dock == 1 ? (arpMore ? 548 : 502) : dock == 2 ? 346 : dock == 4 ? 360 : dock == 5 ? 250 : 532;
         dockRect = area.withTop (std::max (area.getY() + 40, area.getBottom() - dh));
     }
     layoutMain (area);

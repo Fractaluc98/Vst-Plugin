@@ -269,7 +269,8 @@ public:
         tabWheel.setTooltip (juce::String::fromUTF8 ("Quintenkreis: außen Dur, innen Moll. Klick = Akkord hinten an die Folge."));
         bassBox.setTooltip (juce::String::fromUTF8 ("Bass unter den Akkorden: wie die Folge, aus, Grundton liegen lassen (Orgelpunkt), Quinte oder im Wechsel. Gilt live und im MIDI-Clip."));
         tab = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordTab", 0));
-        introOn = ! (bool) proc.apvts.state.getProperty ("chordIntroSeen", false);
+        // 17.12.: Einführung nur einmal pro Installation (vorher in jedem neuen Projekt wieder)
+        introOn = ! (bool) proc.apvts.state.getProperty ("chordIntroSeen", false) && ! Design::globalFlag ("akkord-einfuehrung-gesehen.txt") && Design::skinOverride() < 0;
         arpOffBtn.onClick = [this] { if (auto* prm = proc.apvts.getParameter ("arpOn")) prm->setValueNotifyingHost (0.0f); };
         newBtn.setColour (juce::TextButton::buttonColourId, accent.withAlpha (0.35f));
         suggestBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xffffc857).withAlpha (0.22f));
@@ -367,6 +368,7 @@ public:
             intro->onClose = [this, self]
             {
                 proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
+                Design::setGlobalFlag ("akkord-einfuehrung-gesehen.txt");
                 juce::MessageManager::callAsync ([self] { if (self != nullptr) self->intro.reset(); });
             };
             addAndMakeVisible (*intro);
@@ -1052,6 +1054,7 @@ private:
         // ARP-Hinweis (häufigste Überraschung: „dü dü dü“ statt Akkorde)
         const bool arp = proc.flag ("arpOn");
         arpOffBtn.setVisible (arp);
+        if (arrAdd.isVisible() == arp && page == 0) arrAdd.setVisible (! arp);   // 17.12.: „+“ des Arrangements lag über dem ARP-Hinweis
         g.setFont (juce::FontOptions (11.0f));
         if (arp)
         {

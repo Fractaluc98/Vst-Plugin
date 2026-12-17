@@ -1297,6 +1297,25 @@ static int runMidiTests()
             check (r.sounding.empty(), "GEOMETRIE: keine haengenden Noten");
             p.setPlayHead (nullptr);
         }
+        {   // 17.12.: ARP außerhalb von KOSMOS spielt die Akkordtöne (vorher Muster „Stern“: Quarten-Kette durch alle 12 Töne)
+            for (int chordsMod = 0; chordsMod <= 1; ++chordsMod)
+            {
+                auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
+                setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+                if (chordsMod) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f); p.setProgression ({ { 6, true }, { 7, false }, { 9, false }, { 11, true } }); p.setParamIndex ("progRhythm", psy::harmony::ArpRhythm); }
+                else { p.setParamIndex ("module", 0); p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 1.0f); }
+                MidiRun r (p);
+                r.block(); r.block ({ on (54) });
+                if (! chordsMod) r.block ({ on (57), on (61) });
+                r.run (700);
+                const auto key = p.currentKey();
+                bool all = r.onNotes.size() > 20;
+                for (int n : r.onNotes) all = all && key.isInScale (n);
+                check (all, chordsMod ? "ARP auf der Akkordseite (leitereigene Folge): alle Toene in der Skala" : "ARP im Noten-Modus (F#m gehalten): nur die gehaltenen Toene, alle in der Skala");
+                r.block ({ off (54), off (57), off (61) }); r.run (300);
+                check (r.sounding.empty(), "ARP: keine haengenden Noten");
+            }
+        }
         // 17.12.: DAW-Loop wie in Cubase (Loop-Bereich, Blockgrenzen nicht auf dem Loop-Ende, verschiedene Note-Off-Reihenfolgen)
         check (runLoopStressQuick() == 0, "DAW-Loop wie Cubase (Lead/Bassline, Block geteilt/ungeteilt, 4 Note-Off-Varianten, 8 Runden): nie stumm, nichts haengt");
         // Aus = bisheriges Verhalten: die Taste bestimmt den Grundton
@@ -2920,6 +2939,7 @@ static int runMetrics()
     {
         base (p); p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f);
         std::vector<psy::Chord> pr { { 6, true }, { 7, false }, { 2, false }, { 1, false } };
+        if (std::getenv ("FK_INSCALE") != nullptr) pr = { { 6, true }, { 7, false }, { 9, false }, { 11, true } };   // 17.12.: nur leitereigene Akkorde (F#m G A Bm)
         p.setProgression (pr); setFloat (p, "progRhythm", (float) rhythm);
     }; };
     const std::vector<MtCfg> cfgs = {
@@ -3091,6 +3111,31 @@ static std::vector<int> runLoopCase (const LoopCase& c, int rounds, int& maxSoun
     return perRound;
 }
 
+// 17.12.: Probe – was spielt der ARP auf der Akkordseite / im Noten-Modus mit Standard-Einstellungen? (Anteil Töne in der Skala)
+static int runArpProbe()
+{
+    for (int variant = 0; variant < 4; ++variant)
+    {
+        auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
+        setFloat (p, "hostSync", 0.0f); setFloat (p, "freeBpm", 140.0f);
+        const bool chordsMod = variant < 2;
+        if (chordsMod) { p.setParamIndex ("module", FractalKeysProcessor::ModChords); setFloat (p, "progOn", 1.0f); p.setProgression ({ { 6, true }, { 7, false }, { 9, false }, { 11, true } }); p.setParamIndex ("progRhythm", psy::harmony::ArpRhythm); }
+        else { p.setParamIndex ("module", 0); p.setParamIndex ("mode", 0); setFloat (p, "arpOn", 1.0f); }
+        if (variant % 2 == 1) p.setParamIndex ("arpMuster", 0);
+        MidiRun r (p);
+        r.block(); r.block ({ juce::MidiMessage::noteOn (1, 54, (juce::uint8) 100) });
+        if (! chordsMod) r.block ({ juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100) });
+        r.run (700);
+        const auto key = p.currentKey();
+        int in = 0; for (int n : r.onNotes) in += key.isInScale (n) ? 1 : 0;
+        std::printf ("%s, Muster %s: %zu Noten, %d %% in der Skala, erste: ", chordsMod ? "AKKORDE + ARP" : "NOTEN + ARP (F#m gehalten)",
+                     psy::musterNames()[(size_t) p.param ("arpMuster")], r.onNotes.size(), r.onNotes.empty() ? 0 : (int) (100 * in / (int) r.onNotes.size()));
+        for (size_t i = 0; i < std::min<size_t> (16, r.onNotes.size()); ++i) std::printf ("%s ", juce::MidiMessage::getMidiNoteName (r.onNotes[i], true, true, 3).toRawUTF8());
+        std::printf ("\n");
+    }
+    return 0;
+}
+
 static int runLoopStressQuick()
 {
     int fails = 0;
@@ -3212,6 +3257,7 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (argc > 1 && juce::String (argv[1]) == "--arpprobe") return runArpProbe();
     if (argc > 1 && juce::String (argv[1]) == "--loopstress") return runLoopStress() == 0 ? 0 : 1;
     if (argc > 1 && juce::String (argv[1]) == "--regdump") return runRegressionDump();
     if (argc > 1 && juce::String (argv[1]) == "--metrics") return runMetrics();

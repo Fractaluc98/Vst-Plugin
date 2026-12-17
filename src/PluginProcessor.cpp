@@ -6424,7 +6424,11 @@ ArpSettings FractalKeysProcessor::currentArpSettings() const
 std::vector<int> FractalKeysProcessor::arpPool (const std::vector<int>& notes) const
 {
     const auto ms = currentMuster();
-    if (ms.muster != Muster::Klassisch && ! notes.empty())
+    // 17.12.: Die Muster (Stern, Torus, Coltrane …) gehören zur Seite KOSMOS. Seit KOSMOS ausgeblendet ist, lässt sich das Muster
+    // nicht mehr wählen – der Standard „Stern“ ließ den ARP auf der Akkordseite und im Noten-Modus eine Quarten-Kette durch
+    // alle 12 Töne spielen (40 % der Töne außerhalb der Skala, Akkord und Richtung ohne Wirkung). Außerhalb von KOSMOS spielt
+    // der ARP deshalb immer die gehaltenen Töne bzw. den Akkord (Richtung und Oktaven wirken wieder).
+    if (ms.muster != Muster::Klassisch && ! notes.empty() && activeModule() == ModKosmos)
         return musterSequence (notes.front(), ms, currentKey());   // Muster beginnt auf der (ersten) gespielten Taste / dem Akkord-Grundton
     const auto mode = (ArpMode) param ("arpMode");
     auto seq = buildArpSequence (notes, mode, param ("arpOct"), (uint32_t) juce::Time::getMillisecondCounter());

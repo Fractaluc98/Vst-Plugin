@@ -233,6 +233,21 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "lfoRateAll",   "Ändert das Tempo aller LFOs gemeinsam." },
         { "lfoSpread",    "Versetzt die Phasen der vier LFOs gegeneinander." },
 
+        // ---- GEOMETRIE (17.12.) ----
+        { "orbCorners",   "Form auf dem Kreis: jede Ecke ist eine Note, gleichmäßig über den Takt verteilt." },
+        { "orbRot",       "Dreht die Form um Sechzehntel – der Rhythmus verschiebt sich." },
+        { "orbCorners2",  "Zweite Form: ihre Ecken antworten eine Oktave höher. Wo sich beide Formen treffen, kommt der Grundton." },
+        { "orbRot2",      "Dreht die zweite Form." },
+        { "orbPrec",      "Dreht die Formen jeden Takt um so viele Sechzehntel weiter. 0 = jeder Takt gleich." },
+        { "orbGravity",   "Wie stark der Grundton die Töne anzieht. Viel = flach am Grundton, wenig = weite Melodie." },
+        { "orbEnergy",    "Wie weit jeder Ton springen will. 0 = alle Töne auf dem Grundton." },
+        { "orbLen",       "Wie lang jede Note bis zur nächsten Ecke klingt. Keine Note läuft über die nächste Kick." },
+        { "orbTones",     "Tonvorrat: nur Grundton und Oktaven, Grundton mit Quinte oder die ganze Skala." },
+        { "orbBall",      "Fill am Ende wie ein fallender Ball: die Schläge kommen immer schneller, der Ton fällt auf den Grundton." },
+        { "orbBars",      "Länge des Patterns. Bei mehreren Takten wirken „Drehung/Takt“ und der Ball im letzten Takt." },
+        { "orbBallUp",    "Der Ball steigt vom Grundton nach oben statt zu fallen." },
+        { "orbKickFree",  "Setzt Ecken, die auf der Kick liegen, eine Sechzehntel dahinter." },
+
         // ---- MATRIX ----
         { "modDepthAll",  "Skaliert die Stärke aller Modulationen gemeinsam." },
         { "modSlew",      "Glättet alle Modulationen, damit Werte weich statt sprunghaft wechseln." },

@@ -161,6 +161,7 @@ inline juce::File globalFlagFile (const juce::String& name)
 }
 inline bool globalFlag (const juce::String& name) { return globalFlagFile (name).existsAsFile(); }
 inline void setGlobalFlag (const juce::String& name) { auto f = globalFlagFile (name); f.getParentDirectory().createDirectory(); f.replaceWithText ("1"); }
+inline void clearGlobalFlag (const juce::String& name) { globalFlagFile (name).moveToTrash(); }   // nichts löschen: in den Papierkorb
 
 namespace T
 {

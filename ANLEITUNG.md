@@ -286,6 +286,14 @@ Im PATTERN-Modus mit **Auto-Play mit Song** spielt das Pattern auch ohne Taste, 
 
 Schalter im Bereich PATTERN LIVE, Standard **an**. Zeichnest du in Cubase eine Note in den Clip der FractalKeys-Spur, wird sie zum Grundton: **G1 im Clip = Pattern in G ab G1**, C4 = in C ab C4. Der Grundton-Regler oben zieht sichtbar mit und wird mit dem Projekt gespeichert. Gilt nur, solange Cubase läuft (Clip-Wiedergabe) – live am Keyboard ohne laufende DAW transponiert die Taste wie bisher tonleitereigen. Bassline mit „Taste startet nur“: der Grundton folgt der Note, die Oktave bleibt die der Pianoroll (Oktave 1).
 
+## ARP spielt die Akkorde (17.12. abends)
+
+Der ARP spielt auf der Akkordseite den laufenden Akkord und im Noten-Modus die gehaltenen Töne – mit der eingestellten **Richtung** und den **Oktaven**. (Vorher lief dort das KOSMOS-Muster „Stern“, eine Kette durch alle zwölf Töne, die sich seit dem Ausblenden von KOSMOS nicht mehr umstellen ließ.)
+
+## Skin Obsidian Gold (17.12. abends)
+
+EINSTELLUNGEN › Oberfläche › Skin: **Obsidian Gold** – tiefes Schwarz mit goldenen Akzenten. Die Auswahl gilt für alle Projekte und wird beim nächsten Öffnen des Fensters ganz übernommen.
+
 ## Seite GEOMETRIE (17.12.)
 
 Oben neben GENERATOR. Ein Takt ist ein Kreis mit 16 Punkten (Sechzehntel), die Kicks liegen auf 1–4. Alles, was du hier änderst, landet **sofort im Pattern** (Pianoroll, Ausgabe, MIDI-Clip); gesperrte Noten bleiben, jede Bewegung ist ein Rückgängig-Schritt.

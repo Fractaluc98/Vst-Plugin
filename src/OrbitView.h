@@ -5,6 +5,7 @@
 // pro Bewegung. Gesperrte Noten bleiben. Kern: src/core/Orbit.h.
 #include "PluginProcessor.h"
 #include "Design.h"
+#include "Tooltips.h"
 
 class OrbitView : public juce::Component, private juce::Timer
 {
@@ -45,6 +46,10 @@ public:
         apply.onClick = [this] { beginTouch(); proc.applyOrbit (false, false); afterTouch (U ("Geometrie ist jetzt das Pattern.")); };
         for (auto* b : { &newTones, &surprise, &apply }) addAndMakeVisible (*b);
         apply.setColour (juce::TextButton::buttonColourId, Design::C::accent.withAlpha (0.22f));
+        // Tooltips aus der zentralen Liste (erscheinen nur, wenn Tooltips in den Einstellungen an sind)
+        for (auto& [id, k] : knobs) if (const char* t = fk::tooltipFor (id.toStdString())) k.s->setTooltip (U (t));
+        for (auto& [id, c] : combos) if (const char* t = fk::tooltipFor (id.toStdString())) c.first->setTooltip (U (t));
+        for (auto& [id, b] : toggles) if (const char* t = fk::tooltipFor (id.toStdString())) b->setTooltip (U (t));
         syncFromParams();
         startTimerHz (30);
     }

@@ -2594,10 +2594,12 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         addChildComponent (c);
     // Phase 8: Tooltips – erscheinen nach kurzem Hover, verschwinden beim Verlassen; Texte aus der zentralen Liste describe()
     addChildComponent (tipsToggle);
-    tipsToggle.setToggleState ((bool) proc.apvts.state.getProperty ("tooltipsOn", true), juce::dontSendNotification);
+    // 17.12.: Die Wahl gilt auch für neue Projekte (vorher waren Tooltips in jedem neuen Projekt wieder an)
+    tipsToggle.setToggleState ((bool) proc.apvts.state.getProperty ("tooltipsOn", ! Design::globalFlag ("tooltips-aus.txt")), juce::dontSendNotification);
     tipsToggle.onClick = [this]
     {
         proc.apvts.state.setProperty ("tooltipsOn", tipsToggle.getToggleState(), nullptr);
+        if (tipsToggle.getToggleState()) Design::clearGlobalFlag ("tooltips-aus.txt"); else Design::setGlobalFlag ("tooltips-aus.txt");
         applyTooltips (tipsToggle.getToggleState());
         showInfo (tipsToggle.getToggleState() ? U ("Tooltips an: kurz über einem Regler verweilen.") : U ("Tooltips aus."));
     };
@@ -3236,7 +3238,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         if (std::abs (f - 1.0f) > 0.01f) setScaleFactor (f);
     }
     startTimerHz (30);
-    applyTooltips ((bool) proc.apvts.state.getProperty ("tooltipsOn", true));   // Phase 8
+    applyTooltips ((bool) proc.apvts.state.getProperty ("tooltipsOn", ! Design::globalFlag ("tooltips-aus.txt")));   // Phase 8
 }
 
 FractalKeysEditor::~FractalKeysEditor()

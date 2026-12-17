@@ -81,6 +81,9 @@ if(FK_BUILD_SNAPSHOT)
     target_compile_definitions(FractalKeysSnapshot PRIVATE $<TARGET_PROPERTY:FractalKeys,COMPILE_DEFINITIONS>)
     target_compile_features(FractalKeysSnapshot PRIVATE cxx_std_17)
     target_link_libraries(FractalKeysSnapshot PRIVATE FractalKeys)
+    if (APPLE)
+        target_link_options(FractalKeysSnapshot PRIVATE "-Wl,-stack_size,0x4000000")   # 17.12.: 64 MB wie unter Windows
+    endif()
     if (MSVC)
         # Prüfwerkzeug legt mehrere Processor-Objekte (je ca. 125 KB) als lokale Variablen an; MSVC-Standard 1 MB Stack reicht nicht mehr
         target_link_options(FractalKeysSnapshot PRIVATE "/STACK:67108864")   # 17.12.: 64 MB Reserve (MIDI-Tests legen viele Processor-Objekte an)

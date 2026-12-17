@@ -46,7 +46,7 @@ jobs:
   mac:
     name: Mac (VST3 + AU)
     # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.ref == 'refs/heads/dev/professional'   # 17.12.: Abschluss-Zweig baut und prüft auch auf dem Mac
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
 
   snapshot:
     name: Design-Screenshot
-    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.ref == 'refs/heads/dev/professional'   # 17.12.: Abschluss-Zweig baut und prüft auch auf dem Mac
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

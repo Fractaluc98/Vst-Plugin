@@ -1287,6 +1287,45 @@ void FractalKeysProcessor::applyOrbit (bool newSeed, bool addToHistory)
     setPattern (p, addToHistory);
 }
 
+// 18.12.: KREIS im LEAD – nur der Rhythmus kommt aus der Geometrie (Form 1 + Form 2 auf dem Takt-Kreis).
+psy::circle::Settings FractalKeysProcessor::circleSettings() const
+{
+    psy::circle::Settings c;
+    c.corners = param ("orbCorners");
+    c.rotate = param ("orbRot");
+    c.corners2 = param ("orbCorners2");
+    c.rotate2 = param ("orbRot2");
+    return c;
+}
+
+// Kreis -> Pattern. Töne, Staccato, Velocity und Kick-Regel wie im LEAD; gesperrte Noten bleiben.
+juce::String FractalKeysProcessor::applyCircle (bool addToHistory)
+{
+    if (! isLead()) return U8 ("Der Kreis gehört zum LEAD.");
+    const auto p = psy::circle::build (circleSettings(), currentLeadSettings(), currentKey().size(), leadPitchSeed);
+    const auto q = withLocks (withGlide (p));
+    leadOverride.clear();
+    patternFromImport = true;   // Regler des Lead-Generators würfeln den Kreis-Rhythmus nicht weg – WÜRFELN erzeugt Neues
+    setPattern (q, addToHistory);
+    return U8 ("Kreis-Rhythmus ist jetzt das Pattern.");
+}
+
+// Ball-Fill: der letzte halbe Takt des Patterns wird zum fallenden Ball (immer schneller, bis zum Roll).
+juce::String FractalKeysProcessor::leadBallFill()
+{
+    if (! isLead()) return U8 ("Der Ball-Fill gehört zum LEAD.");
+    auto p = getPattern();
+    if (p.length() < 4) return U8 ("Das Pattern ist für einen Ball-Fill zu kurz.");
+    const auto ls = currentLeadSettings();
+    const int n = currentKey().size();
+    const int tones = flag ("genFlat") ? 0 : ls.tone == ToneMode::Melody ? 2 : ls.tone == ToneMode::RootFifthOctave ? 1 : 0;
+    const int span = p.length() >= 16 ? 8 : p.length() / 2;
+    const int notes = psy::circle::ballFill (p, span, tones, n, ls.lowestOctave * n);
+    patternFromImport = true;   // wie eine Handbearbeitung: Regler würfeln den Fill nicht weg
+    setPattern (p, true);
+    return U8 ("Ball-Fill über die letzten ") + juce::String (span) + U8 (" Steps: ") + juce::String (notes) + U8 (" Aufpralle, am Ende ein Roll. ↶ = zurück.");
+}
+
 bool FractalKeysProcessor::homeBassActive (int mode) const
 {
     // nur der reine Pattern-Weg (Generator, Kategorie Bassline); andere Module behandeln die Taste selbst

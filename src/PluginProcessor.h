@@ -49,6 +49,8 @@
 #include "core/ChordPlus.h"
 #include "core/ChordLibrary.h"
 #include "core/Orbit.h"
+#include "core/Circle.h"
+#include "core/Tonnetz.h"
 #include "PreviewSynth.h"
 #include <array>
 #include <atomic>
@@ -99,6 +101,10 @@ public:
     // 17.12.: GEOMETRIE (Orbit) und Grundton = Clip-Note
     psy::orbit::Settings orbitSettings() const;
     void applyOrbit (bool newSeed, bool addToHistory = true);
+    // 18.12.: KREIS im LEAD (Formen auf dem Kreis = Rhythmus, Töne aus dem LEAD) und Ball-Fill als ein Knopf
+    psy::circle::Settings circleSettings() const;
+    juce::String applyCircle (bool addToHistory = true);
+    juce::String leadBallFill();
     void syncFollowRoot();
     std::atomic<int> followRoot { -1 };   // Audio-Thread setzt, Nachrichten-Thread zieht den Grundton-Regler nach
     // MIDI-Bearbeitung von Hand (Mausrad/Info-Leiste, 9.12.): begin -> beliebig viele apply -> end = ein Rückgängig-Schritt

@@ -193,7 +193,7 @@ public:
                                  "Songform (Abschnitte)" }, 1);
         changeBox.onChange = [this] { if (! updating) setChange (changeBox.getSelectedItemIndex()); };
         for (auto* c : std::initializer_list<juce::Component*> { &genreBox, &countBox, &darkKnob, &mutKnob, &pedalBtn, &newBtn, &varyBtn, &undoBtn,
-                                                               &redoBtn, &allDice, &allUndo, &allRedo, &suggestBtn, &suggestDice, &motionInfoBtn, &penBtn, &muteBtn, &viewBtn, &libBtn, &libMoreBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
+                                                               &redoBtn, &allDice, &allUndo, &allRedo, &suggestBtn, &suggestDice, &tonnetzBtn, &tonnetzStepsBtn, &motionInfoBtn, &penBtn, &muteBtn, &viewBtn, &libBtn, &libMoreBtn, &rhyPrev, &rhyNext, &lenBox, &varKnob,
                                                                &changeBox, &voicingBox, &transBox, &bassBox, &voicing, &arpOffBtn, &tabKey, &tabExplore, &tabWheel,
                                                                &clearBtn, &arrAdd })
             addAndMakeVisible (*c);
@@ -211,6 +211,17 @@ public:
         suggestBtn.onClick = [this] { showSuggestMenu ((int) proc.getProgression().size() - 1, &suggestBtn); };
         suggestDice.onClick = [this] { rollNext(); };
         suggestDice.setTooltip (juce::String::fromUTF8 ("Zufall: hängt einen passenden Akkord hinten an (meist sicher oder farbig, selten mutig)."));
+        // 18.12.: Tonnetz-Würfel – hängt einen Nachbar-Akkord an (ein Ton wandert, zwei bleiben); Weite = wie viele Schritte
+        tonnetzBtn.onClick = [this] { rollTonnetz(); };
+        tonnetzBtn.setTooltip (juce::String::fromUTF8 ("Tonnetz-Würfel: hängt einen Akkord an, der über das Tonnetz mit dem letzten verbunden ist. Pro Schritt wandert nur ein Ton, die anderen zwei bleiben liegen – jeder Wechsel klingt verbunden. Kann die Tonart verlassen."));
+        tonnetzStepsBtn.onClick = [this]
+        {
+            proc.apvts.state.setProperty ("tonnetzSteps", tonnetzSteps() % 4 + 1, nullptr);
+            refreshTonnetzSteps();
+            if (onInfo) onInfo (juce::String::fromUTF8 ("Tonnetz-Weite ") + juce::String (tonnetzSteps()) + juce::String::fromUTF8 (tonnetzSteps() == 1 ? ": der direkte Nachbar (zwei Töne bleiben)." : " Schritte: weiter weg, überraschender."));
+        };
+        tonnetzStepsBtn.setTooltip (juce::String::fromUTF8 ("Weite des Tonnetz-Würfels: ×1 = direkter Nachbar (zwei Töne bleiben), bis ×4 = vier Schritte weiter weg. Klick schaltet weiter."));
+        refreshTonnetzSteps();
         motionInfoBtn.onClick = [this] { gotoPage (1); };
         allDice.onClick = [this] { rollEverything(); };
         allDice.setTooltip (juce::String::fromUTF8 ("Würfelt alles neu: Folge, Länge, Spielweise und Voicing. ↶ daneben = zurück."));
@@ -548,6 +559,8 @@ public:
             muteBtn.setBounds (bar.removeFromRight (70).withHeight (22)); bar.removeFromRight (3);
             penBtn.setBounds (bar.removeFromRight (80).withHeight (22)); bar.removeFromRight (8);
         }
+        tonnetzStepsBtn.setBounds (bar.removeFromRight (30).withHeight (22)); bar.removeFromRight (1);
+        tonnetzBtn.setBounds (bar.removeFromRight (34).withHeight (22)); bar.removeFromRight (6);
         suggestDice.setBounds (bar.removeFromRight (30).withHeight (22)); bar.removeFromRight (3);
         suggestBtn.setButtonText (juce::String::fromUTF8 (roll ? "💡 WAS PASST?" : "💡 WAS PASST ALS NÄCHSTES?"));
         suggestBtn.setBounds (bar.removeFromRight (roll ? 130 : 210).withHeight (22));
@@ -2149,6 +2162,47 @@ private:
         proc.auditionChords ({ ch }, 2.0);
         repaint();
     }
+    // 18.12.: Tonnetz-Würfel (Kern: core/Tonnetz.h). Start = letzter Akkord der Folge (leere Folge: Tonika, die zuerst dazukommt).
+    int tonnetzSteps() const { return juce::jlimit (1, 4, (int) proc.apvts.state.getProperty ("tonnetzSteps", 1)); }
+    void refreshTonnetzSteps() { tonnetzStepsBtn.setButtonText (juce::String::fromUTF8 ("×") + juce::String (tonnetzSteps())); }
+    void rollTonnetz()
+    {
+        auto prog = proc.getProgression();
+        psy::Chord from;
+        bool have = false;
+        for (int i = (int) prog.size() - 1; i >= 0 && ! have; --i)
+            if (! prog[(size_t) i].isRest()) { from = prog[(size_t) i]; have = true; }
+        const bool addTonic = ! have;
+        if (addTonic) { from = psy::harmony::diatonic (proc.currentKey(), 0); from.len = 0; from.locked = false; }
+        if ((int) prog.size() + (addTonic ? 2 : 1) > kMaxProg) return;
+        const int steps = tonnetzSteps();
+        const auto start = psy::tonnetz::triadOf (from);
+        psy::tonnetz::Result res;
+        for (int attempt = 0; attempt < 6; ++attempt)   // nicht denselben Akkord wie der Start (z. B. Am7 -> Am)
+        {
+            res = psy::tonnetz::walk (from, steps, (uint32_t) juce::Random::getSystemRandom().nextInt());
+            if (! res.chord.sameHarmony (from)) break;
+        }
+        pushUndo();
+        if (addTonic) prog.push_back (from);
+        prog.push_back (res.chord);
+        proc.setProgression (prog);
+        proc.auditionChords ({ res.chord }, 2.0);
+        if (onInfo)
+        {
+            static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            auto txt = juce::String::fromUTF8 ("Tonnetz: ") + juce::String::fromUTF8 (psy::chordName (from).c_str()) + juce::String::fromUTF8 (" → ")
+                       + juce::String::fromUTF8 (psy::chordName (res.chord).c_str());
+            const int common = psy::tonnetz::commonTones (start, res.chord);
+            const auto mv = psy::tonnetz::movedTone (start, res.chord);
+            if (common == 2 && mv[0] >= 0 && mv[1] >= 0)
+                txt << juce::String::fromUTF8 (" · ein Ton wandert (") << names[mv[0]] << juce::String::fromUTF8 (" → ") << names[mv[1]] << juce::String::fromUTF8 ("), zwei bleiben liegen.");
+            else
+                txt << juce::String::fromUTF8 (" · ") << (int) res.path.size() << juce::String::fromUTF8 (" Schritte, ") << common << juce::String::fromUTF8 (common == 1 ? " Ton bleibt liegen." : " Töne bleiben liegen.");
+            onInfo (txt);
+        }
+        repaint();
+    }
     void paintMotionName (juce::Graphics& g)
     {
         if (crDens.isVisible())
@@ -2299,7 +2353,7 @@ private:
     juce::ToggleButton pedalBtn { juce::String::fromUTF8 ("Orgelpunkt (Bass bleibt)") };
     juce::TextButton newBtn { juce::String::fromUTF8 ("4 NEUE IDEEN") }, varyBtn { juce::String::fromUTF8 ("VARIIEREN") },
                      undoBtn { juce::String::fromUTF8 ("↶") }, redoBtn { juce::String::fromUTF8 ("↷") },
-                     suggestBtn { juce::String::fromUTF8 ("💡 WAS PASST ALS NÄCHSTES?") }, suggestDice { juce::String::fromUTF8 ("🎲") }, motionInfoBtn, allDice { juce::String::fromUTF8 ("🎲 ALLES WÜRFELN") }, allUndo { juce::String::fromUTF8 ("↶") }, allRedo { juce::String::fromUTF8 ("↷") }, penBtn { juce::String::fromUTF8 ("✎ STIFT") }, muteBtn { juce::String::fromUTF8 ("STUMM") }, viewBtn { juce::String::fromUTF8 ("PIANO ROLL") },
+                     suggestBtn { juce::String::fromUTF8 ("💡 WAS PASST ALS NÄCHSTES?") }, suggestDice { juce::String::fromUTF8 ("🎲") }, tonnetzBtn { juce::String::fromUTF8 ("△") }, tonnetzStepsBtn { juce::String::fromUTF8 ("×1") }, motionInfoBtn, allDice { juce::String::fromUTF8 ("🎲 ALLES WÜRFELN") }, allUndo { juce::String::fromUTF8 ("↶") }, allRedo { juce::String::fromUTF8 ("↷") }, penBtn { juce::String::fromUTF8 ("✎ STIFT") }, muteBtn { juce::String::fromUTF8 ("STUMM") }, viewBtn { juce::String::fromUTF8 ("PIANO ROLL") },
                      libBtn { juce::String::fromUTF8 ("BIBLIOTHEK") }, libMoreBtn { juce::String::fromUTF8 ("▾") }, tabKey { juce::String::fromUTF8 ("TONART") },
                      tabExplore { juce::String::fromUTF8 ("EXPLORE") }, tabWheel { juce::String::fromUTF8 ("QUINTENKREIS") },
                      clearBtn { juce::String::fromUTF8 ("LEEREN") }, arrAdd { "+" }, rhyPrev { juce::String::fromUTF8 ("‹") }, rhyNext { juce::String::fromUTF8 ("›") },

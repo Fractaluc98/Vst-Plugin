@@ -1364,6 +1364,50 @@ static int runMidiTests()
             check (r.sounding.empty(), "GEOMETRIE: keine haengenden Noten");
             p.setPlayHead (nullptr);
         }
+        {   // 18.12.: KREIS im LEAD -> Pattern: Noten auf den Ecken, gesperrte Note bleibt, Rückgängig, Ball-Fill, spielt in der DAW
+            auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
+            p.setParamIndex ("module", 0); p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+            p.dice();
+            auto before = p.getPattern();
+            before.steps[2] = psy::Step {}; before.steps[2].on = true; before.steps[2].degree = 3; before.steps[2].gate = 1.0f; before.steps[2].locked = true;
+            p.setPattern (before, true);
+            const auto withLock = p.getPattern().serialise();
+            p.setParamIndex ("orbCorners", 5); p.setParamIndex ("orbRot", 0); p.setParamIndex ("orbCorners2", 0);
+            p.beginNoteEdit(); p.applyCircle (false); p.endNoteEdit();
+            const auto after = p.getPattern();
+            check (after.length() == before.length(), "KREIS: Länge des Patterns bleibt");
+            check (after.steps[2].on && after.steps[2].locked && after.steps[2].degree == 3, "KREIS: gesperrte Note bleibt");
+            bool corners = true;
+            for (int i = 0; i < after.length(); ++i)
+            {
+                const int q = i % 16;
+                const bool want = q == 0 || q == 3 || q == 6 || q == 9 || q == 12;
+                if (i == 2 || i == 3) continue;   // gesperrte Note und die Ecke direkt dahinter
+                corners = corners && after.steps[(size_t) i].on == want;
+            }
+            check (corners, "KREIS: Fünfeck = Noten auf 0, 3, 6, 9, 12 in jedem Takt");
+            p.historyBack();
+            check (p.getPattern().serialise() == withLock, "KREIS: ein Rückgängig-Schritt holt das Pattern zurück");
+            p.beginNoteEdit(); p.applyCircle (false); p.endNoteEdit();
+            const auto circ = p.getPattern();
+            p.leadBallFill();
+            const auto ball = p.getPattern();
+            const int len = ball.length();
+            bool headSame = true;
+            for (int i = 0; i < len - 8; ++i) headSame = headSame && ball.steps[(size_t) i].on == circ.steps[(size_t) i].on;
+            check (headSame && ball.steps[(size_t) (len - 1)].on && ball.steps[(size_t) (len - 1)].ratchet == 2, "BALL-FILL: nur der letzte halbe Takt ändert sich, endet mit Roll");
+            p.historyBack();
+            check (p.getPattern().serialise() == circ.serialise(), "BALL-FILL: ein Rückgängig-Schritt");
+            p.leadBallFill();
+            TestPlayHead ph; ph.bpm = 145.0; p.setPlayHead (&ph);
+            setFloat (p, "patAuto", 1.0f);
+            MidiRun r (p);
+            for (int b = 0; b < 400; ++b) { r.block(); ph.samples += 512; }
+            check (r.ons >= 10, "KREIS + BALL-FILL: Pattern spielt in der DAW");
+            ph.playing = false; r.run (400);
+            check (r.sounding.empty(), "KREIS + BALL-FILL: keine haengenden Noten");
+            p.setPlayHead (nullptr);
+        }
         {   // 17.12.: ARP außerhalb von KOSMOS spielt die Akkordtöne (vorher Muster „Stern“: Quarten-Kette durch alle 12 Töne)
             for (int chordsMod = 0; chordsMod <= 1; ++chordsMod)
             {
@@ -3434,7 +3478,7 @@ int main (int argc, char** argv)
             std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
             ed.reset();
         }
-        // 17.12.: Seite GEOMETRIE in jedem Skin
+        // 18.12.: LEAD mit KREIS in jedem Skin (Dateiname bleibt geometrie_<n>.png)
         for (int sk = 0; sk < Design::Skin::names().size(); ++sk)
         {
             Design::skinOverride() = sk;
@@ -3442,10 +3486,7 @@ int main (int argc, char** argv)
             proc.setParamIndex ("mode", 2);
             proc.setParamIndex ("cat", 0);
             proc.setParamIndex ("orbCorners", 5); proc.setParamIndex ("orbCorners2", 3); proc.setParamIndex ("orbRot2", 2);
-            proc.setParamIndex ("orbPrec", 1); proc.setParamIndex ("orbBall", 1); proc.setParamIndex ("orbBars", 1);
-            proc.apvts.state.setProperty ("orbSeed", 7, nullptr);
-            proc.apvts.state.setProperty ("orbitPage", true, nullptr);
-            proc.applyOrbit (false);
+            proc.applyCircle (false);   // 18.12.: Seite GEOMETRIE ausgeblendet – der Kreis sitzt im LEAD-Generator
             proc.playingStep = 6;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
             ed->setVisible (true);

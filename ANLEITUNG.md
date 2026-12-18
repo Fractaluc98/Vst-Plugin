@@ -294,14 +294,23 @@ Der ARP spielt auf der Akkordseite den laufenden Akkord und im Noten-Modus die g
 
 EINSTELLUNGEN › Oberfläche › Skin: **Obsidian Gold** – tiefes Schwarz mit goldenen Akzenten. Die Auswahl gilt für alle Projekte und wird beim nächsten Öffnen des Fensters ganz übernommen.
 
-## Seite GEOMETRIE (17.12.)
+## KREIS im LEAD-Generator (18.12.)
 
-Oben neben GENERATOR. Ein Takt ist ein Kreis mit 16 Punkten (Sechzehntel), die Kicks liegen auf 1–4. Alles, was du hier änderst, landet **sofort im Pattern** (Pianoroll, Ausgabe, MIDI-Clip); gesperrte Noten bleiben, jede Bewegung ist ein Rückgängig-Schritt.
+Die Seite GEOMETRIE gibt es nicht mehr. Was davon wirklich etwas tut, sitzt jetzt klein im LEAD-Generator, rechts unter „RHYTHMUS & TÖNE“. Die Schwerkraft ist raus – Töne macht wie immer die Auswahl **Töne** und der Regler **Variation**.
 
-- **Form = Rhythmus:** **Ecken** legt eine Form auf den Kreis (Dreieck, Fünfeck, Siebeneck …) – ihre Ecken sind die Noten, so gleichmäßig verteilt, wie es auf 16 Plätzen geht. **Drehen** verschiebt den Rhythmus. **Zweite Form** (optional): ihre Ecken antworten eine Oktave höher; wo sich beide Formen treffen, ist der Grundton. **Drehung/Takt** dreht die Form jeden Takt ein Stück weiter (der Rhythmus wandert über 2 oder 4 Takte).
-- **Schwerkraft = Töne:** Der Grundton zieht die Töne an. Viel Schwerkraft = bleibt nah am Grundton (flacher Hitech-Lead), wenig = die Melodie fliegt weit. **Schwung** = wie weit jeder Ton springen will. **Töne:** Grundton · Grundton + Quinte · Skala. **Länge** = wie lang jede Note bis zur nächsten Ecke klingt.
-- **Ball am Ende:** ein Fill wie ein fallender Ball – jeder Aufprall kommt schneller, am Ende Zweiunddreißigstel-Rolls; die Tonhöhe fällt auf den Grundton (**Ball steigt** = umgekehrt). **Kick frei** setzt Ecken, die auf der Kick liegen, eine Sechzehntel dahinter. Die Kick-Regel gilt immer: keine Note läuft über die nächste Kick.
-- **Am Kreis:** ziehen = Form drehen, Mausrad = Ecken, mit Shift = zweite Form, Doppelklick = neue Töne. **NEUE TÖNE** behält den Rhythmus, **ÜBERRASCH MICH** würfelt eine ganze neue Geometrie.
+- **Kreis = ein Takt** mit 16 Punkten (Sechzehntel), die vier größeren Punkte sind die Kicks, oben ist die Eins. Die Ecken der Form sind die Anschläge, so gleichmäßig verteilt, wie es auf 16 Plätzen geht.
+- **1: Form** – mit **−** / **+** die Ecken wählen (Dreieck, Fünfeck, Siebeneck …). **2: Form** – eine zweite Form dazu (gestrichelt): zwei Formen übereinander ergeben einen Polyrhythmus, z. B. Dreieck gegen Viereck. „aus“ = nur eine Form.
+- **Am Kreis:** ziehen = Form drehen (der Rhythmus verschiebt sich), Mausrad = Ecken, mit Shift = zweite Form, Klick = Rhythmus ins Pattern.
+- Jede Bewegung schreibt den Rhythmus **sofort ins Pattern**; gesperrte Noten bleiben, eine Bewegung = ein Rückgängig-Schritt. Staccato, Tiefste Oktave und die Kick-Regel gelten wie im Lead. Der Würfel erzeugt danach wieder ein normales Lead-Pattern.
+- **● BALL-FILL** – ein Knopf: der letzte halbe Takt wird zum fallenden Ball. Die Noten kommen immer schneller, am Ende ein Zweiunddreißigstel-Roll; mit Töne = Skala oder Grundton + Quinte fällt die Tonhöhe dabei auf den Grundton. ↶ holt den alten Schluss zurück.
+
+## Tonnetz-Würfel auf der Akkordseite (18.12.)
+
+In der Leiste „DEINE FOLGE“, rechts neben dem 🎲: **△** hängt einen Akkord an, der über das Tonnetz mit dem letzten Akkord verbunden ist. Pro Schritt wandert nur ein Ton, die anderen zwei bleiben liegen – deshalb klingt jeder Wechsel verbunden. Die Hinweiszeile sagt, welcher Ton gewandert ist.
+
+- **×1 … ×4** daneben = die Weite (Klick schaltet weiter): ×1 ist der direkte Nachbar, ×4 liegt vier Schritte weit weg und überrascht mehr.
+- Der Tonnetz-Würfel darf die Tonart verlassen (z. B. von A-Moll nach A-Dur). Wer in der Tonart bleiben will, nimmt den 🎲 oder „WAS PASST ALS NÄCHSTES?“.
+- Das Ergebnis ist immer ein reiner Dur- oder Moll-Dreiklang; bei leerer Folge kommt zuerst die Tonika dazu.
 
 ## ARP & AKKORDE (Unterseiten)
 

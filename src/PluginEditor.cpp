@@ -1822,6 +1822,9 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     orbitView = std::make_unique<OrbitView> (proc);   // 17.12.: Seite GEOMETRIE
     orbitView->onInfo = [this] (const juce::String& t) { showInfo (t); };
     addChildComponent (*orbitView);
+    leadCircle = std::make_unique<LeadCircleView> (proc);   // 18.12.: KREIS im LEAD (ersetzt die Seite GEOMETRIE)
+    leadCircle->onChange = [this] (const juce::String& t) { showInfo (t); stepView.repaint(); };
+    addChildComponent (*leadCircle);
     kosShowGeo = (bool) proc.apvts.state.getProperty ("kosGeoView", false);
     for (auto* b : { &kosViewMuster, &kosViewGeo })
     {
@@ -1886,7 +1889,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
         }
     }
     if (auto* gm = proc.apvts.getParameter ("genMaster")) gm->setValueNotifyingHost (0.0f);
-    orbitPage = view == 0 && page == 0 && (bool) proc.apvts.state.getProperty ("orbitPage", false);   // 17.12.: GEOMETRIE war offen
+    orbitPage = false;   // 18.12.: Seite GEOMETRIE ausgeblendet (Code bleibt) – der Kreis sitzt jetzt im LEAD-Generator
     // 15.12.: GENERATOR beim Öffnen = PATTERN an (außer sichtbar ausgeschaltet)
     if (view == 0 && page == 0 && ! (bool) proc.apvts.state.getProperty ("genPatternOff", false) && proc.param ("mode") != 2) setMode (2);
     // Untere Leiste
@@ -3437,9 +3440,8 @@ void FractalKeysEditor::setPage (int p)
     // 17.12.: Platz 1 = GEOMETRIE – liegt über dem GENERATOR (gleiches Modul, Pattern spielt), alle anderen Seiten schließen sie
     if (p != 2 && p != 5)
     {
-        orbitPage = p == 1;
-        proc.apvts.state.setProperty ("orbitPage", orbitPage, nullptr);
-        if (orbitPage) showInfo (U ("GEOMETRIE: Formen auf dem Kreis = Rhythmus, Schwerkraft = Töne, Ball = Fill. Jede Änderung landet sofort im Pattern."));
+        orbitPage = false;   // 18.12.: Seite GEOMETRIE ausgeblendet (Code bleibt); altes Projekt mit offener Seite läuft auf GENERATOR weiter
+        proc.apvts.state.setProperty ("orbitPage", false, nullptr);
     }
     if (p == 1 || p == 3) p = 0;   // 14.12.: KOSMOS und DIALOG ausgeblendet (Code bleibt)
     if (p == 10) p = 0;            // 15.12.: MELODIE ausgeblendet (Code bleibt)
@@ -3835,11 +3837,12 @@ void FractalKeysEditor::resized()
         // Seiten: GENERATOR | KOSMOS | DIALOG | STIMMEN  (ARP, LFO und AKKORDE sind unten in der Leiste)
         // 14.12.: KOSMOS und DIALOG ausgeblendet – oben nur noch GENERATOR | STIMMEN | MELODIE
         // 17.12.: GENERATOR | GEOMETRIE | STIMMEN
-        const int order[] = { 0, 1, 4 };
-        const int pw[] = { 100, 104, 88 };
-        for (int i = 0; i < 3; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); pageButtons[order[i]].setVisible (true); t.removeFromLeft (6); }
+        // 18.12.: GENERATOR | STIMMEN – Seite GEOMETRIE ausgeblendet (der Kreis sitzt im LEAD-Generator)
+        const int order[] = { 0, 4 };
+        const int pw[] = { 100, 88 };
+        for (int i = 0; i < 2; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); pageButtons[order[i]].setVisible (true); t.removeFromLeft (6); }
         melodyPageBtn.setVisible (false);   // 15.12.: Seite MELODIE ausgeblendet (Code bleibt)
-        for (int i : { 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
+        for (int i : { 1, 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
         initButton.setBounds (t.removeFromRight (52));
@@ -5983,6 +5986,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         c->setVisible (genView);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
+    if (leadCircle != nullptr) leadCircle->setVisible (leadView);   // 18.12.: KREIS nur im LEAD
     const bool bassView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 1;
     fillButton.setVisible (bassView);
     evolveButton.setVisible (bassView);
@@ -6605,8 +6609,21 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         place (id, combos.removeFromLeft (130).withTrimmedTop (18));
     }
 
+    const int lowerTop = combos.getY();
     g.removeFromTop (10);
     auto knobs = g.removeFromTop (82);
+    // 18.12.: im LEAD sitzt rechts der KREIS (Formen = Rhythmus, Ball-Fill); die Regler teilen sich den Platz links davon
+    juce::Rectangle<int> circleRect;
+    if (cat == 0 && leadCircle != nullptr && knobs.getWidth() >= 900)
+    {
+        circleRect = knobs.removeFromRight (268).withTop (lowerTop).withTrimmedLeft (10);
+        combos.removeFromRight (268);
+    }
+    if (leadCircle != nullptr)
+    {
+        leadCircle->setVisible (leadCircle->isVisible() && ! circleRect.isEmpty());
+        if (! circleRect.isEmpty()) leadCircle->setBounds (circleRect);
+    }
     const int kw = std::min (96, knobs.getWidth() / std::max (1, (int) knobIdList.size()));
     for (auto* id : knobIdList)
     {

@@ -3,6 +3,7 @@
 #include "IdeasView.h"
 #include "GeometryView.h"
 #include "OrbitView.h"
+#include "XyzPadView.h"
 #include "LeadCircleView.h"
 #include "ChordSimpleView.h"
 #include <set>
@@ -755,6 +756,8 @@ private:
     std::unique_ptr<GeometryView> geometryView;      // KOSMOS · GEOMETRIE (Stern/Blume nach Carreño)
     std::unique_ptr<OrbitView> orbitView;            // 17.12.: Seite GEOMETRIE (Formen auf dem Kreis, Schwerkraft, Ball) – liegt über dem GENERATOR
     bool orbitPage = false;
+    std::unique_ptr<XyzPadView> xyzView;             // 24.12.: Seite XYZ-PAD (drei MIDI-CCs) – liegt über dem aktiven Modul, die Musik spielt weiter
+    bool xyzPage = false;
     std::unique_ptr<LeadCircleView> leadCircle;      // 18.12.: KREIS im LEAD-Generator (Formen = Rhythmus, Ball-Fill) – ersetzt die Seite GEOMETRIE
     juce::TextButton kosViewMuster, kosViewGeo;      // Umschalter MUSTER | GEOMETRIE
     bool kosShowGeo = false;

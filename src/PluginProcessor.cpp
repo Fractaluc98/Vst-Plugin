@@ -644,6 +644,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     choice ("orbBall", "Geometrie: Ball", { "Aus", String::fromUTF8 ("½ Takt"), "1 Takt" }, 0);
     boolean ("orbBallUp", "Geometrie: Ball steigt", false);
     boolean ("orbKickFree", "Geometrie: Kick frei", false);
+    // 24.12.: XYZ-PAD – drei Achsen als MIDI-CC an den Synth (hinten angehängt; aus = Ausgabe exakt wie vorher)
+    boolean ("xyzOn", "XYZ-Pad an", false);
+    choice ("xyzMode", "XYZ-Pad: Bewegung", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne" }, 1);
+    choice ("xyzRate", "XYZ-Pad: Tempo", { String::fromUTF8 ("¼ Takt"), String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte", "4 Takte", "8 Takte", "16 Takte" }, 3);
+    real ("xyzX", "XYZ-Pad: X", 0.0f, 1.0f, 0.5f);
+    real ("xyzY", "XYZ-Pad: Y", 0.0f, 1.0f, 0.5f);
+    real ("xyzZ", "XYZ-Pad: Z", 0.0f, 1.0f, 0.5f);
+    real ("xyzSize", "XYZ-Pad: Größe", 0.0f, 1.0f, 0.8f);
+    real ("xyzShape", "XYZ-Pad: Form", 0.0f, 1.0f, 0.0f);
+    real ("xyzZMove", "XYZ-Pad: Z-Tiefe", 0.0f, 1.0f, 0.5f);
+    real ("xyzGlide", "XYZ-Pad: Glätten", 0.0f, 1.0f, 0.15f);
+    integer ("xyzCcX", "XYZ-Pad: CC X (0 = aus)", 0, 127, 20);
+    integer ("xyzCcY", "XYZ-Pad: CC Y (0 = aus)", 0, 127, 21);
+    integer ("xyzCcZ", "XYZ-Pad: CC Z (0 = aus)", 0, 127, 22);
     return l;
 }
 
@@ -720,6 +734,7 @@ FractalKeysProcessor::FractalKeysProcessor()
     for (auto& r : gRun) r = true;
     for (auto& b : gPassBase) b = 0;
     lastLfoCC.fill (-1);
+    for (auto& v : xyzUiCc) v = -1;   // 24.12.: XYZ-PAD – noch nichts gesendet
     pattern = isLead() ? makeLeadPattern() : generator.generate (currentGeneratorSettings(), currentKey().size());
     history.push (pattern);
     patternVersion++;
@@ -1285,6 +1300,121 @@ void FractalKeysProcessor::applyOrbit (bool newSeed, bool addToHistory)
     psy::keepLockedNotes (before, p);
     patternFromImport = true;   // Regler des Lead-Generators würfeln dieses Pattern nicht neu
     setPattern (p, addToHistory);
+}
+
+// 24.12.: XYZ-PAD – eine Bewegung auf drei Achsen, gesendet als MIDI-CC (z. B. an Serum per MIDI-Learn).
+// Die Position hängt nur von der Song-Position ab (core/XyzPad.h): gleich im Loop, gleich beim Export.
+psy::xyz::Settings FractalKeysProcessor::xyzSettings() const
+{
+    psy::xyz::Settings s;
+    s.mode = param ("xyzMode");
+    s.x = value ("xyzX"); s.y = value ("xyzY"); s.z = value ("xyzZ");
+    s.size = value ("xyzSize");
+    s.shape = value ("xyzShape");
+    s.zMove = value ("xyzZMove");
+    s.beats = psy::xyz::beatsForRate (param ("xyzRate"));
+    return s;
+}
+
+psy::xyz::Route FractalKeysProcessor::xyzRoute() const
+{
+    const juce::SpinLock::ScopedLockType sl (xyzLock);
+    return xyzRouteShared;
+}
+
+void FractalKeysProcessor::setXyzRoute (const psy::xyz::Route& r)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (xyzLock);
+        xyzRouteShared = r;
+        xyzRouteShared.n = juce::jlimit (0, psy::xyz::maxRoute, r.n);
+    }
+    xyzRouteDirty = true;
+    int v[2 * psy::xyz::maxRoute];
+    const int n = psy::xyz::routeToInts (r, v, 2 * psy::xyz::maxRoute);
+    juce::StringArray parts;
+    for (int i = 0; i < n; ++i) parts.add (juce::String (v[i]));
+    apvts.state.setProperty ("xyzRoute", parts.joinIntoString (" "), nullptr);
+}
+
+void FractalKeysProcessor::loadXyzRouteFromState()
+{
+    juce::StringArray parts;
+    parts.addTokens (apvts.state.getProperty ("xyzRoute").toString(), " ", "");
+    parts.removeEmptyStrings();
+    int v[2 * psy::xyz::maxRoute];
+    int n = 0;
+    for (auto& t : parts) { if (n >= 2 * psy::xyz::maxRoute) break; v[n++] = t.getIntValue(); }
+    const auto r = psy::xyz::routeFromInts (v, n);
+    {
+        const juce::SpinLock::ScopedLockType sl (xyzLock);
+        xyzRouteShared = r;
+    }
+    xyzRouteDirty = true;
+}
+
+void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb, int channel)
+{
+    const int learn = xyzLearnAxis.load();
+    if (learn >= 0 && learn < 3)
+    {
+        // MIDI-Learn-Hilfe: nur EINE Achse sendet und wandert langsam hin und her – der Synth lernt genau diesen CC
+        static const char* ids[3] = { "xyzCcX", "xyzCcY", "xyzCcZ" };
+        const int num = param (ids[learn]);
+        xyzLearnPos += (double) numSamples / std::max (1.0, getSampleRate());
+        const float tri = 1.0f - std::abs (2.0f * (float) psy::xyz::frac (xyzLearnPos * 0.7) - 1.0f);
+        const int v = psy::xyz::toCc (tri);
+        if (num > 0 && (v != xyzLastVal[(size_t) learn] || xyzLastNum[(size_t) learn] != num))
+        {
+            outEvents.push_back ({ 0, 2, juce::MidiMessage::controllerEvent (channel, num, v) });
+            xyzLastVal[(size_t) learn] = v; xyzLastNum[(size_t) learn] = num;
+        }
+        for (int i = 0; i < 3; ++i) xyzUiCc[(size_t) i] = (i == learn && num > 0) ? v : -1;
+        (learn == 0 ? xyzUiX : learn == 1 ? xyzUiY : xyzUiZ) = tri;
+        xyzWasOn = false;   // danach alle drei Werte frisch senden
+        return;
+    }
+    xyzLearnPos = 0.0;
+    if (! flag ("xyzOn")) { xyzWasOn = false; return; }   // aus = es wird nichts gesendet (Ausgabe wie vorher)
+    if (xyzRouteDirty.exchange (false))
+    {
+        const juce::SpinLock::ScopedTryLockType tl (xyzLock);
+        if (tl.isLocked()) xyzCurve.build (xyzRouteShared);   // feste Größe, kein Speicher wird angefordert
+        else xyzRouteDirty = true;
+    }
+    if (! xyzWasOn) { xyzSmoothInit = false; xyzLastVal.fill (-1); xyzWasOn = true; }
+    const auto s = xyzSettings();
+    const int nums[3] = { param ("xyzCcX"), param ("xyzCcY"), param ("xyzCcZ") };
+    for (int i = 0; i < 3; ++i)
+        if (nums[i] != xyzLastNum[(size_t) i]) { xyzLastNum[(size_t) i] = nums[i]; xyzLastVal[(size_t) i] = -1; }   // neue CC-Nummer: Wert sofort neu senden
+    const float glide = value ("xyzGlide");
+    const double sr = std::max (1.0, getSampleRate());
+    const double safeSpb = std::max (1.0, spb);
+    constexpr int stepLen = 128;   // CC-Auflösung: alle 128 Samples (ca. 3 ms) – auch bei großem Puffer flüssig
+    psy::xyz::P3 p;
+    for (int off = 0; off < std::max (1, numSamples); off += stepLen)
+    {
+        p = psy::xyz::position (s, xyzCurve, blockBeat + (double) off / safeSpb);
+        const float tgt[3] = { p.x, p.y, p.z };
+        const double dt = (double) std::min (stepLen, std::max (1, numSamples) - off) / sr;
+        const float a = glide > 0.001f ? (float) std::exp (-dt / (0.004 + 0.6 * (double) glide * (double) glide)) : 0.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& sm = xyzSmooth[(size_t) i];
+            sm = xyzSmoothInit ? sm * a + tgt[i] * (1.0f - a) : tgt[i];
+            if (nums[i] <= 0) continue;
+            const int v = psy::xyz::toCc (sm);
+            if (v != xyzLastVal[(size_t) i])
+            {
+                outEvents.push_back ({ off, 2, juce::MidiMessage::controllerEvent (channel, nums[i], v) });
+                xyzLastVal[(size_t) i] = v;
+            }
+        }
+        xyzSmoothInit = true;
+    }
+    xyzUiX = xyzSmooth[0]; xyzUiY = xyzSmooth[1]; xyzUiZ = xyzSmooth[2];
+    xyzUiPhase = (float) psy::xyz::frac (blockBeat / std::max (0.25, s.beats));
+    for (int i = 0; i < 3; ++i) xyzUiCc[(size_t) i] = nums[i] > 0 ? xyzLastVal[(size_t) i] : -1;
 }
 
 // 18.12.: KREIS im LEAD – nur der Rhythmus kommt aus der Geometrie (Form 1 + Form 2 auf dem Takt-Kreis).
@@ -7186,6 +7316,7 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         melUiChord = cp; melUiNext = np; melUiToNext = (float) ctx.beatsToNext;
     }
     runLfos (blockBeat, numSamples, spb, channel);
+    runXyz (blockBeat, numSamples, spb, channel);   // 24.12.: XYZ-PAD (drei CCs); aus = kein Event
 
     auto& in = inEvents;
     in.clear();
@@ -7633,6 +7764,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         bool hasHome = false;
         for (const auto& child : state) if (child.getProperty ("id").toString() == "bassHome") hasHome = true;
         apvts.replaceState (state);
+        loadXyzRouteFromState();   // 24.12.: Sternen-Bahn des XYZ-Pads
         for (int m = 0; m < InstrumentHost::kMacros; ++m)   // JAM-Makros: welcher Instrument-Parameter
             host.setMacroTarget (m, (int) apvts.state.getProperty ("jamMT" + juce::String (m), -1));
         if (! hasModule)

@@ -50,6 +50,7 @@
 #include "core/ChordLibrary.h"
 #include "core/Orbit.h"
 #include "core/Circle.h"
+#include "core/XyzPad.h"
 #include "core/Tonnetz.h"
 #include "PreviewSynth.h"
 #include <array>
@@ -105,6 +106,14 @@ public:
     psy::circle::Settings circleSettings() const;
     juce::String applyCircle (bool addToHistory = true);
     juce::String leadBallFill();
+    // 24.12.: XYZ-PAD – eine Bewegung auf drei Achsen geht als MIDI-CC an den Synth (Kern: core/XyzPad.h)
+    psy::xyz::Settings xyzSettings() const;
+    psy::xyz::Route xyzRoute() const;                 // Bahn durch die eingesammelten Sterne (GUI-Thread)
+    void setXyzRoute (const psy::xyz::Route& r);      // GUI-Thread; wird im Projekt gespeichert
+    std::atomic<float> xyzUiX { 0.5f }, xyzUiY { 0.5f }, xyzUiZ { 0.5f }, xyzUiPhase { 0.0f };   // Anzeige: wo der Punkt gerade ist
+    std::array<std::atomic<int>, 3> xyzUiCc {};       // Anzeige: zuletzt gesendeter CC-Wert (-1 = nichts; im Konstruktor gesetzt)
+    double tempoForUi() const { return lastBpm.load(); }   // zuletzt bekanntes Songtempo (für die Vorschau im Pad)
+    std::atomic<int> xyzLearnAxis { -1 };             // MIDI-Learn-Hilfe: nur diese Achse (0..2) sendet und wandert langsam; -1 = normal
     void syncFollowRoot();
     std::atomic<int> followRoot { -1 };   // Audio-Thread setzt, Nachrichten-Thread zieht den Grundton-Regler nach
     // MIDI-Bearbeitung von Hand (Mausrad/Info-Leiste, 9.12.): begin -> beliebig viele apply -> end = ein Rückgängig-Schritt
@@ -587,6 +596,17 @@ private:
     uint32_t bassSeed = 77;
     uint32_t glideSeed = 4242;
     int lastGlideCC = -1;
+    // 24.12.: XYZ-PAD
+    void runXyz (double blockBeat, int numSamples, double spb, int channel);
+    void loadXyzRouteFromState();
+    mutable juce::SpinLock xyzLock;
+    psy::xyz::Route xyzRouteShared;                   // unter xyzLock
+    std::atomic<bool> xyzRouteDirty { true };
+    psy::xyz::RouteCurve xyzCurve;                    // nur Audio-Thread
+    std::array<float, 3> xyzSmooth { { 0.5f, 0.5f, 0.5f } };
+    bool xyzSmoothInit = false, xyzWasOn = false;
+    double xyzLearnPos = 0.0;
+    std::array<int, 3> xyzLastVal { { -1, -1, -1 } }, xyzLastNum { { -1, -1, -1 } };
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };

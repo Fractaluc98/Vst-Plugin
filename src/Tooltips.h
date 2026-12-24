@@ -248,8 +248,23 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "orbBallUp",    "Der Ball steigt vom Grundton nach oben statt zu fallen." },
         { "orbKickFree",  "Setzt Ecken, die auf der Kick liegen, eine Sechzehntel dahinter." },
 
+        // ---- XYZ-PAD (24.12.) ----
+        { "xyzOn",        "Schaltet das XYZ-Pad ein: es sendet drei MIDI-CCs an deinen Synth. Aus = es wird nichts gesendet." },
+        { "xyzMode",      "Wie sich der Punkt bewegt: von Hand, im Kreis, in Schleifen, als Planet mit Mond oder durch deine Sterne." },
+        { "xyzRate",      "Wie lange eine Runde dauert, immer im Songtempo." },
+        { "xyzX",         "Mittelpunkt links/rechts. Zusammen mit „Größe“ bestimmt er, in welchem Bereich X sich bewegt." },
+        { "xyzY",         "Mittelpunkt unten/oben. Zusammen mit „Größe“ bestimmt er, in welchem Bereich Y sich bewegt." },
+        { "xyzZ",         "Mittelpunkt der dritten Achse. Im Pad: Mausrad." },
+        { "xyzSize",      "Wie groß die Bewegung ist. Klein = der Sound ändert sich nur leicht, groß = über den ganzen Bereich." },
+        { "xyzShape",     "Ändert die Form der Bahn: Ellipse, Schleifen-Verhältnis oder Zahl der Blütenblätter." },
+        { "xyzZMove",     "Wie stark die dritte Achse mit der Bewegung mitläuft. 0 = Z bleibt stehen." },
+        { "xyzGlide",     "Glättet die Bewegung, damit die Werte weich laufen und nicht springen." },
+        { "xyzCcX",       "CC-Nummer für X – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
+        { "xyzCcY",       "CC-Nummer für Y – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
+        { "xyzCcZ",       "CC-Nummer für Z – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
+
         // ---- MATRIX ----
-        { "modDepthAll",  "Skaliert die Stärke aller Modulationen gemeinsam." },
+        { "modDepthAll", "Skaliert die Stärke aller Modulationen gemeinsam." },
         { "modSlew",      "Glättet alle Modulationen, damit Werte weich statt sprunghaft wechseln." },
     };
     return t;

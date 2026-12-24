@@ -1408,6 +1408,110 @@ static int runMidiTests()
             check (r.sounding.empty(), "KREIS + BALL-FILL: keine haengenden Noten");
             p.setPlayHead (nullptr);
         }
+        {   // 24.12.: XYZ-PAD – drei MIDI-CCs aus einer Bewegung, an die Song-Position gebunden
+            struct CcRun
+            {
+                FractalKeysProcessor& p; TestPlayHead& ph;
+                std::map<int, std::vector<int>> cc;   // CC-Nummer -> gesendete Werte in Reihenfolge
+                std::vector<int> notes; std::set<int> channels;
+                void run (int blocks)
+                {
+                    for (int b = 0; b < blocks; ++b)
+                    {
+                        juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+                        p.processBlock (buf, midi);
+                        for (const auto meta : midi)
+                        {
+                            const auto m = meta.getMessage();
+                            if (m.isController()) { cc[m.getControllerNumber()].push_back (m.getControllerValue()); channels.insert (m.getChannel()); }
+                            else if (m.isNoteOn()) notes.push_back (m.getNoteNumber());
+                        }
+                        ph.samples += 512;
+                    }
+                }
+                int lo (int n) { return cc[n].empty() ? -1 : *std::min_element (cc[n].begin(), cc[n].end()); }
+                int hi (int n) { return cc[n].empty() ? -1 : *std::max_element (cc[n].begin(), cc[n].end()); }
+            };
+            auto make = [] (TestPlayHead& ph)
+            {
+                auto pp = std::make_unique<FractalKeysProcessor>(); pp->prepareToPlay (48000.0, 512);
+                pp->setParamIndex ("module", 0); pp->setParamIndex ("mode", 2); pp->setParamIndex ("cat", 0);
+                pp->dice();
+                ph.bpm = 120.0; pp->setPlayHead (&ph);
+                setFloat (*pp, "patAuto", 1.0f);
+                setFloat (*pp, "xyzGlide", 0.0f); setFloat (*pp, "xyzSize", 1.0f); setFloat (*pp, "xyzShape", 0.0f);
+                pp->setParamIndex ("xyzMode", psy::xyz::Kreis); pp->setParamIndex ("xyzRate", 2);   // 1 Takt = 2 s bei 120 BPM
+                return pp;
+            };
+            std::vector<int> notesOff, notesOn;
+            psy::Pattern samePattern;   // beide Läufe spielen dasselbe Pattern (dice() würfelt je Instanz neu)
+            {   // aus: nichts wird gesendet
+                TestPlayHead ph; auto pp = make (ph); CcRun r { *pp, ph, {}, {}, {} };
+                samePattern = pp->getPattern();
+                r.run (400);
+                check (r.cc[20].empty() && r.cc[21].empty() && r.cc[22].empty(), "XYZ-PAD aus: kein CC 20/21/22 in der Ausgabe");
+                notesOff = r.notes;
+                pp->setPlayHead (nullptr);
+            }
+            {   // an: Kreis nutzt den ganzen Bereich, Z halb, Start an der Song-Position 0 = rechts Mitte
+                TestPlayHead ph; auto pp = make (ph); setFloat (*pp, "xyzOn", 1.0f); CcRun r { *pp, ph, {}, {}, {} };
+                pp->setPattern (samePattern, false);
+                r.run (400);
+                notesOn = r.notes;
+                check (r.lo (20) <= 1 && r.hi (20) >= 126 && r.lo (21) <= 1 && r.hi (21) >= 126, "XYZ-PAD Kreis: X und Y laufen über den ganzen Bereich 0..127");
+                check (r.lo (22) >= 30 && r.lo (22) <= 34 && r.hi (22) >= 93 && r.hi (22) <= 97, "XYZ-PAD Kreis: Z läuft mit halber Tiefe (ca. 32..95)");
+                check (! r.cc[20].empty() && r.cc[20].front() == 127 && r.cc[21].front() == 64, "XYZ-PAD: Song-Anfang = rechts in der Mitte (X 127, Y 64)");
+                bool smooth = true;
+                for (int n : { 20, 21, 22 }) for (size_t i = 1; i < r.cc[n].size(); ++i) if (std::abs (r.cc[n][i] - r.cc[n][i - 1]) > 2) smooth = false;
+                check (smooth, "XYZ-PAD: Werte laufen in kleinen Schritten (kein Springen)");
+                check (r.channels.size() == 1, "XYZ-PAD: alle CCs auf einem Kanal");
+                check (notesOn == notesOff && ! notesOn.empty(), "XYZ-PAD an/aus: die Noten des Patterns sind exakt gleich");
+                // gleiche Song-Position = gleicher Wert: nach genau einem Takt (187,5 Blöcke -> 375 Blöcke = 2 Takte)
+                TestPlayHead ph2; auto p2 = make (ph2); setFloat (*p2, "xyzOn", 1.0f); CcRun r2 { *p2, ph2, {}, {}, {} };
+                ph2.samples = 375 * 512;
+                r2.run (1);
+                check (! r2.cc[20].empty() && r2.cc[20].front() == 127 && r2.cc[21].front() == 64, "XYZ-PAD: zwei Takte später dieselbe Position (im Loop stabil)");
+                // andere CC-Nummer: sofort neu, alte Nummer schweigt; 0 = aus
+                r.cc.clear();
+                pp->setParamIndex ("xyzCcX", 74); pp->setParamIndex ("xyzCcZ", 0);
+                r.run (200);
+                check (! r.cc[74].empty() && r.cc[20].empty(), "XYZ-PAD: neue CC-Nummer für X wird sofort benutzt, die alte schweigt");
+                check (r.cc[22].empty() && r.cc[0].empty(), "XYZ-PAD: CC 0 = Achse aus (kein Bank-Select)");
+                // Lernen: nur eine Achse sendet und wandert
+                r.cc.clear();
+                pp->xyzLearnAxis = 1;
+                r.run (300);
+                check (r.cc[74].empty() && ! r.cc[21].empty() && r.hi (21) - r.lo (21) > 100, "XYZ-PAD LERNEN: nur Y sendet und wandert über den Bereich");
+                pp->xyzLearnAxis = -1;
+                r.cc.clear();
+                r.run (2);
+                check (! r.cc[74].empty() && ! r.cc[21].empty(), "XYZ-PAD: nach dem Lernen senden X und Y sofort wieder");
+                p2->setPlayHead (nullptr); pp->setPlayHead (nullptr);
+            }
+            {   // HAND: ein Wert, keine Wiederholung; STERNE: Bahn aus dem Projekt
+                TestPlayHead ph; auto pp = make (ph); setFloat (*pp, "xyzOn", 1.0f);
+                pp->setParamIndex ("xyzMode", psy::xyz::Hand); setFloat (*pp, "xyzX", 0.25f); setFloat (*pp, "xyzY", 1.0f); setFloat (*pp, "xyzZ", 0.0f);
+                CcRun r { *pp, ph, {}, {}, {} };
+                r.run (200);
+                check (r.cc[20] == std::vector<int> ({ 32 }) && r.cc[21] == std::vector<int> ({ 127 }) && r.cc[22] == std::vector<int> ({ 0 }), "XYZ-PAD HAND: genau ein Wert pro Achse, nichts wird wiederholt");
+                setFloat (*pp, "xyzX", 0.5f);
+                r.run (4);
+                check (r.cc[20] == std::vector<int> ({ 32, 64 }), "XYZ-PAD HAND: neuer Wert kommt sofort");
+                psy::xyz::Route rt; rt.n = 3; rt.p[0] = { 0.2f, 0.3f }; rt.p[1] = { 0.8f, 0.4f }; rt.p[2] = { 0.5f, 0.9f };
+                pp->setXyzRoute (rt);
+                pp->setParamIndex ("xyzMode", psy::xyz::Sterne);
+                r.cc.clear(); ph.samples = 0;
+                r.run (1);
+                check (! r.cc[20].empty() && r.cc[20].front() == 25 && r.cc[21].front() == 38, "XYZ-PAD STERNE: die Bahn startet am ersten Stern (X 25, Y 38)");
+                r.run (400);
+                check (r.hi (20) >= 100 && r.lo (20) <= 26 && r.hi (21) >= 112, "XYZ-PAD STERNE: der Punkt fliegt alle Sterne ab");
+                juce::MemoryBlock mb; pp->getStateInformation (mb);
+                TestPlayHead ph3; auto p3 = make (ph3);
+                p3->setStateInformation (mb.getData(), (int) mb.getSize());
+                check (p3->xyzRoute() == rt && p3->param ("xyzMode") == psy::xyz::Sterne && p3->flag ("xyzOn"), "XYZ-PAD: Bahn, Bewegung und An/Aus werden im Projekt gespeichert");
+                p3->setPlayHead (nullptr); pp->setPlayHead (nullptr);
+            }
+        }
         {   // 17.12.: ARP außerhalb von KOSMOS spielt die Akkordtöne (vorher Muster „Stern“: Quarten-Kette durch alle 12 Töne)
             for (int chordsMod = 0; chordsMod <= 1; ++chordsMod)
             {
@@ -3498,6 +3602,71 @@ int main (int argc, char** argv)
             std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
             ed.reset();
         }
+        // 24.12.: Seite XYZ-PAD in jedem Skin (STERNE mit Bahn und Schweif, dazu eine Lissajous-Bewegung im ersten Skin)
+        for (int sk = 0; sk < Design::Skin::names().size(); ++sk)
+            for (int variant = 0; variant < (sk == 0 ? 3 : 1); ++variant)
+            {
+                Design::skinOverride() = sk;
+                auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+                proc.prepareToPlay (48000.0, 512);
+                proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", 0);
+                proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+                proc.apvts.state.setProperty ("xyzSeed", 7, nullptr);
+                setFloat (proc, "xyzOn", 1.0f);
+                proc.setParamIndex ("xyzMode", variant == 0 ? psy::xyz::Sterne : variant == 1 ? psy::xyz::Lissajous : psy::xyz::Planet);
+                setFloat (proc, "xyzShape", variant == 1 ? 2.0f / 7.0f : 5.0f / 7.0f);
+                setFloat (proc, "xyzSize", 0.9f);
+                proc.setParamIndex ("xyzRate", 3);
+                TestPlayHead ph; ph.bpm = 145.0; proc.setPlayHead (&ph);
+                std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+                ed->setVisible (true);
+                ed->resized();
+                auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad"));
+                if (view != nullptr)
+                {
+                    if (variant == 0)
+                    {
+                        // zwei Schüsse wie mit der Maus: gezielt auf Sterne, die noch frei sind
+                        for (int shot = 0; shot < 2; ++shot)
+                        {
+                            const auto& gm = view->gameState();
+                            int target = -1;
+                            for (int i = 0; i < gm.numStars; ++i) if (! gm.got[(size_t) i]) { target = i; break; }
+                            if (target < 0) break;
+                            const psy::xyz::Pt from { proc.xyzUiX.load(), proc.xyzUiY.load() };
+                            const float dx = gm.stars[(size_t) target].x - from.x, dy = gm.stars[(size_t) target].y - from.y, d = std::max (0.01f, std::hypot (dx, dy));
+                            view->shootForTest (from, { dx / d * 1.3f, dy / d * 1.3f });
+                            for (int t = 0; t < 70; ++t)
+                            {
+                                juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+                                for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+                                view->advance (0.032f);
+                            }
+                        }
+                    }
+                    for (int t = 0; t < 90; ++t)
+                    {
+                        juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+                        for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+                        view->advance (0.032f);
+                    }
+                    if (variant == 0) std::cout << "XYZ-Screenshot: Bahn mit " << view->routeLength() << " Sternen" << std::endl;
+                }
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                auto f = outDir.getChildFile ("xyz_" + juce::String (sk) + (variant == 0 ? "" : variant == 1 ? "_lissajous" : "_planet") + ".png");
+                f.deleteFile();
+                if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+                if (view != nullptr && sk == 0)
+                {
+                    auto crop = ed->createComponentSnapshot (view->getBounds().withWidth (std::min (view->getWidth(), view->getHeight())), true, 2.0f);
+                    auto f2 = outDir.getChildFile ("xyz_" + juce::String (sk) + (variant == 0 ? "" : variant == 1 ? "_lissajous" : "_planet") + "_pad.png");
+                    f2.deleteFile();
+                    if (auto os = f2.createOutputStream()) juce::PNGImageFormat().writeImageToStream (crop, *os);
+                }
+                std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+                proc.setPlayHead (nullptr);
+                ed.reset();
+            }
         return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "--arpprobe") return runArpProbe();

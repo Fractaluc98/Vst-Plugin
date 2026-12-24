@@ -1822,6 +1822,22 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     orbitView = std::make_unique<OrbitView> (proc);   // 17.12.: Seite GEOMETRIE
     orbitView->onInfo = [this] (const juce::String& t) { showInfo (t); };
     addChildComponent (*orbitView);
+    xyzView = std::make_unique<XyzPadView> (proc);   // 24.12.: Seite XYZ-PAD
+    xyzView->onInfo = [this] (const juce::String& t) { showInfo (t); };
+    addChildComponent (*xyzView);
+    xyzPage = (bool) proc.apvts.state.getProperty ("xyzPage", false);
+    // Platz 1 der Seiten-Leiste (früher KOSMOS / GEOMETRIE) = XYZ-PAD: ein Klick öffnet, noch ein Klick schließt
+    pageButtons[1].setButtonText ("XYZ-PAD");
+    pageButtons[1].setTooltip (U ("XYZ-PAD: ein Punkt im Raum steuert drei MIDI-CCs für deinen Synth (z. B. Serum). Die Musik spielt weiter."));
+    pageButtons[1].onClick = [this]
+    {
+        xyzPage = ! xyzPage;
+        proc.apvts.state.setProperty ("xyzPage", xyzPage, nullptr);
+        showInfo (xyzPage ? U ("XYZ-PAD: Punkt ziehen, Mausrad = Z. Oben am Pad einschalten – dann gehen X, Y und Z als MIDI-CC an deinen Synth.")
+                          : U ("XYZ-PAD geschlossen – es läuft weiter, solange es eingeschaltet ist."));
+        resized();
+        repaint();
+    };
     leadCircle = std::make_unique<LeadCircleView> (proc);   // 18.12.: KREIS im LEAD (ersetzt die Seite GEOMETRIE)
     leadCircle->onChange = [this] (const juce::String& t) { showInfo (t); stepView.repaint(); };
     addChildComponent (*leadCircle);
@@ -3437,6 +3453,7 @@ void FractalKeysEditor::setPage (int p)
     if (p == 2) { if (dock != 1) setDock (1); return; }   // ARP / LFO: untere Leiste
     if (p == 5) { if (dock != 2) setDock (2); return; }
     if (p == 6) p = 0;
+    if (xyzPage) { xyzPage = false; proc.apvts.state.setProperty ("xyzPage", false, nullptr); }   // 24.12.: eine andere Seite schließt das XYZ-PAD
     // 17.12.: Platz 1 = GEOMETRIE – liegt über dem GENERATOR (gleiches Modul, Pattern spielt), alle anderen Seiten schließen sie
     if (p != 2 && p != 5)
     {
@@ -3623,7 +3640,7 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     // Seiten-Leiste
     {
         // D2: aktiver Reiter = Akzentlinie darunter (eine Farbe für alle Seiten)
-        auto active = (view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : (view == 0 && orbitPage) ? pageButtons[1] : pageButtons[page]).getBounds().toFloat();
+        auto active = (xyzPage ? pageButtons[1] : view == 10 ? melodyPageBtn : view >= 7 ? dockTabs[view - 5] : (view == 0 && orbitPage) ? pageButtons[1] : pageButtons[page]).getBounds().toFloat();
         if (Design::hw())
         {
             g.setColour (Design::C::bg.darker (0.35f));   // 16.12.: Reiterleiste aus dem Skin statt fester Farbe
@@ -3838,11 +3855,11 @@ void FractalKeysEditor::resized()
         // 14.12.: KOSMOS und DIALOG ausgeblendet – oben nur noch GENERATOR | STIMMEN | MELODIE
         // 17.12.: GENERATOR | GEOMETRIE | STIMMEN
         // 18.12.: GENERATOR | STIMMEN – Seite GEOMETRIE ausgeblendet (der Kreis sitzt im LEAD-Generator)
-        const int order[] = { 0, 4 };
-        const int pw[] = { 100, 88 };
-        for (int i = 0; i < 2; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); pageButtons[order[i]].setVisible (true); t.removeFromLeft (6); }
+        const int order[] = { 0, 4, 1 };   // 24.12.: + XYZ-PAD (Platz 1)
+        const int pw[] = { 100, 88, 84 };
+        for (int i = 0; i < 3; ++i) { pageButtons[order[i]].setBounds (t.removeFromLeft (pw[i])); pageButtons[order[i]].setVisible (true); t.removeFromLeft (6); }
         melodyPageBtn.setVisible (false);   // 15.12.: Seite MELODIE ausgeblendet (Code bleibt)
-        for (int i : { 1, 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
+        for (int i : { 2, 3, 5, 6 }) pageButtons[i].setVisible (false);
         panicButton.setBounds (t.removeFromRight (76));
         t.removeFromRight (6);
         initButton.setBounds (t.removeFromRight (52));
@@ -3853,6 +3870,8 @@ void FractalKeysEditor::resized()
         midiLeds = t.removeFromRight (40);
         for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == view, juce::dontSendNotification);
         if (view == 0) { pageButtons[0].setToggleState (! orbitPage, juce::dontSendNotification); pageButtons[1].setToggleState (orbitPage, juce::dontSendNotification); }
+        if (xyzPage) { for (int i = 0; i < 7; ++i) pageButtons[i].setToggleState (i == 1, juce::dontSendNotification); }
+        else pageButtons[1].setToggleState (false, juce::dontSendNotification);
         // rechts neben den Seiten: AKKORDE · MATRIX · EINSTELLUNGEN
         t.removeFromLeft (12);
         const int topOrder[] = { 2, 3, 4 };
@@ -3926,6 +3945,18 @@ void FractalKeysEditor::resized()
             orbitView->toFront (false);
             for (juce::Component* ov : { (juce::Component*) libBrowser.get(), (juce::Component*) jamPanel.get(), (juce::Component*) evolvePanel.get() })
                 if (ov != nullptr) ov->toFront (false);   // Fenster (Bibliothek, JAM, EVOLVE) bleiben oben
+        }
+    }
+    // 24.12.: XYZ-PAD liegt über dem aktiven Modul (die untere Leiste ARP/LFO bleibt frei – so lassen sich LFOs auf die Pad-Regler ziehen)
+    if (xyzView != nullptr)
+    {
+        xyzView->setVisible (xyzPage);
+        if (xyzPage)
+        {
+            xyzView->setBounds (dock > 0 && ! dockRect.isEmpty() ? area.withBottom (dockRect.getY() - 6) : area);
+            xyzView->toFront (false);
+            for (juce::Component* ov : { (juce::Component*) libBrowser.get(), (juce::Component*) jamPanel.get(), (juce::Component*) evolvePanel.get() })
+                if (ov != nullptr) ov->toFront (false);
         }
     }
 }

@@ -304,6 +304,40 @@ Die Seite GEOMETRIE gibt es nicht mehr. Was davon wirklich etwas tut, sitzt jetz
 - Jede Bewegung schreibt den Rhythmus **sofort ins Pattern**; gesperrte Noten bleiben, eine Bewegung = ein Rückgängig-Schritt. Staccato, Tiefste Oktave und die Kick-Regel gelten wie im Lead. Der Würfel erzeugt danach wieder ein normales Lead-Pattern.
 - **● BALL-FILL** – ein Knopf: der letzte halbe Takt wird zum fallenden Ball. Die Noten kommen immer schneller, am Ende ein Zweiunddreißigstel-Roll; mit Töne = Skala oder Grundton + Quinte fällt die Tonhöhe dabei auf den Grundton. ↶ holt den alten Schluss zurück.
 
+## Seite XYZ-PAD (24.12.) – drei Regler im Synth mit einem Punkt steuern
+
+Oben in der Leiste: **GENERATOR · STIMMEN · XYZ-PAD**. Ein Klick öffnet das Pad, noch ein Klick schließt es. Die Musik spielt dabei weiter, und das Pad läuft auch weiter, wenn die Seite zu ist.
+
+**Was es tut:** Ein Punkt bewegt sich im Raum. Links/rechts = **X**, unten/oben = **Y**, die dritte Achse **Z** stellst du mit dem Mausrad ein (der Stern wird größer und heller). Jede Achse geht als MIDI-CC an deinen Synth – auf derselben MIDI-Spur wie die Noten. Standard: X = CC 20, Y = CC 21, Z = CC 22.
+
+**So kommt es in Serum an**
+1. Am Pad oben **XYZ-PAD AN** einschalten.
+2. In Serum: Rechtsklick auf einen Regler (z. B. WT POS) → **MIDI Learn**.
+3. In FractalKeys bei der Achse auf **LERNEN** klicken. Jetzt sendet nur diese eine Achse und wandert langsam hin und her – Serum lernt genau diesen CC. Nach 10 Sekunden hört das Lernen von selbst auf. Dann die nächste Achse.
+
+**Bewegung**
+- **HAND** – der Punkt bleibt, wo du ihn hinziehst. Lässt sich in Cubase automatisieren (Parameter „XYZ-Pad: X / Y / Z“).
+- **KREIS** – der Punkt kreist. **Form** macht aus dem Kreis eine schräge Ellipse.
+- **LISSAJOUS** – Schleifen aus zwei Schwingungen. **Form** wählt das Verhältnis (1:2, 2:3, 3:4 …).
+- **PLANET** – Planet mit Mond, es entstehen Rosetten. **Form** wählt die Zahl der Schleifen oder Blätter.
+- **STERNE** – das Spiel, siehe unten.
+
+**Regler**
+- **Eine Runde dauert** – ¼ Takt bis 16 Takte, immer im Songtempo. Die Position hängt nur von der Stelle im Song ab: im Cubase-Loop und beim Export kommt jedes Mal dieselbe Bewegung.
+- **Größe** – wie weit sich der Punkt bewegt. Im Pad ziehen verschiebt den **Mittelpunkt**. Mittelpunkt + Größe bestimmen, in welchem Bereich sich der Regler im Synth bewegt (z. B. Wavetable nur zwischen 30 und 60 %).
+- **Z-Tiefe** – wie stark Z mitläuft. 0 = Z bleibt stehen.
+- **Glätten** – macht die Bewegung weicher.
+- **CC 20 / 21 / 22** – am Feld ziehen oder Mausrad = andere CC-Nummer. Ganz nach unten = „aus“ (die Achse sendet nichts).
+- Alle Drehregler und die drei Mittelpunkt-Schieber lassen sich wie überall mit einem LFO-Griff modulieren.
+
+**STERNE – deine eigene Bahn**
+- Im Pad liegen neun Sterne. **Ziehen und loslassen** schleudert eine Kugel vom Punkt weg (wie eine Schleuder: je weiter du ziehst, desto schneller; die gepunktete Linie zeigt die Flugbahn).
+- Jeder Stern, den die Kugel trifft, kommt in deine **Bahn** – in der Reihenfolge, in der du ihn getroffen hast. Ab zwei Sternen fliegt der Punkt die Bahn im Songtempo ab und zieht seine Milchstraße hinter sich her.
+- **✦ NEUE STERNE** = neues Feld, die Bahn beginnt von vorn. **BAHN LEEREN** = gleiche Sterne, neue Bahn. Eine Bahn hat höchstens 12 Sterne. Sie wird im Projekt gespeichert.
+- **🎲 ÜBERRASCH MICH** würfelt eine Bewegung (Art, Form, Größe, Tempo).
+
+Wenn das Pad aus ist, zeigt es die Bewegung als Vorschau – gesendet wird dann nichts, und die Ausgabe von FractalKeys ist exakt wie vorher.
+
 ## Tonnetz-Würfel auf der Akkordseite (18.12.)
 
 In der Leiste „DEINE FOLGE“, rechts neben dem 🎲: **△** hängt einen Akkord an, der über das Tonnetz mit dem letzten Akkord verbunden ist. Pro Schritt wandert nur ein Ton, die anderen zwei bleiben liegen – deshalb klingt jeder Wechsel verbunden. Die Hinweiszeile sagt, welcher Ton gewandert ist.

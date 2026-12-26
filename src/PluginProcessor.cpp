@@ -658,7 +658,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("xyzCcX", "XYZ-Pad: CC X (0 = aus)", 0, 127, 20);
     integer ("xyzCcY", "XYZ-Pad: CC Y (0 = aus)", 0, 127, 21);
     integer ("xyzCcZ", "XYZ-Pad: CC Z (0 = aus)", 0, 127, 22);
-    // 26.12.: Akkordseite – was eine gehaltene Taste macht (hinten angehängt; alte Projekte laden „Taste transponiert“)
+    // 26.12.: Akkordseite – was eine gehaltene Taste macht (hinten angehängt)
     // 26.12.: XYZ-PAD – Form im Raum, Überblenden zwischen zwei Formen, mehrere Ziele pro Achse (Stärke -1..1 = auch umgekehrt)
     real ("xyzTilt", "XYZ-Pad: Kippen", -1.0f, 1.0f, 0.0f);
     real ("xyzTurn", "XYZ-Pad: Drehen", -1.0f, 1.0f, 0.0f);
@@ -8125,8 +8125,10 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
         // Projekte von vor dem Home-Modus: Taste transponiert weiter wie bisher (kein unbemerkt anderes Verhalten)
         if (! hasHome) setParamValue (apvts, "bassHome", 0.0f);
-        // 26.12.: Projekte von vor dem Tasten-Schalter der Akkordseite: die Taste transponiert die Folge weiter wie bisher
-        if (! hasProgKeys) setParamIndex ("progKeys", 1);
+        // 26.12.: Projekte von vor dem Tasten-Schalter der Akkordseite laden mit dem neuen Standard „Folge spielt“ – das alte
+        // Verhalten (Taste verschiebt die Lage, ohne Folge still, Akkorde klingen nach) war der gemeldete Fehler. Wer es braucht,
+        // stellt den Parameter „Akkorde: Tasten“ auf „Taste bestimmt die Lage (wie bisher)“.
+        (void) hasProgKeys;
         // ältere Projekte: Chord-Length-Knob aus der alten Auswahl „Länge pro Akkord“ übernehmen (gleiche Länge wie vorher)
         if (! hasLenKnob) setParamValue (apvts, "progLenK", psy::chordplus::stepToKnob (psy::chordplus::stepOfOldChoice (param ("chordLen"))));
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");

@@ -307,8 +307,9 @@ public:
         transBox.setTooltip (juce::String::fromUTF8 ("Kleine Töne zwischen zwei Akkorden, die zum nächsten Akkord hinführen. Aus = keine."));
         arpOffBtn.setTooltip (juce::String::fromUTF8 ("Schaltet den ARP aus – dann klingen die Akkorde wieder als Akkorde."));
         // ---- Seiten FOLGE | SPIELEN
-        // 26.12.: neue Startseite EINFACH (page 2) vor den beiden bisherigen Seiten FOLGE (0) und SPIELEN (1)
-        page = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordPage", 2));
+        // 26.12.: neue Startseite EINFACH (page 2) vor den beiden bisherigen Seiten FOLGE (0) und SPIELEN (1).
+        // Neue Eigenschaft „chordPg“ (vorher „chordPage“): auch bestehende Projekte öffnen einmal auf der neuen Seite.
+        page = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordPg", 2));
         pageBtn[0].setButtonText (juce::String::fromUTF8 ("① EINFACH"));
         pageBtn[1].setButtonText (juce::String::fromUTF8 ("② FOLGE (bauen)"));
         pageBtn[2].setButtonText (juce::String::fromUTF8 ("③ SPIELEN (Motions & Klang)"));
@@ -2197,7 +2198,7 @@ private:
         if (motionInfoBtn.getButtonText() != t) motionInfoBtn.setButtonText (t);
     }
     // ein Klick = sofort zur Seite SPIELEN
-    void gotoPage (int p) { page = p; proc.apvts.state.setProperty ("chordPage", page, nullptr); resized(); repaint(); }
+    void gotoPage (int p) { page = p; proc.apvts.state.setProperty ("chordPg", page, nullptr); resized(); repaint(); }
     // Würfel neben „Was passt als Nächstes?“: meist sicher/farbig, selten mutig – hängt hinten an
     void rollNext()
     {

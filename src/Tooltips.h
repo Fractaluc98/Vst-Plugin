@@ -267,7 +267,7 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "xyzMode2",     "Die zweite Form, zu der „Überblenden“ hinführt." },
         { "xyzMorph",     "Blendet von der Form oben zur zweiten Form über. 0 = nur die erste, 100 % = nur die zweite." },
         { "xyzMorphRate", "Fest = der Regler „Überblenden“ gilt. Sonst pendelt die Form im Takt zur zweiten Form und zurück – gut für lange Aufbauten." },
-        { "progKeys",     "Was eine Taste auf der Akkordseite macht: die ganze Folge spielen oder ein Akkord pro Taste. „Wie bisher“ gilt für alte Projekte." },
+        { "progKeys",     "Was eine Taste auf der Akkordseite macht: die ganze Folge spielen oder ein Akkord pro Taste. „Wie bisher“ = die Taste verschiebt die Lage der Akkorde." },
 
         // ---- MATRIX ----
         { "modDepthAll", "Skaliert die Stärke aller Modulationen gemeinsam." },

@@ -2975,7 +2975,7 @@ static int runMidiTests()
             }
         check (hanging == 0 && pileUp == 0 && silent == 0, "Akkordseite wild gespielt (2 Tasten-Arten x 6 Rhythmen, Zufall): nichts haengt, nie mehr als 12 Toene gleichzeitig, es klingt immer");
     }
-    {   // altes Projekt (ohne den neuen Schalter): Taste transponiert weiter wie bisher
+    {   // Projekt von vor dem 26.12. (ohne den neuen Schalter): lädt mit „Folge spielt“ – der gemeldete Fehler ist auch dort behoben
         FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
         check (p.param ("progKeys") == 0, "Akkorde, Tasten: neues Projekt startet mit 'Folge spielt'");
         juce::MemoryBlock mb; p.getStateInformation (mb);
@@ -2989,7 +2989,7 @@ static int runMidiTests()
         FractalKeysProcessor q2; q2.setParamIndex ("progKeys", 2);
         juce::MemoryBlock mb3; q2.getStateInformation (mb3);
         FractalKeysProcessor q3; q3.setStateInformation (mb3.getData(), (int) mb3.getSize());
-        check (removed && q.param ("progKeys") == 1 && q3.param ("progKeys") == 2, "Akkorde, Tasten: altes Projekt laedt 'Taste transponiert', neuer Wert wird gespeichert und geladen");
+        check (removed && q.param ("progKeys") == 0 && q3.param ("progKeys") == 2, "Akkorde, Tasten: aelteres Projekt laedt 'Folge spielt', ein gewaehlter Wert wird gespeichert und geladen");
     }
     // ---------------- 26.12.: GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Live-Memory ----------------
     {
@@ -3894,7 +3894,7 @@ static int runNightShots (const juce::File& outDir, int skin)
         proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
         proc.apvts.state.setProperty ("view", 7, nullptr);
         proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
-        proc.apvts.state.setProperty ("chordPage", pg, nullptr);
+        proc.apvts.state.setProperty ("chordPg", pg, nullptr);
         if (pg != 1) { proc.cGenerate(); proc.cSelect (0, false); proc.cApply(); }
         if (pg == 2) proc.apvts.state.setProperty ("chordStyle", 0, nullptr);
         proc.playingChord = 1;

@@ -349,7 +349,7 @@ Aufmachen, eine Taste halten – es klingt. Von oben nach unten:
    - **JEDE TASTE = EIN AKKORD** – jede Taste ist ein Akkord deiner Skala, schwarze Tasten auch. Du spielst die Akkorde selbst, falsche Töne gibt es nicht. Die Oktave der Taste bestimmt die Lage (C3–H3 = normal).
    - Ist noch keine Folge da, gilt automatisch „Jede Taste = ein Akkord“ – vorher blieb die Seite in diesem Fall stumm.
    - Lässt du die letzte Taste los, enden die Akkorde sofort (vorher klangen sie bis zum Ende ihrer Länge weiter).
-   - Alte Projekte laden mit dem bisherigen Verhalten („Taste bestimmt die Lage“); ein Klick auf eine der beiden Flächen stellt um.
+   - Das gilt auch für Projekte von vorher. Früher verschob die gehaltene Taste die Lage der Akkorde (tiefe Clip-Noten = sehr tiefe Akkorde); das gibt es nur noch als Wert „Taste bestimmt die Lage (wie bisher)“ des Parameters „Akkorde: Tasten“ (z. B. über die Automation der DAW).
 2. **STIL** – acht Kacheln (PSY GATE, HITECH STABS, DARK FLÄCHE, PROGRESSIVE PUMP, TRANCE ARPEGGIO, HOUSE CHORDS, AKKORDE + MELODIE, FRAGE & ANTWORT). Ein Klick macht eine neue Akkordfolge mit passender Spielweise und Länge und spielt sie kurz an.
 3. **WÜRFELN** – NEUE AKKORDE (Spielweise bleibt), NEUE SPIELWEISE (Akkorde bleiben; bleibt in der Familie des gewählten Stils), ALLES. Die Pfeile holen den vorigen Stand zurück. **Stimmung** (hell ↔ dunkel) und **Überraschung** (sicher ↔ gewagt) gelten für den nächsten Wurf. **Länge pro Akkord**: ½, 1, 2 oder 4 Takte.
 4. **DIE AKKORDE DEINER TONART** – Klick = anhören, Doppelklick = hinten an die Folge. Bei „Jede Taste = ein Akkord“ steht dabei, welche Taste welchen Akkord spielt, und der klingende Akkord leuchtet.

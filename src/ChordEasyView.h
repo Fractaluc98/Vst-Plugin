@@ -132,7 +132,7 @@ public:
         const auto prog = proc.getProgression();
 
         // ---- A
-        title (g, secA, 1, "WAS MACHT EINE TASTE?", keyMode == 1 ? "Altes Projekt: die Taste bestimmt die Lage der Akkorde – Klick wählt die neue Art"
+        title (g, secA, 1, "WAS MACHT EINE TASTE?", keyMode == 1 ? "Eingestellt: die Taste bestimmt die Lage der Akkorde (wie früher) – Klick wählt eine der beiden Arten"
                                                                  : "eine Taste halten genügt – es klingt immer in deiner Tonart");
         static const char* kt[] = { "DIE FOLGE SPIELT", "JEDE TASTE = EIN AKKORD" };
         static const char* ks[] = { "Irgendeine Taste halten – deine Akkordfolge läuft, genau so wie sie unten steht.",

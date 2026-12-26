@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "WheelStep.h"
 
+#include "Ornaments.h"
 namespace Design
 {
 // ---------------- Farben (D1): ein kühles Grau in 6 Stufen + 4 Signalfarben mit fester Bedeutung ----------------
@@ -41,6 +42,7 @@ struct Skin
     juce::Colour capTop        { 0xffeeece8 };   // 15.12.: Regler-Kappe (Metall) hell / dunkel
     juce::Colour capBottom     { 0xff6d6b67 };
     juce::Colour accentLight   { 0xff9fdbeb };   // heller Akzent (Melodietöne) = accent gemischt mit text
+    int ornament = 0;          // 26.12.: Muster-Welt des Skins (ornaments::Kind), 0 = keine
     Skin& finish() { accentLight = accent.interpolatedWith (text, 0.45f); return *this; }
 
     // Freigegebener Standard (9.12.): Hardware-Stil „Graphit“ nach Entwurf D1.1
@@ -89,13 +91,45 @@ struct Skin
     // 17.12.: Obsidian Black mit goldenen Akzenten (hinten angehängt – gespeicherte Skin-Nummern bleiben gültig)
     static Skin obsidian()     { return make ("Obsidian Gold", 0xff08080a, 0xff0f0f12, 0xff17161a, 0xff25242a, 0xff302e35, 0xfff5f0e4, 0xffb3a88f, 0xff6f685a, 0xffe2b54d, 0xffb59cff, 0xff62e3d2, 0xffe2b54d, 0xff2b2924, 0xff121113); }
 
+    // 26.12.: vier Skins mit eigenem Ornament (hinten angehängt). Die Muster sind eigene Zeichnungen (src/Ornaments.h).
+    static Skin blackwork()
+    {
+        auto k = make ("Blackwork", 0xff070707, 0xff0e0e0e, 0xff161616, 0xff262626, 0xff333333, 0xfff4f1ea, 0xffb5b1a8, 0xff737068, 0xffece7dc, 0xff9aa6b0, 0xffe0483a, 0xffece7dc, 0xff2a2a2a, 0xff0c0c0c);
+        k.ornament = ornaments::Blackwork;
+        return k;
+    }
+    static Skin sacred()
+    {
+        auto k = make ("Heilige Geometrie", 0xff090b1a, 0xff0f1226, 0xff161a33, 0xff232848, 0xff2e3458, 0xfff5f1e2, 0xffb9b6cf, 0xff737396, 0xffe6c56a, 0xffa58cff, 0xff5fe0d0, 0xffe6c56a, 0xff2a2d4a, 0xff0e1020);
+        k.ornament = ornaments::Sacred;
+        return k;
+    }
+    static Skin labyrinth()
+    {
+        auto k = make ("Labyrinth", 0xff0e0a0f, 0xff16101a, 0xff1e1623, 0xff2e2233, 0xff3a2b40, 0xfffaf0e1, 0xffc9b8ae, 0xff85736f, 0xffff9a3c, 0xffff4fa3, 0xff3fe0c5, 0xffff9a3c, 0xff33263a, 0xff120c15);
+        k.ornament = ornaments::Labyrinth;
+        return k;
+    }
+    static Skin shaman()
+    {
+        auto k = make ("Schamane", 0xff120e0a, 0xff1a140e, 0xff231b13, 0xff35291d, 0xff433423, 0xfff6ead6, 0xffc4b094, 0xff85745c, 0xffe3a43c, 0xff58bfae, 0xffe5653c, 0xffe3a43c, 0xff3a2d1f, 0xff150f0a);
+        k.ornament = ornaments::Shaman;
+        return k;
+    }
+
     static juce::StringArray names()
     {
-        return { "Midnight", "Carbon Orange", "Aurora", "Studio Walnut", "Psy Neon", "Ice", "Graphit (klassisch)", "Obsidian Gold" };
+        return { "Midnight", "Carbon Orange", "Aurora", "Studio Walnut", "Psy Neon", "Ice", "Graphit (klassisch)", "Obsidian Gold",
+                 "Blackwork", "Heilige Geometrie", "Labyrinth", "Schamane" };
     }
     static Skin byIndex (int i)
     {
-        switch (i) { case 1: return carbon(); case 2: return aurora(); case 3: return walnut(); case 4: return neon(); case 5: return ice(); case 6: return graphit(); case 7: return obsidian(); default: return midnight(); }
+        switch (i)
+        {
+            case 1: return carbon(); case 2: return aurora(); case 3: return walnut(); case 4: return neon(); case 5: return ice(); case 6: return graphit(); case 7: return obsidian();
+            case 8: return blackwork(); case 9: return sacred(); case 10: return labyrinth(); case 11: return shaman();
+            default: return midnight();
+        }
     }
     // Auswahl gilt für alle Projekte: Datei im FractalKeys-Ordner (Dokumente)
     static juce::File settingsFile()
@@ -111,7 +145,7 @@ struct Skin
     {
         const auto f = settingsFile();
         f.getParentDirectory().createDirectory();
-        f.replaceWithText (juce::String (juce::jlimit (0, 6, i)));
+        f.replaceWithText (juce::String (juce::jlimit (0, names().size() - 1, i)));   // 26.12.: vorher auf 6 begrenzt – „Obsidian Gold“ (7) wurde als Graphit gespeichert
     }
 };
 
@@ -308,6 +342,9 @@ namespace HW
             g.setColour (k.textDim);
             g.setFont (T::font (11.0f, true).withExtraKerningFactor (0.14f));
             g.drawText (upperDE (title), ri.getX() + 24, ri.getY() + 4, ri.getWidth() - 36, titleH - 8, juce::Justification::centredLeft);
+            // 26.12.: Skins mit Ornament – kleines Motiv am rechten Ende der Titelzeile (nur wenn dort Platz ist)
+            if (k.ornament != 0 && ri.getWidth() > 520)
+                ornaments::titleStrip (g, juce::Rectangle<float> (r.getRight() - 112.0f, r.getY() + 5.0f, 100.0f, (float) titleH - 10.0f), k.ornament, k.accent.interpolatedWith (k.textDim, 0.5f));
         }
     }
     // Eingelassene Fläche (Display, Feld)

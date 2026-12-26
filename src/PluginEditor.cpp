@@ -2743,7 +2743,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     // 15.12.: Skin – Optik für alle Projekte (Datei im FractalKeys-Ordner). Ganz übernommen beim nächsten Öffnen des Fensters.
     skinBox.addItemList (Design::Skin::names(), 1);
     skinBox.setSelectedItemIndex (Design::Skin::savedIndex(), juce::dontSendNotification);
-    skinBox.setTooltip (U ("Optik des Plugins: Aluminium & Holz, Schwarzes Eloxal oder Graphit. Ändert nur das Aussehen."));
+    skinBox.setTooltip (U ("Optik des Plugins. Neu: Blackwork, Heilige Geometrie, Labyrinth und Schamane mit eigenen Mustern. Ändert nur das Aussehen."));
     skinBox.onChange = [this]
     {
         const int i = juce::jlimit (0, Design::Skin::names().size() - 1, skinBox.getSelectedItemIndex());
@@ -3717,7 +3717,7 @@ void FractalKeysEditor::drawPanel (juce::Graphics& g, juce::Rectangle<int> r, co
 }
 
 // Fraktal-Logo: 5 sich verzweigende Ranken (selbstähnlich, wie die Ornamente) um eine goldene Mitte
-static void drawFractalLogo (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col, float thickness)
+[[maybe_unused]] static void drawFractalLogo (juce::Graphics& g, juce::Point<float> c, float radius, juce::Colour col, float thickness)   // 26.12.: altes Zeichen (Code bleibt)
 {
     juce::Path lines, dots;
     for (int arm = 0; arm < 5; ++arm)
@@ -3752,6 +3752,18 @@ void FractalKeysEditor::paint (juce::Graphics& g)
             Design::HW::wood (g, getLocalBounds().toFloat().removeFromRight (18.0f));
         }
         Design::HW::bar (g, header.toFloat());
+        // 26.12.: Skins mit Ornament – das Muster liegt als Bild hinter allem (einmal gezeichnet, dann nur noch kopiert)
+        if (const int orn = Design::activeSkin().ornament; orn != 0)
+        {
+            if (ornamentImage.isNull() || ornamentImage.getWidth() != getWidth() || ornamentImage.getHeight() != getHeight() || ornamentKind != orn)
+            {
+                ornamentImage = juce::Image (juce::Image::ARGB, std::max (1, getWidth()), std::max (1, getHeight()), true);
+                juce::Graphics og (ornamentImage);
+                ornaments::background (og, getLocalBounds().toFloat(), orn, Design::C::accent, Design::C::mod);
+                ornamentKind = orn;
+            }
+            g.drawImageAt (ornamentImage, 0, 0);
+        }
     }
     else
     {
@@ -3763,13 +3775,19 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     }
     (void) H;
 
-    drawFractalLogo (g, { (float) header.getX() + 30.0f, (float) header.getY() + 32.0f }, 18.0f, cyan, 1.3f);
+    // 26.12.: neues Zeichen für Fractaluc – Koch-Schneeflocke (Fraktal) mit der Saat des Lebens in der Mitte (src/Ornaments.h)
+    ornaments::logo (g, { (float) header.getX() + 30.0f, (float) header.getY() + 31.0f }, 17.0f, Design::C::accent, Design::C::play);
     g.setColour (text);
-    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-    g.drawText ("FRACTALKEYS", header.getX() + 54, header.getY() + 12, 150, 26, juce::Justification::centredLeft);
-    g.setColour (dim);
-    g.setFont (juce::FontOptions (10.5f));
-    g.drawText (U ("by Fractaluc · Hitech / Psy"), header.getX() + 55, header.getY() + 36, 150, 14, juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)).withExtraKerningFactor (0.03f));
+    g.drawText ("FRACTALKEYS", header.getX() + 56, header.getY() + 11, 160, 26, juce::Justification::centredLeft);
+    {
+        g.setFont (juce::Font (juce::FontOptions (10.0f)));
+        g.setColour (dim);
+        g.drawText ("by", header.getX() + 57, header.getY() + 35, 16, 14, juce::Justification::centredLeft);
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)).withExtraKerningFactor (0.22f));
+        g.setColour (Design::C::play);
+        g.drawText ("FRACTALUC", header.getX() + 72, header.getY() + 35, 140, 14, juce::Justification::centredLeft);
+    }
     // 17.12.: Versionsnummer + Mitschreib-Status (Klick = Ordner mit MIDI-Log.txt öffnen)
     {
         const auto& lg = proc.midiLog;

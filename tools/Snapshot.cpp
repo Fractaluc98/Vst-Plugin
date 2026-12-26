@@ -3866,6 +3866,24 @@ static int runNightShots (const juce::File& outDir, int skin)
         proc.playingChord = 1;
         nightShot (proc, outDir.getChildFile ("akkorde_" + juce::String (pg) + "_s" + juce::String (skin) + ".png"));
     }
+    if (skin == 0)
+    {   // Fractaluc-Zeichen groß, auf dunklem Grund, mit Schriftzug (zum Ansehen)
+        juce::Image img (juce::Image::ARGB, 900, 420, true);
+        juce::Graphics g (img);
+        g.fillAll (juce::Colour (0xff0a0c12));
+        ornaments::logo (g, { 210.0f, 210.0f }, 130.0f, Design::C::accent, Design::C::play);
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::Font (juce::FontOptions (64.0f, juce::Font::bold)).withExtraKerningFactor (0.03f));
+        g.drawText ("FRACTALKEYS", 420, 130, 470, 70, juce::Justification::centredLeft);
+        g.setColour (juce::Colour (0xff9fb0c6)); g.setFont (juce::Font (juce::FontOptions (26.0f)));
+        g.drawText ("by", 424, 214, 40, 32, juce::Justification::centredLeft);
+        g.setColour (Design::C::play); g.setFont (juce::Font (juce::FontOptions (28.0f, juce::Font::bold)).withExtraKerningFactor (0.22f));
+        g.drawText ("FRACTALUC", 464, 214, 420, 32, juce::Justification::centredLeft);
+        auto f = outDir.getChildFile ("logo_fractaluc.png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+    }
     // GENERATOR: Lead mit Tonhöhen-Kurve, Zauberwürfel offen und verdreht, Bassline
     for (int v = 0; v < 4; ++v)
     {

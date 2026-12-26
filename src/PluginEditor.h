@@ -1025,6 +1025,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     juce::Rectangle<int> panelChords, panelArp, panelPattern, panelGen, header;
+    juce::Image ornamentImage;   // 26.12.: Muster des Skins als Bild (Blackwork, Heilige Geometrie, Labyrinth, Schamane)
+    int ornamentKind = 0;
     juce::Rectangle<int> arpPanels[5];
     fk::StepComboBox arpBankBox;
     juce::TextButton arpBankPrev { "<" }, arpBankNext { ">" };

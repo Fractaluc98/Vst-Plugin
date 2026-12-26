@@ -110,8 +110,13 @@ public:
     psy::xyz::Settings xyzSettings() const;
     psy::xyz::Route xyzRoute() const;                 // Bahn durch die eingesammelten Sterne (GUI-Thread)
     void setXyzRoute (const psy::xyz::Route& r);      // GUI-Thread; wird im Projekt gespeichert
+    psy::xyz::Recording xyzRecording() const;         // 26.12.: aufgenommene Mausbewegung (GUI-Thread)
+    void setXyzRecording (const psy::xyz::Recording& r);
+    void loadXyzRecFromState();
+    std::atomic<int> xyzRecVersion { 0 };             // zählt bei jeder neuen Aufnahme (Anzeige holt sie dann neu)
+    std::atomic<double> xyzUiBeat { 0.0 };            // Anzeige: Song-Position des Pads (für „Überblenden im Takt“)
     std::atomic<float> xyzUiX { 0.5f }, xyzUiY { 0.5f }, xyzUiZ { 0.5f }, xyzUiPhase { 0.0f };   // Anzeige: wo der Punkt gerade ist
-    std::array<std::atomic<int>, 3> xyzUiCc {};       // Anzeige: zuletzt gesendeter CC-Wert (-1 = nichts; im Konstruktor gesetzt)
+    std::array<std::atomic<int>, 9> xyzUiCc {};       // Anzeige: zuletzt gesendeter CC-Wert (-1 = nichts; im Konstruktor gesetzt)
     double tempoForUi() const { return lastBpm.load(); }   // zuletzt bekanntes Songtempo (für die Vorschau im Pad)
     std::atomic<int> xyzLearnAxis { -1 };             // MIDI-Learn-Hilfe: nur diese Achse (0..2) sendet und wandert langsam; -1 = normal
     void syncFollowRoot();
@@ -605,10 +610,13 @@ private:
     psy::xyz::Route xyzRouteShared;                   // unter xyzLock
     std::atomic<bool> xyzRouteDirty { true };
     psy::xyz::RouteCurve xyzCurve;                    // nur Audio-Thread
+    psy::xyz::Recording xyzRecShared;                 // unter xyzLock (26.12.)
+    psy::xyz::Recording xyzRec;                       // nur Audio-Thread
+    std::atomic<bool> xyzRecDirty { true };
     std::array<float, 3> xyzSmooth { { 0.5f, 0.5f, 0.5f } };
     bool xyzSmoothInit = false, xyzWasOn = false;
     double xyzLearnPos = 0.0;
-    std::array<int, 3> xyzLastVal { { -1, -1, -1 } }, xyzLastNum { { -1, -1, -1 } };
+    std::array<int, 9> xyzLastVal { { -1, -1, -1, -1, -1, -1, -1, -1, -1 } }, xyzLastNum { { -1, -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // ---- Live-Zustand (nur Audio-Thread) ----
     struct HeldKey { int inNote; int degree; float velocity; bool mapped; };

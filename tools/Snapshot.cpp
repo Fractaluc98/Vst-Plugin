@@ -1516,6 +1516,63 @@ static int runMidiTests()
                 check (p3->xyzRoute() == rt && p3->param ("xyzMode") == psy::xyz::Sterne && p3->flag ("xyzOn"), "XYZ-PAD: Bahn, Bewegung und An/Aus werden im Projekt gespeichert");
                 p3->setPlayHead (nullptr); pp->setPlayHead (nullptr);
             }
+            {   // 26.12.: mehrere Ziele pro Achse mit Stärke und Richtung
+                TestPlayHead ph; auto pp = make (ph); setFloat (*pp, "xyzOn", 1.0f);
+                pp->setParamIndex ("xyzCcX2", 74); setFloat (*pp, "xyzAmtX2", -1.0f);
+                pp->setParamIndex ("xyzCcX3", 75); setFloat (*pp, "xyzAmtX3", 0.5f);
+                CcRun r { *pp, ph, {}, {}, {} };
+                r.run (400);
+                bool mirror = r.cc[20].size() == r.cc[74].size() && ! r.cc[20].empty();
+                for (size_t i = 0; mirror && i < r.cc[20].size(); ++i) mirror = std::abs (r.cc[74][i] - (127 - r.cc[20][i])) <= 1;
+                check (mirror, "XYZ-PAD Ziele: zweites Ziel mit -100 % läuft genau umgekehrt zum ersten");
+                check (r.lo (75) >= 30 && r.lo (75) <= 33 && r.hi (75) >= 94 && r.hi (75) <= 97, "XYZ-PAD Ziele: drittes Ziel mit 50 % läuft den halben Weg um die Mitte (ca. 32..95)");
+                check (r.lo (20) <= 1 && r.hi (20) >= 126 && r.cc[76].empty(), "XYZ-PAD Ziele: das erste Ziel bleibt wie bisher, nicht eingestellte Ziele senden nichts");
+                setFloat (*pp, "xyzAmtX", 0.25f);
+                r.cc.clear(); r.run (400);
+                check (r.lo (20) >= 46 && r.hi (20) <= 81 && r.hi (20) - r.lo (20) >= 28, "XYZ-PAD Ziele: Stärke 25 % am ersten Ziel = kleiner Bereich um die Mitte");
+                pp->setPlayHead (nullptr);
+            }
+            {   // 26.12.: neue Formen an die Song-Position gebunden, gekippt, überblendet
+                TestPlayHead ph; auto pp = make (ph); setFloat (*pp, "xyzOn", 1.0f);
+                pp->setParamIndex ("xyzMode", psy::xyz::Torus); setFloat (*pp, "xyzShape", 1.0f / 7.0f); setFloat (*pp, "xyzZMove", 1.0f);
+                CcRun r { *pp, ph, {}, {}, {} };
+                r.run (188);
+                const auto x1 = r.cc[20], z1 = r.cc[22];
+                TestPlayHead ph2; auto p2 = make (ph2); setFloat (*p2, "xyzOn", 1.0f);
+                p2->setParamIndex ("xyzMode", psy::xyz::Torus); setFloat (*p2, "xyzShape", 1.0f / 7.0f); setFloat (*p2, "xyzZMove", 1.0f);
+                ph2.samples = 4 * 96000;
+                CcRun r2 { *p2, ph2, {}, {}, {} };
+                r2.run (188);
+                check (! x1.empty() && x1 == r2.cc[20] && z1 == r2.cc[22] && r.hi (22) >= 126 && r.lo (22) <= 1, "XYZ-PAD TORUS: Z nutzt die ganze Tiefe, vier Takte später exakt dieselben Werte");
+                setFloat (*pp, "xyzTilt", 1.0f);
+                r.cc.clear(); ph.samples = 0; r.run (188);
+                check (r.cc[21].size() > 20 && r.hi (21) >= 126 && r.lo (21) <= 1, "XYZ-PAD Kippen: die Tiefe des Torus liegt jetzt auf Y (ganzer Bereich)");
+                setFloat (*pp, "xyzTilt", 0.0f); setFloat (*pp, "xyzMorph", 1.0f); pp->setParamIndex ("xyzMode2", psy::xyz::Kreis); setFloat (*pp, "xyzZMove", 0.5f);
+                r.cc.clear(); ph.samples = 0; r.run (188);
+                TestPlayHead ph4; auto p4 = make (ph4); setFloat (*p4, "xyzOn", 1.0f); setFloat (*p4, "xyzShape", 1.0f / 7.0f);
+                CcRun r4 { *p4, ph4, {}, {}, {} };
+                r4.run (188);
+                check (! r.cc[20].empty() && r.cc[20] == r4.cc[20] && r.cc[21] == r4.cc[21], "XYZ-PAD Überblenden 100 %: genau die zweite Form (Kreis)");
+                p2->setPlayHead (nullptr); p4->setPlayHead (nullptr); pp->setPlayHead (nullptr);
+            }
+            {   // 26.12.: Aufnahme – eigene Bewegung als Loop, im Projekt gespeichert
+                TestPlayHead ph; auto pp = make (ph); setFloat (*pp, "xyzOn", 1.0f);
+                std::vector<psy::xyz::RecSample> in;
+                for (int i = 0; i <= 100; ++i) { const float t = (float) i / 100.0f; in.push_back ({ 4.0 * t, { 0.1f + 0.8f * t, 0.5f, 0.2f + 0.6f * t } }); }
+                const auto rec = psy::xyz::buildRecording (in.data(), (int) in.size(), 4.0);
+                pp->setXyzRecording (rec);
+                pp->setParamIndex ("xyzMode", psy::xyz::Aufnahme); setFloat (*pp, "xyzSize", 0.8f); setFloat (*pp, "xyzZMove", 0.5f);
+                CcRun r { *pp, ph, {}, {}, {} };
+                r.run (1);
+                check (! r.cc[20].empty() && std::abs (r.cc[20].front() - 13) <= 2 && std::abs (r.cc[22].front() - 25) <= 2, "XYZ-PAD AUFNAHME: startet am Anfang der Aufnahme (X ca. 13, Z ca. 25)");
+                r.run (165);
+                check (r.hi (20) >= 95 && r.hi (22) >= 88 && r.cc[21].size() <= 2, "XYZ-PAD AUFNAHME: X und Z laufen wie aufgenommen, Y bleibt stehen");
+                juce::MemoryBlock mb; pp->getStateInformation (mb);
+                TestPlayHead ph3; auto p3 = make (ph3);
+                p3->setStateInformation (mb.getData(), (int) mb.getSize());
+                check (p3->xyzRecording() == rec && p3->param ("xyzMode") == psy::xyz::Aufnahme, "XYZ-PAD AUFNAHME: wird im Projekt gespeichert und geladen");
+                p3->setPlayHead (nullptr); pp->setPlayHead (nullptr);
+            }
         }
         {   // 17.12.: ARP außerhalb von KOSMOS spielt die Akkordtöne (vorher Muster „Stern“: Quarten-Kette durch alle 12 Töne)
             for (int chordsMod = 0; chordsMod <= 1; ++chordsMod)
@@ -3681,6 +3738,48 @@ static int runNightShots (const juce::File& outDir, int skin)
         if (pg == 2) proc.apvts.state.setProperty ("chordStyle", 0, nullptr);
         proc.playingChord = 1;
         nightShot (proc, outDir.getChildFile ("akkorde_" + juce::String (pg) + "_s" + juce::String (skin) + ".png"));
+    }
+    // XYZ-PAD: neue Formen, gekippt, Überblenden, Zen-Garten
+    struct XyzShot { const char* name; int mode; float shape, tilt, turn, morph; int mode2, world; float z; };
+    const XyzShot xs[] = { { "torus", psy::xyz::Torus, 1.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "torus_gekippt", psy::xyz::Torus, 4.0f / 7.0f, 0.6f, 0.3f, 0.0f, 1, 0, 0.5f },
+                           { "blume", psy::xyz::Blume, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.8f },
+                           { "stern", psy::xyz::Stern, 4.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.2f },
+                           { "morph", psy::xyz::Torus, 1.0f / 7.0f, 0.0f, 0.0f, 0.5f, psy::xyz::Blume, 0, 0.5f },
+                           { "zen_blume", psy::xyz::Blume, 0.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.6f },
+                           { "zen_spirale", psy::xyz::Spirale, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.9f } };
+    for (const auto& x : xs)
+    {
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", 0);
+        proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+        proc.apvts.state.setProperty ("xyzWorld", x.world, nullptr);
+        setFloat (proc, "xyzOn", 1.0f);
+        proc.setParamIndex ("xyzMode", x.mode);
+        proc.setParamIndex ("xyzMode2", x.mode2);
+        setFloat (proc, "xyzShape", x.shape); setFloat (proc, "xyzTilt", x.tilt); setFloat (proc, "xyzTurn", x.turn); setFloat (proc, "xyzMorph", x.morph);
+        setFloat (proc, "xyzSize", 0.9f); setFloat (proc, "xyzZMove", 0.8f); setFloat (proc, "xyzZ", x.z);
+        proc.setParamIndex ("xyzRate", 3);
+        proc.setParamIndex ("xyzCcX2", 74); setFloat (proc, "xyzAmtX2", -0.3f);
+        TestPlayHead ph; ph.bpm = 145.0; proc.setPlayHead (&ph);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        if (auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad")))
+            for (int t = 0; t < 110; ++t)
+            {
+                juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+                for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+                view->advance (0.032f);
+            }
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        auto f = outDir.getChildFile (juce::String ("xyz_") + x.name + "_s" + juce::String (skin) + ".png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+        proc.setPlayHead (nullptr);
+        ed.reset();
     }
     return 0;
 }

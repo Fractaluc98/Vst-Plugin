@@ -5,6 +5,9 @@
 // die drei Achsen mit CC-Nummer und „LERNEN“ (nur diese Achse sendet – für MIDI-Learn im Synth).
 // STERNE: Kugel wegschleudern, Sterne einsammeln – die eingesammelten Sterne werden in ihrer Reihenfolge zur Bahn.
 // Kern: src/core/XyzPad.h (Test tests/xyzpad_test.cpp). Die Seite liegt über dem aktiven Modul, das Pattern spielt weiter.
+// 26.12.2026: neue Formen (Torus, Blume, Stern, Spirale), Kippen/Drehen im Raum, Überblenden zur zweiten Form, eigene
+// Bewegung aufnehmen, je Achse drei Ziele mit Stärke und Richtung, Z als großer leuchtender Kreis, zweite Welt „Zen-Garten“.
+// Zeichnen sparsamer: Hintergrund und Bahn liegen als Bilder vor, neu gezeichnet wird nur das Pad und nur, wenn sich etwas bewegt.
 #include "PluginProcessor.h"
 #include "Design.h"
 #include "ParamTag.h"
@@ -37,6 +40,11 @@ public:
         modeBtn[2].setTooltip (U ("LISSAJOUS: Schleifen aus zwei Schwingungen. „Form“ wählt das Verhältnis (1:2, 2:3, 3:4 …)."));
         modeBtn[3].setTooltip (U ("PLANET: ein Planet mit Mond – es entstehen Rosetten. „Form“ wählt die Zahl der Blätter."));
         modeBtn[4].setTooltip (U ("STERNE: Kugel wegschleudern und Sterne einsammeln. Die eingesammelten Sterne werden deine Bahn."));
+        modeBtn[5].setTooltip (U ("TORUS: der Punkt wickelt sich um einen Ring. Vorn kommt er auf dich zu (Z groß), hinten taucht er weg. „Form“ wählt die Wicklungen."));
+        modeBtn[6].setTooltip (U ("BLUME des Lebens: Kreise, die alle durch die Mitte gehen. In der Mitte atmet Z auf. „Form“ wählt die Zahl der Blätter."));
+        modeBtn[7].setTooltip (U ("STERN: Pentagramm, Dreieck, Quadrat, Sieben-, Acht- und Zwölfstern. Gerade Kanten, Z pulst an jeder Ecke."));
+        modeBtn[8].setTooltip (U ("SPIRALE: aus der Mitte hinaus und wieder hinein. „Form“ wählt die Zahl der Windungen."));
+        modeBtn[9].setTooltip (U ("AUFNAHME: spielt deine eigene Bewegung als Loop. Erst unten AUFNEHMEN drücken und im Pad ziehen."));
 
         addKnob ("xyzSize", U ("Größe"));
         addKnob ("xyzShape", U ("Form"));
@@ -46,6 +54,28 @@ public:
             knobs[id].s->textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
         knobs["xyzShape"].s->textFromValueFunction = [this] (double v) { return shapeText ((float) v); };
         for (auto& [id, k] : knobs) k.s->updateText();
+
+        // 26.12.: Raum und Überblenden – kleine Balken und zwei Auswahlfelder
+        struct BarDef { juce::Slider* s; const char* id; };
+        for (auto d : { BarDef { &tiltBar, "xyzTilt" }, BarDef { &turnBar, "xyzTurn" }, BarDef { &morphBar, "xyzMorph" } })
+        {
+            d.s->setSliderStyle (juce::Slider::LinearBar);
+            d.s->setMouseDragSensitivity (220);
+            barAtts.push_back (fkAttach<APVTS::SliderAttachment> (proc.apvts, d.id, *d.s));
+            if (const char* t = fk::tooltipFor (d.id)) d.s->setTooltip (U (t));
+            addAndMakeVisible (*d.s);
+        }
+        tiltBar.textFromValueFunction = turnBar.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 90.0)) + juce::String::fromUTF8 ("°"); };
+        morphBar.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+        for (auto* b : { &tiltBar, &turnBar, &morphBar }) b->updateText();
+        if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter ("xyzMode2")))
+            for (int i = 0; i < ch->choices.size(); ++i) mode2Box.addItem (U (psy::xyz::modeName (i)), i + 1);
+        mode2Att = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "xyzMode2", mode2Box);
+        if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter ("xyzMorphRate"))) morphRateBox.addItemList (ch->choices, 1);
+        morphRateAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "xyzMorphRate", morphRateBox);
+        if (const char* t = fk::tooltipFor ("xyzMode2")) mode2Box.setTooltip (U (t));
+        if (const char* t = fk::tooltipFor ("xyzMorphRate")) morphRateBox.setTooltip (U (t));
+        addAndMakeVisible (mode2Box); addAndMakeVisible (morphRateBox);
 
         if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter ("xyzRate"))) rateBox.addItemList (ch->choices, 1);
         rateAtt = fkAttach<APVTS::ComboBoxAttachment> (proc.apvts, "xyzRate", rateBox);
@@ -76,6 +106,32 @@ public:
             if (const char* t = fk::tooltipFor (centreIds[i])) a.centre.setTooltip (U (t));
             if (const char* t = fk::tooltipFor (ccIds[i])) a.cc.setTooltip (U (t));
             addAndMakeVisible (a.centre); addAndMakeVisible (a.cc); addAndMakeVisible (a.learn);
+            // 26.12.: Ziel 2 und 3 (CC-Nummer) und die Stärke aller drei Ziele (-100 … +100 %, negativ = umgekehrt)
+            static const char* axName[3] = { "X", "Y", "Z" };
+            for (int t = 0; t < 3; ++t)
+            {
+                const juce::String sfx = t == 0 ? juce::String() : juce::String (t + 1);
+                auto& am = a.amt[(size_t) t];
+                am.setSliderStyle (juce::Slider::LinearBar);
+                am.setMouseDragSensitivity (260);
+                a.amtAtt[(size_t) t] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, juce::String ("xyzAmt") + axName[i] + sfx, am);
+                am.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+                am.valueFromTextFunction = [] (const juce::String& tx) { return tx.retainCharacters ("-0123456789").getDoubleValue() / 100.0; };
+                am.updateText();
+                am.setTooltip (U ("Stärke dieses Ziels: 100 % = voller Weg, 50 % = halber Weg um die Mitte, negativ = umgekehrte Richtung. Doppelklick = 100 %."));
+                am.setDoubleClickReturnValue (true, 1.0);
+                addAndMakeVisible (am);
+                if (t == 0) continue;
+                auto& c2 = a.ccMore[(size_t) (t - 1)];
+                c2.setSliderStyle (juce::Slider::LinearBar);
+                c2.setMouseDragSensitivity (320);
+                a.ccMoreAtt[(size_t) (t - 1)] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, juce::String ("xyzCc") + axName[i] + sfx, c2);
+                c2.textFromValueFunction = [] (double v) { const int n = (int) std::lround (v); return n <= 0 ? juce::String ("aus") : "CC " + juce::String (n); };
+                c2.valueFromTextFunction = [] (const juce::String& tx) { return (double) tx.retainCharacters ("0123456789").getIntValue(); };
+                c2.updateText();
+                c2.setTooltip (U ("Weiteres Ziel dieser Achse: zweite CC-Nummer für einen anderen Regler im Synth. „aus“ = nicht benutzt."));
+                addAndMakeVisible (c2);
+            }
         }
 
         newStars.setButtonText (U ("✦  NEUE STERNE"));
@@ -87,7 +143,17 @@ public:
         surprise.setButtonText (U ("🎲  ÜBERRASCH MICH"));
         surprise.setTooltip (U ("Würfelt eine neue Bewegung: Art, Form und Größe."));
         surprise.onClick = [this] { surpriseMe(); };
-        for (auto* b : { &newStars, &clearRoute, &surprise }) addAndMakeVisible (*b);
+        recBtn.setButtonText (U ("●  AUFNEHMEN"));
+        recBtn.setTooltip (U ("Eigene Bewegung aufnehmen: drücken, dann im Pad ziehen (Mausrad = Z). Loslassen = fertig, sie läuft als Loop im Takt."));
+        recBtn.onClick = [this] { armRecording (! recArmed); };
+        worldBtn.setTooltip (U ("Welt des Pads umschalten: Galaxie oder Zen-Garten mit Koi-Teich. Ändert nur das Bild, nicht die Bewegung."));
+        worldBtn.onClick = [this] { setWorld (world == 0 ? 1 : 0); };
+        helpBtn.setButtonText (U ("?  SERUM"));
+        helpBtn.setTooltip (U ("Zeigt in drei Schritten, wie die Achsen in Serum ankommen."));
+        helpBtn.onClick = [this] { helpOpen = ! helpOpen; repaint(); };
+        for (auto* b : { &newStars, &clearRoute, &surprise, &recBtn, &worldBtn, &helpBtn }) addAndMakeVisible (*b);
+        world = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("xyzWorld", 0));
+        refreshWorldButton();
 
         for (auto& [id, k] : knobs) if (const char* t = fk::tooltipFor (id.toStdString())) k.s->setTooltip (U (t));
         if (const char* t = fk::tooltipFor ("xyzRate")) rateBox.setTooltip (U (t));
@@ -95,6 +161,8 @@ public:
 
         route = proc.xyzRoute();
         curve.build (route);
+        rec = proc.xyzRecording(); recVersionSeen = proc.xyzRecVersion.load();
+        recSamples.reserve (4096);
         seed = (uint32_t) (int) proc.apvts.state.getProperty ("xyzSeed", 7);
         newField (false);
         lastTick = juce::Time::getMillisecondCounterHiRes();
@@ -122,57 +190,88 @@ public:
 
         onSwitch.setBounds (padPanel.getRight() - 150, padPanel.getY() + 3, 138, 24);
 
-        movePanel = r.removeFromTop (30 + 8 + 28 + 10 + 86 + 10);
+        movePanel = r.removeFromTop (30 + 8 + 28 + 4 + 28 + 8 + 80 + 6 + 42 + 8);
         r.removeFromTop (8);
-        axisPanel = r.removeFromTop (30 + 8 + 3 * 34 + 6);
+        axisPanel = r.removeFromTop (30 + 8 + 3 * 56 - 2);
         r.removeFromTop (8);
-        starPanel = r.removeFromTop (30 + 8 + 30 + 10 + 44);
-        r.removeFromTop (8);
-        helpPanel = r;
+        starPanel = r;
+        helpPanel = {};
 
         {
             auto c = movePanel.reduced (12, 0).withTrimmedTop (30 + 8);
-            auto row = c.removeFromTop (28);
-            const int w = (row.getWidth() - 4 * 4) / 5;
-            for (int i = 0; i < psy::xyz::numModes; ++i) { modeBtn[(size_t) i].setBounds (i == 4 ? row : row.removeFromLeft (w)); row.removeFromLeft (4); }
-            c.removeFromTop (10);
-            auto krow = c.removeFromTop (86);
-            auto rate = krow.removeFromLeft (128);
+            for (int rowNo = 0; rowNo < 2; ++rowNo)
+            {
+                auto row = c.removeFromTop (28);
+                const int w = (row.getWidth() - 4 * 4) / 5;
+                for (int i = 0; i < 5; ++i) { modeBtn[(size_t) (rowNo * 5 + i)].setBounds (i == 4 ? row : row.removeFromLeft (w)); row.removeFromLeft (4); }
+                c.removeFromTop (rowNo == 0 ? 4 : 8);
+            }
+            auto krow = c.removeFromTop (80);
+            auto rate = krow.removeFromLeft (118);
             rateLabel.setBounds (rate.removeFromTop (16));
-            rate.removeFromTop (12);
+            rate.removeFromTop (10);
             rateBox.setBounds (rate.removeFromTop (26));
-            krow.removeFromLeft (8);
+            krow.removeFromLeft (6);
             const int kw = krow.getWidth() / 4;
             for (auto* id : { "xyzSize", "xyzShape", "xyzZMove", "xyzGlide" }) placeKnob (id, krow.removeFromLeft (kw));
+            c.removeFromTop (6);
+            auto mrow = c.removeFromTop (42);
+            const int gap = 6, cw = (mrow.getWidth() - 4 * gap) / 5;
+            juce::Component* cells[5] = { &tiltBar, &turnBar, &mode2Box, &morphBar, &morphRateBox };
+            for (int i = 0; i < 5; ++i)
+            {
+                auto cell = i == 4 ? mrow : mrow.removeFromLeft (cw);
+                mrow.removeFromLeft (gap);
+                miniLabel[(size_t) i] = cell.removeFromTop (15);
+                cells[i]->setBounds (cell.withHeight (24));
+            }
         }
         {
             auto c = axisPanel.reduced (12, 0).withTrimmedTop (30 + 8);
             for (int i = 0; i < 3; ++i)
             {
-                auto row = c.removeFromTop (30);
-                c.removeFromTop (4);
+                auto row = c.removeFromTop (26);
+                c.removeFromTop (2);
+                auto row2 = c.removeFromTop (22);
+                c.removeFromTop (6);
                 auto& a = axis[(size_t) i];
                 a.chip = row.removeFromLeft (26);
                 row.removeFromLeft (6);
-                a.learn.setBounds (row.removeFromRight (64).reduced (0, 3));
-                row.removeFromRight (6);
-                a.cc.setBounds (row.removeFromRight (64).reduced (0, 3));
+                a.learn.setBounds (row.removeFromRight (64).reduced (0, 1));
                 row.removeFromRight (8);
-                a.meter = row.removeFromRight (92).reduced (0, 9);
+                a.meter = row.removeFromRight (104).reduced (0, 7);
                 row.removeFromRight (8);
-                a.centre.setBounds (row.reduced (0, 3));
+                a.centre.setBounds (row.reduced (0, 1));
+                // Zeile 2: drei Ziele, je CC-Nummer + Stärke
+                a.targetLabel = row2.removeFromLeft (32);
+                const int tg = 8, tw = (row2.getWidth() - 2 * tg) / 3;
+                for (int t = 0; t < 3; ++t)
+                {
+                    auto cell = t == 2 ? row2 : row2.removeFromLeft (tw);
+                    row2.removeFromLeft (tg);
+                    auto ccR = cell.removeFromLeft (cell.getWidth() * 54 / 100);
+                    cell.removeFromLeft (2);
+                    (t == 0 ? a.cc : a.ccMore[(size_t) (t - 1)]).setBounds (ccR);
+                    a.amt[(size_t) t].setBounds (cell);
+                }
             }
         }
         {
             auto c = starPanel.reduced (12, 0).withTrimmedTop (30 + 8);
-            auto row = c.removeFromTop (30);
+            auto row = c.removeFromTop (28);
             const int w = (row.getWidth() - 16) / 3;
             newStars.setBounds (row.removeFromLeft (w)); row.removeFromLeft (8);
             clearRoute.setBounds (row.removeFromLeft (w)); row.removeFromLeft (8);
             surprise.setBounds (row);
-            c.removeFromTop (8);
-            starText = c;
+            c.removeFromTop (6);
+            row = c.removeFromTop (28);
+            recBtn.setBounds (row.removeFromLeft (w)); row.removeFromLeft (8);
+            worldBtn.setBounds (row.removeFromLeft (w)); row.removeFromLeft (8);
+            helpBtn.setBounds (row);
+            c.removeFromTop (6);
+            starText = c.withTrimmedBottom (6);
         }
+        pathImage = {};
         pathDirty = true;
     }
 
@@ -182,10 +281,9 @@ public:
         using namespace Design;
         g.fillAll (C::bg);
         section (g, padPanel, U ("XYZ-PAD  ·  DREI ACHSEN FÜR DEINEN SYNTH"));
-        section (g, movePanel, U ("BEWEGUNG"));
-        section (g, axisPanel, U ("ACHSEN  →  MIDI-CC"));
-        section (g, starPanel, U ("STERNE & WÜRFEL"));
-        section (g, helpPanel, U ("SO KOMMT ES IN SERUM AN"));
+        section (g, movePanel, U ("BEWEGUNG  ·  FORM IM RAUM"));
+        section (g, axisPanel, U ("ACHSEN  →  MIDI-CC  (BIS ZU DREI ZIELE JE ACHSE)"));
+        section (g, starPanel, U ("STERNE · AUFNAHME · WELT"));
 
         drawPad (g);
         drawZBar (g);
@@ -195,29 +293,23 @@ public:
         g.setFont (T::font (T::caption));
         g.drawFittedText (padHint(), padPanel.withTop (padPanel.getBottom() - 22).reduced (12, 0), juce::Justification::centred, 1);
 
+        static const char* ml[5] = { "Kippen", "Drehen", "Form 2", "Überblenden", "im Takt" };
+        g.setColour (C::textDim);
+        g.setFont (T::font (T::label));
+        for (int i = 0; i < 5; ++i) g.drawText (U (ml[i]), miniLabel[(size_t) i], juce::Justification::centredLeft);
+
         g.setColour (C::textDim);
         g.setFont (T::font (T::body));
-        g.drawFittedText (starLine(), starText, juce::Justification::topLeft, 2);
-
-        auto h = helpPanel.reduced (12, 0).withTrimmedTop (30 + 8).withTrimmedBottom (8);
-        g.setFont (T::font (T::body));
-        static const char* steps[] = {
-            "1.  XYZ-Pad einschalten (oben am Pad). Die Noten und die drei CCs laufen über dieselbe MIDI-Spur.",
-            "2.  In Serum: Rechtsklick auf einen Regler (z. B. WT POS) → „MIDI Learn“.",
-            "3.  Hier bei der Achse auf LERNEN klicken – nur diese Achse sendet. Fertig, nächste Achse.",
-            "Mittelpunkt + Größe = in welchem Bereich sich der Regler im Synth bewegt." };
-        for (int i = 0; i < 4 && h.getHeight() >= 18; ++i)
-        {
-            g.setColour (i == 3 ? C::textMute : C::textDim);
-            g.drawFittedText (U (steps[i]), h.removeFromTop (i == 3 ? 30 : 34), juce::Justification::topLeft, 2);
-        }
+        g.drawFittedText (starLine(), starText, juce::Justification::topLeft, 3);
     }
 
     // ---- Pad bedienen ----
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (helpOpen) { helpOpen = false; repaint(); return; }
         if (! pad.contains (e.position)) return;
         dragging = true;
+        if (recArmed) { startRecording (e.position); return; }
         if (mode() == psy::xyz::Sterne)
         {
             aiming = true;
@@ -233,11 +325,13 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (! dragging) return;
-        if (aiming) { aimTo = toNorm (e.position); repaint (padPanel); }
+        if (aiming) { aimTo = toNorm (e.position); repaintPad(); }
         else movePointTo (e.position);
+        if (recording) pushRecSample();
     }
     void mouseUp (const juce::MouseEvent&) override
     {
+        if (recording) { dragging = false; endGesture(); finishRecording(); return; }
         if (aiming)
         {
             const auto v = aimVelocity();
@@ -252,7 +346,7 @@ public:
         }
         dragging = false;
         endGesture();
-        repaint (padPanel);
+        repaintPad();
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -283,7 +377,11 @@ private:
         juce::Slider centre, cc;
         juce::TextButton learn;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> centreAtt, ccAtt;
-        juce::Rectangle<int> chip, meter;
+        juce::Rectangle<int> chip, meter, targetLabel;
+        std::array<juce::Slider, 2> ccMore;      // Ziel 2 und 3: CC-Nummer
+        std::array<juce::Slider, 3> amt;         // Stärke der Ziele 1–3
+        std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 2> ccMoreAtt;
+        std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 3> amtAtt;
     };
     std::array<Axis, 3> axis;
     std::array<juce::TextButton, psy::xyz::numModes> modeBtn;
@@ -292,12 +390,32 @@ private:
     juce::ComboBox rateBox;
     juce::Label rateLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAtt;
-    juce::TextButton newStars, clearRoute, surprise;
+    juce::TextButton newStars, clearRoute, surprise, recBtn, worldBtn, helpBtn;
+    juce::Slider tiltBar, turnBar, morphBar;
+    juce::ComboBox mode2Box, morphRateBox;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> barAtts;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> mode2Att, morphRateAtt;
+    std::array<juce::Rectangle<int>, 5> miniLabel;
 
     juce::Rectangle<int> padPanel, movePanel, axisPanel, starPanel, helpPanel, starText;
     juce::Rectangle<float> pad, zBar;
-    juce::Image bgImage;
-    int bgSkinHash = 0;
+    juce::Image bgImage, pathImage;
+    int bgSkinHash = 0, bgWorld = -1;
+    int world = 0;                          // 0 = Galaxie, 1 = Zen-Garten (nur das Bild)
+    bool helpOpen = false;
+
+    // Aufnahme der eigenen Bewegung
+    psy::xyz::Recording rec;
+    int recVersionSeen = -1;
+    bool recArmed = false, recording = false;
+    int recPrevMode = psy::xyz::Hand;
+    double recStartMs = 0.0;
+    std::vector<psy::xyz::RecSample> recSamples;
+
+    // sparsames Neuzeichnen
+    psy::xyz::P3 lastDrawn { -1.0f, -1.0f, -1.0f };
+    int quietTicks = 0, slowTick = 0;
+    std::array<int, 9> lastCcShown { { -2, -2, -2, -2, -2, -2, -2, -2, -2 } };
 
     // Zustand der Anzeige
     psy::xyz::Route route;
@@ -305,13 +423,13 @@ private:
     psy::xyz::Game game;
     uint32_t seed = 7;
     psy::xyz::P3 shown;                     // wo der Punkt gerade gezeichnet wird
-    double previewBeat = 0.0, lastTick = 0.0;
+    double previewBeat = 0.0, lastTick = 0.0, shownBeat = 0.0;
     float twinkle = 0.0f;
     bool dragging = false, aiming = false, gesture = false;
     psy::xyz::P3 aimFrom; psy::xyz::Pt aimTo;
     int learnAxis = -1; double learnUntil = 0.0;
 
-    static constexpr int trailMax = 60;
+    static constexpr int trailMax = 44;   // 26.12.: kürzerer Schweif, weniger Staub pro Stück (CPU)
     std::array<psy::xyz::P3, trailMax> trail {};
     int trailN = 0;
     static constexpr int ballTrailMax = 28;
@@ -321,7 +439,7 @@ private:
     std::array<Burst, 6> bursts {};
     int burstNext = 0;
 
-    juce::Path motionPath;
+    std::vector<psy::xyz::P3> pathPts;
     bool pathDirty = true;
     uint64_t pathHash = 0;
 
@@ -368,6 +486,14 @@ private:
             case psy::xyz::Kreis:     return v < 0.02f ? U ("Kreis") : U ("Ellipse ") + juce::String (juce::roundToInt (v * 100.0f)) + " %";
             case psy::xyz::Lissajous: { const auto q = psy::xyz::lissajousRatio (v); return juce::String (q.a) + " : " + juce::String (q.b); }
             case psy::xyz::Planet:    { const int k = psy::xyz::planetMoon (v); return juce::String (std::abs (k - 1)) + (k < 0 ? U (" Schleifen") : U (" Blätter")); }
+            case psy::xyz::Torus:     { const auto q = psy::xyz::torusKnot (v); return juce::String (q.a) + U (" × ") + juce::String (q.b); }
+            case psy::xyz::Blume:     return juce::String (psy::xyz::flowerPetals (v)) + U (" Blätter");
+            case psy::xyz::Stern:
+            {
+                const auto q = psy::xyz::starPolygon (v);
+                return q.b == 1 ? (q.a == 3 ? U ("Dreieck") : q.a == 4 ? U ("Quadrat") : U ("Sechseck")) : q.a == 5 ? U ("Pentagramm") : juce::String (q.a) + U ("-Stern");
+            }
+            case psy::xyz::Spirale:   return juce::String (psy::xyz::spiralTurns (v)) + U (" Windungen");
             default:                  return U ("–");
         }
     }
@@ -378,13 +504,20 @@ private:
             "KREIS: der Punkt kreist im Songtempo. Ziehen im Pad verschiebt den Mittelpunkt.",
             "LISSAJOUS: Schleifen – mit „Form“ das Verhältnis wählen.",
             "PLANET: Planet mit Mond – mit „Form“ die Zahl der Blätter wählen.",
-            "STERNE: im Pad ziehen und loslassen = Kugel schleudern. Eingesammelte Sterne werden deine Bahn." };
-        info (U (t[(size_t) juce::jlimit (0, 4, m)]));
+            "STERNE: im Pad ziehen und loslassen = Kugel schleudern. Eingesammelte Sterne werden deine Bahn.",
+            "TORUS: der Punkt wickelt sich um einen Ring – vorn groß, hinten klein. Mit „Kippen“ wandert die Bewegung auf eine andere Achse.",
+            "BLUME des Lebens: jedes Blatt führt durch die Mitte zurück – dort atmet Z auf. „Form“ = Zahl der Blätter.",
+            "STERN: gerade Kanten von Ecke zu Ecke, Z pulst an jeder Ecke. „Form“ wählt Pentagramm, Dreieck, Sieben-Stern …",
+            "SPIRALE: aus der Mitte hinaus und wieder hinein. „Form“ = Zahl der Windungen.",
+            "AUFNAHME: spielt deine eigene Bewegung als Loop. Noch keine? Unten AUFNEHMEN drücken und im Pad ziehen." };
+        info (U (t[(size_t) juce::jlimit (0, (int) psy::xyz::numModes - 1, m)]));
         for (auto& [id, k] : knobs) k.s->updateText();
         pathDirty = true;
     }
     juce::String padHint() const
     {
+        if (recording) return U ("AUFNAHME LÄUFT  ·  ziehen = X und Y  ·  Mausrad = Z  ·  loslassen = fertig");
+        if (recArmed) return U ("BEREIT: jetzt im Pad ziehen – die Bewegung wird aufgenommen und läuft danach als Loop");
         if (mode() == psy::xyz::Sterne) return U ("Ziehen und loslassen = Kugel schleudern  ·  Mausrad = Z  ·  jeder getroffene Stern kommt in die Bahn");
         if (mode() == psy::xyz::Hand) return U ("Ziehen = X und Y  ·  Mausrad = Z  ·  Doppelklick = Mitte");
         return U ("Ziehen = Mittelpunkt verschieben  ·  Mausrad = Z  ·  Doppelklick = Mitte");
@@ -393,8 +526,12 @@ private:
     {
         const int have = game.numStars - game.remaining();
         juce::String s = U ("Bahn: ") + juce::String (route.n) + (route.n == 1 ? U (" Stern") : U (" Sterne"));
-        s << U ("   ·   im Feld eingesammelt: ") << have << U (" von ") << game.numStars;
-        if (mode() != psy::xyz::Sterne) s << U ("\nBewegung „STERNE“ wählen, dann im Pad die Kugel schleudern.");
+        s << U ("   ·   eingesammelt: ") << have << U (" von ") << game.numStars;
+        s << U ("   ·   Aufnahme: ") << (rec.n >= 2 ? U ("vorhanden") : U ("keine"));
+        if (recording) s << U ("\nAufnahme läuft: ") << juce::String (recBeatsNow() / 4.0, 1) << U (" Takte – loslassen, dann läuft sie als Loop.");
+        else if (mode() == psy::xyz::Aufnahme) s << (rec.n >= 2 ? U ("\nDeine Bewegung läuft als Loop. „Größe“ macht sie kleiner oder größer, Ziehen im Pad verschiebt sie.")
+                                                               : U ("\nNoch keine Aufnahme: AUFNEHMEN drücken, dann im Pad ziehen (Mausrad = Z)."));
+        else if (mode() != psy::xyz::Sterne) s << U ("\nBewegung „STERNE“ wählen, dann im Pad die Kugel schleudern.");
         else if (route.n < 2) s << U ("\nAb zwei Sternen läuft der Punkt deine Bahn ab – im Songtempo.");
         else if (route.n >= psy::xyz::maxRoute) s << U ("\nDie Bahn ist voll (12 Sterne). „BAHN LEEREN“ für eine neue.");
         else s << U ("\nDer Punkt fliegt deine Sterne in der Reihenfolge ab, in der du sie getroffen hast.");
@@ -458,16 +595,91 @@ private:
                 if (std::hypot (game.stars[(size_t) i].x - route.p[(size_t) k].x, game.stars[(size_t) i].y - route.p[(size_t) k].y) < 0.002f)
                     game.got[(size_t) i] = true;
     }
+    // ---- 26.12.: eigene Bewegung aufnehmen ----
+    void armRecording (bool on)
+    {
+        recArmed = on;
+        recBtn.setButtonText (on ? U ("●  BEREIT …") : U ("●  AUFNEHMEN"));
+        if (on) recBtn.setColour (juce::TextButton::buttonColourId, Design::C::danger.withAlpha (0.55f));
+        else recBtn.removeColour (juce::TextButton::buttonColourId);
+        info (on ? U ("Aufnahme bereit: jetzt im Pad ziehen (Mausrad = Z). Loslassen = fertig. Höchstens 16 Takte.")
+                 : U ("Aufnahme abgebrochen."));
+        repaint();
+    }
+    double recBeatsNow() const { return (juce::Time::getMillisecondCounterHiRes() - recStartMs) / 1000.0 * proc.tempoForUi() / 60.0; }
+    void startRecording (juce::Point<float> pos)
+    {
+        recPrevMode = mode();
+        setParam ("xyzMode", (float) psy::xyz::Hand);   // während der Aufnahme folgt der Punkt der Maus (und sendet schon)
+        recSamples.clear();
+        recStartMs = juce::Time::getMillisecondCounterHiRes();
+        recording = true;
+        beginGesture();
+        movePointTo (pos);
+        pushRecSample();
+    }
+    void pushRecSample()
+    {
+        if (! recording || recSamples.size() >= 4000) return;
+        const psy::xyz::P3 p { proc.apvts.getRawParameterValue ("xyzX")->load(), proc.apvts.getRawParameterValue ("xyzY")->load(), proc.apvts.getRawParameterValue ("xyzZ")->load() };
+        recSamples.push_back ({ recBeatsNow(), p });
+    }
+    void finishRecording()
+    {
+        if (! recording) return;
+        pushRecSample();
+        recording = false;
+        const double total = recSamples.empty() ? 0.0 : recSamples.back().beat;
+        recArmed = false;
+        recBtn.setButtonText (U ("●  AUFNEHMEN"));
+        recBtn.removeColour (juce::TextButton::buttonColourId);
+        if (total < 0.5 || recSamples.size() < 8)
+        {
+            setParam ("xyzMode", (float) recPrevMode);
+            info (U ("Zu kurz – für eine Aufnahme mindestens einen halben Schlag lang ziehen."));
+            repaint();
+            return;
+        }
+        rec = psy::xyz::buildRecording (recSamples.data(), (int) recSamples.size(), total);
+        proc.setXyzRecording (rec);
+        recVersionSeen = proc.xyzRecVersion.load();
+        const int rate = psy::xyz::rateIndexForBeats (total);
+        setParam ("xyzRate", (float) rate);
+        setParam ("xyzX", 0.5f); setParam ("xyzY", 0.5f); setParam ("xyzZ", 0.5f);
+        setParam ("xyzSize", 0.8f); setParam ("xyzZMove", 0.5f);
+        setParam ("xyzMode", (float) psy::xyz::Aufnahme);
+        pathDirty = true;
+        for (auto& [id, k] : knobs) k.s->updateText();
+        info (U ("Aufgenommen: ") + juce::String (total / 4.0, 1) + U (" Takte – läuft jetzt als Loop über ") + rateBox.getItemText (rate) + U (". Das Ende gleitet weich zum Anfang."));
+        repaint();
+    }
+    // ---- 26.12.: Welt (nur das Bild) ----
+    void refreshWorldButton() { worldBtn.setButtonText (world == 0 ? U ("WELT: GALAXIE") : U ("WELT: ZEN-GARTEN")); }
+    void setWorld (int w)
+    {
+        world = juce::jlimit (0, 1, w);
+        proc.apvts.state.setProperty ("xyzWorld", world, nullptr);
+        refreshWorldButton();
+        bgImage = {}; pathImage = {}; pathDirty = true;
+        info (world == 0 ? U ("Welt Galaxie: der Punkt ist ein Stern und zieht eine Milchstraße hinter sich her.")
+                         : U ("Welt Zen-Garten: der Punkt ist ein Koi im Teich – je größer Z, desto näher an der Oberfläche."));
+        repaint();
+    }
+    void repaintPad() { repaint (pad.getUnion (zBar.expanded (8.0f, 18.0f)).expanded (2.0f).getSmallestIntegerContainer()); }
+
     void surpriseMe()
     {
         auto& rnd = juce::Random::getSystemRandom();
-        const int m = 1 + rnd.nextInt (3);
+        static const int pick[] = { psy::xyz::Kreis, psy::xyz::Lissajous, psy::xyz::Planet, psy::xyz::Torus, psy::xyz::Blume, psy::xyz::Stern, psy::xyz::Spirale };
+        const int m = pick[rnd.nextInt (7)];
         setParam ("xyzMode", (float) m);
         setParam ("xyzShape", (float) rnd.nextInt (8) / 7.0f);
         setParam ("xyzSize", 0.55f + 0.45f * rnd.nextFloat());
         setParam ("xyzZMove", 0.3f + 0.7f * rnd.nextFloat());
         setParam ("xyzRate", (float) (2 + rnd.nextInt (3)));
         setParam ("xyzX", 0.5f); setParam ("xyzY", 0.5f);
+        setParam ("xyzTilt", rnd.nextFloat() < 0.5f ? 0.0f : (float) juce::roundToInt ((rnd.nextFloat() * 1.4f - 0.7f) * 20.0f) / 20.0f);
+        setParam ("xyzTurn", rnd.nextFloat() < 0.6f ? 0.0f : (float) juce::roundToInt ((rnd.nextFloat() * 1.4f - 0.7f) * 20.0f) / 20.0f);
         for (auto& [id, k] : knobs) k.s->updateText();
         pathDirty = true;
         info (U ("Neue Bewegung: ") + U (psy::xyz::modeName (m)) + U (" · ") + shapeText (proc.apvts.getRawParameterValue ("xyzShape")->load()));
@@ -492,7 +704,11 @@ public:
         const int m = mode();
         for (int i = 0; i < psy::xyz::numModes; ++i) modeBtn[(size_t) i].setToggleState (i == m, juce::dontSendNotification);
         for (int i = 0; i < 3; ++i) axis[(size_t) i].learn.setToggleState (learnAxis == i, juce::dontSendNotification);
-        knobs["xyzShape"].s->setEnabled (m >= psy::xyz::Kreis && m <= psy::xyz::Planet);
+        knobs["xyzShape"].s->setEnabled ((m >= psy::xyz::Kreis && m <= psy::xyz::Planet) || (m >= psy::xyz::Torus && m <= psy::xyz::Spirale));
+        for (auto* c : std::initializer_list<juce::Component*> { &tiltBar, &turnBar, &morphBar, &mode2Box, &morphRateBox }) c->setEnabled (m != psy::xyz::Hand);
+        if (recording) { pushRecSample(); if (recBeatsNow() >= 64.0) { dragging = false; endGesture(); finishRecording(); } }
+        if (const int rv = proc.xyzRecVersion.load(); rv != recVersionSeen) { recVersionSeen = rv; rec = proc.xyzRecording(); pathDirty = true; }
+        if (const int w = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("xyzWorld", world)); w != world) { world = w; refreshWorldButton(); bgImage = {}; pathImage = {}; }
         knobs["xyzSize"].s->setEnabled (m != psy::xyz::Hand);
         knobs["xyzZMove"].s->setEnabled (m != psy::xyz::Hand);
         rateBox.setEnabled (m != psy::xyz::Hand);
@@ -507,12 +723,13 @@ public:
 
         const auto s = proc.xyzSettings();
         const bool live = proc.flag ("xyzOn") || learnAxis >= 0;
-        if (live) shown = { proc.xyzUiX.load(), proc.xyzUiY.load(), proc.xyzUiZ.load() };
+        if (live) { shown = { proc.xyzUiX.load(), proc.xyzUiY.load(), proc.xyzUiZ.load() }; shownBeat = proc.xyzUiBeat.load(); }
         else
         {
             // aus: Vorschau im Tempo des Songs, damit man die Bewegung schon sieht (es wird nichts gesendet)
             previewBeat += (double) dt * proc.tempoForUi() / 60.0;
-            shown = psy::xyz::position (s, curve, previewBeat);
+            shown = psy::xyz::position (s, curve, previewBeat, &rec);
+            shownBeat = previewBeat;
         }
         if (trailN < trailMax) trail[(size_t) trailN++] = shown;
         else { std::rotate (trail.begin(), trail.begin() + 1, trail.end()); trail[(size_t) (trailMax - 1)] = shown; ++trailSerial; }   // Staub wandert mit dem Schweif mit, statt zu flimmern
@@ -548,12 +765,22 @@ public:
 
         // Bahn-Linie neu berechnen, wenn sich etwas geändert hat
         uint64_t h = (uint64_t) 1469598103934665603ull;
-        for (float v : { s.x, s.y, s.z, s.size, s.shape, s.zMove }) h = (h ^ (uint64_t) (int64_t) std::lround (v * 2000.0f)) * (uint64_t) 1099511628211ull;
-        h = (h ^ (uint64_t) (int64_t) (s.mode * 31 + route.n)) * (uint64_t) 1099511628211ull;
+        for (float v : { s.x, s.y, s.z, s.size, s.shape, s.zMove, s.tilt, s.turn, s.morph }) h = (h ^ (uint64_t) (int64_t) std::lround (v * 2000.0f)) * (uint64_t) 1099511628211ull;
+        h = (h ^ (uint64_t) (int64_t) (s.mode * 31 + route.n + s.mode2 * 977 + s.morphRounds * 7919 + recVersionSeen * 131)) * (uint64_t) 1099511628211ull;
+        if (s.morphRounds > 0 && s.morph > 0.0f) h = (h ^ (uint64_t) (int64_t) std::lround (psy::xyz::morphAt (s, shownBeat) * 48.0f)) * (uint64_t) 1099511628211ull;   // Form wandert im Takt: Bahn in 48 Stufen nachziehen
         if (h != pathHash) { pathHash = h; pathDirty = true; for (auto& [id, k] : knobs) if (id == "xyzShape") k.s->updateText(); }
-        repaint (padPanel);
-        repaint (axisPanel);
-        if (game.flying || pathDirty) repaint (starPanel);
+
+        // 26.12.: nur neu zeichnen, wenn sich etwas bewegt. Steht alles still, genügt das Funkeln fünfmal pro Sekunde.
+        const bool moved = std::abs (shown.x - lastDrawn.x) > 0.0006f || std::abs (shown.y - lastDrawn.y) > 0.0006f || std::abs (shown.z - lastDrawn.z) > 0.002f;
+        bool burstOn = false; for (auto& b : bursts) burstOn = burstOn || b.age < 1.0f;
+        const bool busy = moved || game.flying || ballTrailN > 0 || burstOn || aiming || recording || pathDirty;
+        quietTicks = busy ? 0 : quietTicks + 1;
+        const bool settle = quietTicks < trailMax + 4;            // der Schweif läuft noch aus
+        if (busy || settle || (++slowTick % 6) == 0) { lastDrawn = shown; repaintPad(); }
+        bool ccChanged = false;
+        for (int i = 0; i < 9; ++i) { const int v = proc.xyzUiCc[(size_t) i].load(); if (v != lastCcShown[(size_t) i]) { lastCcShown[(size_t) i] = v; ccChanged = true; } }
+        if (ccChanged || moved) for (auto& a : axis) repaint (a.meter);
+        if (game.flying || pathDirty || recording) repaint (starPanel);
     }
 
     // Für Tests und Screenshots: Kugel schleudern wie mit der Maus
@@ -587,8 +814,10 @@ private:
         using namespace Design;
         const int w = std::max (8, (int) pad.getWidth()), h = std::max (8, (int) pad.getHeight());
         bgImage = juce::Image (juce::Image::RGB, w, h, false);
+        bgWorld = world;
         juce::Graphics g (bgImage);
         const auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h);
+        if (world == 1) { renderZenGarden (g, (float) w, (float) h); bgSkinHash = (int) (C::accent.getARGB() ^ (C::mod.getARGB() * 3u) ^ (C::play.getARGB() * 7u)); return; }
         const juce::Colour deep (0xff04050b);
         g.setGradientFill (juce::ColourGradient (deep.interpolatedWith (C::accent, 0.10f), w * 0.5f, h * 0.5f, deep, 0.0f, 0.0f, true));
         g.fillRect (r);
@@ -672,17 +901,231 @@ private:
         g.fillEllipse (c.x - rad * 1.1f, c.y - rad * 1.1f, rad * 2.2f, rad * 2.2f);
     }
 
+    // ---- 26.12.: Welt „Zen-Garten“ – Teich von oben, geharkter Sand, Steine, Seerosen, ein Ahorn am Ufer (eigene Zeichnung) ----
+    static juce::Colour zenWater() { return juce::Colour (0xff0f3a3d); }
+    static juce::Colour zenSand()  { return juce::Colour (0xffcfc6ad); }
+    static juce::Colour zenKoi()   { return juce::Colour (0xffff7a2e); }
+    void renderZenGarden (juce::Graphics& g, float w, float h)
+    {
+        const auto r = juce::Rectangle<float> (0, 0, w, h);
+        // Sand mit geharkten Linien: feine Bögen um die Mitte
+        g.setColour (zenSand().darker (0.55f));
+        g.fillRect (r);
+        g.setColour (zenSand().withAlpha (0.16f));
+        for (int i = 0; i < 46; ++i)
+        {
+            const float rad = w * (0.36f + 0.016f * (float) i);
+            g.drawEllipse (w * 0.5f - rad, h * 0.52f - rad * 0.94f, 2.0f * rad, 1.88f * rad, 1.1f);
+        }
+        // Teich: weiche, unregelmäßige Form
+        juce::Path pond;
+        const int np = 14;
+        for (int i = 0; i <= np + 2; ++i)
+        {
+            const float a = 6.2831853f * (float) (i % np) / (float) np;
+            const float rr = 0.455f + 0.03f * std::sin (3.0f * a + 0.6f) + 0.018f * std::sin (5.0f * a + 2.1f);
+            const juce::Point<float> q (w * (0.5f + rr * std::cos (a)), h * (0.52f + rr * 0.96f * std::sin (a)));
+            if (i == 0) pond.startNewSubPath (q); else pond.lineTo (q);
+        }
+        pond.closeSubPath();
+        pond = pond.createPathWithRoundedCorners (w * 0.12f);
+        g.setColour (juce::Colour (0xff3a342a));                                     // feuchter Uferrand
+        g.strokePath (pond, juce::PathStrokeType (w * 0.022f));
+        {
+            juce::Graphics::ScopedSaveState st (g);
+            g.reduceClipRegion (pond);
+            g.setGradientFill (juce::ColourGradient (zenWater().brighter (0.25f), w * 0.42f, h * 0.40f, zenWater().darker (0.75f), w * 0.95f, h * 1.0f, true));
+            g.fillRect (r);
+            // Lichtflecken auf dem Wasser
+            auto blob = [&] (float cx, float cy, float rad, juce::Colour c, float a)
+            {
+                g.setGradientFill (juce::ColourGradient (c.withAlpha (a), cx * w, cy * h, c.withAlpha (0.0f), cx * w + rad * w, cy * h, true));
+                g.fillEllipse (cx * w - rad * w, cy * h - rad * w, 2.0f * rad * w, 2.0f * rad * w);
+            };
+            blob (0.34f, 0.36f, 0.30f, juce::Colour (0xff7fd6c8), 0.13f);
+            blob (0.68f, 0.66f, 0.26f, juce::Colour (0xff3f8f9a), 0.12f);
+            // feine Wellenlinien
+            g.setColour (juce::Colours::white.withAlpha (0.035f));
+            for (uint32_t i = 0; i < 70; ++i)
+            {
+                const float x = psy::xyz::rnd01 (41u, i) * w, y = psy::xyz::rnd01 (42u, i) * h, len = (8.0f + 26.0f * psy::xyz::rnd01 (43u, i)) * w / 560.0f;
+                g.drawLine (x, y, x + len, y + len * 0.08f, 1.0f);
+            }
+            // Messraster: Mitte und Ringe (sehr leise)
+            g.setColour (juce::Colours::white.withAlpha (0.05f));
+            g.drawVerticalLine ((int) (w * 0.5f), 0.0f, h);
+            g.drawHorizontalLine ((int) (h * 0.5f), 0.0f, w);
+            for (float q : { 0.25f, 0.5f }) g.drawEllipse (w * (0.5f - q), h * (0.5f - q), w * 2.0f * q, h * 2.0f * q, 1.0f);
+            // Seerosenblätter
+            for (uint32_t i = 0; i < 9; ++i)
+            {
+                const float a = 6.2831853f * psy::xyz::rnd01 (51u, i), rr = 0.30f + 0.13f * psy::xyz::rnd01 (52u, i);
+                const float cx = w * (0.5f + rr * std::cos (a)), cy = h * (0.52f + rr * std::sin (a)), rad = w * (0.022f + 0.02f * psy::xyz::rnd01 (53u, i));
+                juce::Path leaf;
+                const float cut = 6.2831853f * psy::xyz::rnd01 (54u, i);
+                leaf.addPieSegment (cx - rad, cy - rad, 2.0f * rad, 2.0f * rad, cut + 0.22f, cut + 6.2831853f - 0.22f, 0.0f);
+                g.setColour (juce::Colour (0xff2f6b3c).interpolatedWith (juce::Colour (0xff4f8f4a), psy::xyz::rnd01 (55u, i)).withAlpha (0.9f));
+                g.fillPath (leaf);
+                g.setColour (juce::Colour (0xff1c4026).withAlpha (0.8f));
+                g.strokePath (leaf, juce::PathStrokeType (1.0f));
+                if (i % 3 == 0)   // Blüte
+                {
+                    for (int k = 0; k < 6; ++k)
+                    {
+                        const float pa = 6.2831853f * (float) k / 6.0f;
+                        g.setColour (juce::Colour (0xfff7c6d8).withAlpha (0.95f));
+                        g.fillEllipse (cx + std::cos (pa) * rad * 0.38f - rad * 0.26f, cy + std::sin (pa) * rad * 0.38f - rad * 0.26f, rad * 0.52f, rad * 0.52f);
+                    }
+                    g.setColour (juce::Colour (0xffffe08a)); g.fillEllipse (cx - rad * 0.16f, cy - rad * 0.16f, rad * 0.32f, rad * 0.32f);
+                }
+            }
+        }
+        // Steine am Ufer
+        for (uint32_t i = 0; i < 11; ++i)
+        {
+            const float a = 6.2831853f * ((float) i + 0.35f * psy::xyz::rnd01 (61u, i)) / 11.0f;
+            const float cx = w * (0.5f + 0.475f * std::cos (a)), cy = h * (0.52f + 0.46f * std::sin (a));
+            const float rx = w * (0.022f + 0.03f * psy::xyz::rnd01 (62u, i)), ry = rx * (0.6f + 0.3f * psy::xyz::rnd01 (63u, i));
+            g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillEllipse (cx - rx + 2.0f, cy - ry + 3.0f, 2.0f * rx, 2.0f * ry);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff8b8d8a), cx - rx * 0.4f, cy - ry * 0.6f, juce::Colour (0xff3c3f40), cx + rx, cy + ry, true));
+            g.fillEllipse (cx - rx, cy - ry, 2.0f * rx, 2.0f * ry);
+        }
+        // Ahorn oben links: Stamm und Äste, darüber rote Blattwolken; ein paar Blätter liegen auf dem Wasser
+        {
+            juce::Path trunk;
+            trunk.startNewSubPath (w * 0.02f, h * 0.02f);
+            trunk.quadraticTo (w * 0.10f, h * 0.10f, w * 0.13f, h * 0.20f);
+            trunk.quadraticTo (w * 0.16f, h * 0.27f, w * 0.25f, h * 0.29f);
+            juce::Path b1; b1.startNewSubPath (w * 0.11f, h * 0.14f); b1.quadraticTo (w * 0.20f, h * 0.12f, w * 0.28f, h * 0.15f);
+            juce::Path b2; b2.startNewSubPath (w * 0.13f, h * 0.20f); b2.quadraticTo (w * 0.10f, h * 0.30f, w * 0.12f, h * 0.38f);
+            g.setColour (juce::Colour (0xff2a1c14));
+            g.strokePath (trunk, juce::PathStrokeType (w * 0.020f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (b1, juce::PathStrokeType (w * 0.010f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath (b2, juce::PathStrokeType (w * 0.009f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            for (uint32_t i = 0; i < 260; ++i)
+            {
+                const uint32_t cl = i % 5u;
+                static const float ccx[5] = { 0.10f, 0.22f, 0.29f, 0.12f, 0.19f }, ccy[5] = { 0.08f, 0.11f, 0.24f, 0.33f, 0.22f }, cr[5] = { 0.10f, 0.09f, 0.08f, 0.07f, 0.08f };
+                const float a = 6.2831853f * psy::xyz::rnd01 (71u, i), d = cr[cl] * std::sqrt (psy::xyz::rnd01 (72u, i));
+                const float x = w * (ccx[cl] + d * std::cos (a)), y = h * (ccy[cl] + d * std::sin (a)), sz = w * (0.008f + 0.012f * psy::xyz::rnd01 (73u, i));
+                const float t = psy::xyz::rnd01 (74u, i);
+                g.setColour (juce::Colour (0xff8e1f1f).interpolatedWith (juce::Colour (0xffe8662e), t).withAlpha (0.78f));
+                g.fillEllipse (x - sz * 0.5f, y - sz * 0.5f, sz, sz * 0.8f);
+            }
+            for (uint32_t i = 0; i < 14; ++i)
+            {
+                const float x = w * (0.16f + 0.5f * psy::xyz::rnd01 (81u, i)), y = h * (0.2f + 0.55f * psy::xyz::rnd01 (82u, i)), sz = w * 0.011f;
+                g.setColour (juce::Colour (0xffd8492a).withAlpha (0.75f));
+                g.fillEllipse (x, y, sz, sz * 0.6f);
+            }
+        }
+        // Steinlaterne unten rechts (von oben: Quadrat mit Dach und Licht)
+        {
+            const float cx = w * 0.90f, cy = h * 0.90f, sz = w * 0.055f;
+            g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (cx - sz + 3.0f, cy - sz + 4.0f, 2.0f * sz, 2.0f * sz, 3.0f);
+            g.setColour (juce::Colour (0xff6d6f6c)); g.fillRoundedRectangle (cx - sz, cy - sz, 2.0f * sz, 2.0f * sz, 3.0f);
+            g.setColour (juce::Colour (0xff4a4c4a)); g.drawRoundedRectangle (cx - sz * 0.62f, cy - sz * 0.62f, sz * 1.24f, sz * 1.24f, 2.0f, 1.5f);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffd98a).withAlpha (0.9f), cx, cy, juce::Colour (0xffffb347).withAlpha (0.0f), cx + sz * 1.6f, cy, true));
+            g.fillEllipse (cx - sz * 1.6f, cy - sz * 1.6f, sz * 3.2f, sz * 3.2f);
+        }
+        // Rand dunkler (Vignette)
+        g.setGradientFill (juce::ColourGradient (juce::Colours::transparentBlack, w * 0.5f, h * 0.5f, juce::Colours::black.withAlpha (0.5f), 0.0f, 0.0f, true));
+        g.fillRect (r);
+    }
+
+    // Koi von oben: Körper in Schwimmrichtung, weiß-orange gefleckt, Schwanzflosse schlägt
+    void drawKoi (juce::Graphics& g, juce::Point<float> c, float len, float angle, float alpha, float wag) const
+    {
+        juce::Graphics::ScopedSaveState st (g);
+        g.addTransform (juce::AffineTransform::rotation (angle).translated (c.x, c.y));
+        const float wd = len * 0.30f;
+        g.setColour (juce::Colours::black.withAlpha (0.22f * alpha));
+        g.fillEllipse (-len * 0.5f + 2.0f, -wd * 0.5f + 4.0f, len, wd);
+        juce::Path tail;
+        const float tw = std::sin (wag) * len * 0.16f;
+        tail.startNewSubPath (-len * 0.38f, 0.0f);
+        tail.quadraticTo (-len * 0.62f, tw - wd * 0.55f, -len * 0.80f, tw - wd * 0.42f);
+        tail.quadraticTo (-len * 0.66f, tw, -len * 0.80f, tw + wd * 0.42f);
+        tail.quadraticTo (-len * 0.62f, tw + wd * 0.55f, -len * 0.38f, 0.0f);
+        g.setColour (zenKoi().interpolatedWith (juce::Colours::white, 0.35f).withAlpha (0.85f * alpha));
+        g.fillPath (tail);
+        juce::Path fins;
+        fins.addTriangle (len * 0.10f, -wd * 0.40f, -len * 0.08f, -wd * 1.0f, -len * 0.10f, -wd * 0.30f);
+        fins.addTriangle (len * 0.10f, wd * 0.40f, -len * 0.08f, wd * 1.0f, -len * 0.10f, wd * 0.30f);
+        g.setColour (juce::Colours::white.withAlpha (0.55f * alpha)); g.fillPath (fins);
+        juce::Path body;
+        body.startNewSubPath (len * 0.5f, 0.0f);
+        body.quadraticTo (len * 0.36f, -wd * 0.62f, 0.0f, -wd * 0.52f);
+        body.quadraticTo (-len * 0.30f, -wd * 0.34f, -len * 0.42f, 0.0f);
+        body.quadraticTo (-len * 0.30f, wd * 0.34f, 0.0f, wd * 0.52f);
+        body.quadraticTo (len * 0.36f, wd * 0.62f, len * 0.5f, 0.0f);
+        g.setColour (juce::Colour (0xfffff6ea).withAlpha (alpha)); g.fillPath (body);
+        {
+            juce::Graphics::ScopedSaveState st2 (g);
+            g.reduceClipRegion (body);
+            g.setColour (zenKoi().withAlpha (alpha));
+            g.fillEllipse (len * 0.12f, -wd * 0.7f, len * 0.36f, wd * 1.0f);
+            g.fillEllipse (-len * 0.26f, -wd * 0.2f, len * 0.30f, wd * 0.9f);
+            g.setColour (juce::Colour (0xff1d1d1f).withAlpha (0.85f * alpha));
+            g.fillEllipse (-len * 0.04f, -wd * 0.55f, len * 0.12f, wd * 0.4f);
+        }
+        g.setColour (juce::Colour (0xff1d1d1f).withAlpha (alpha));
+        g.fillEllipse (len * 0.34f, -wd * 0.30f, len * 0.045f, len * 0.045f);
+        g.fillEllipse (len * 0.34f, wd * 0.30f - len * 0.045f, len * 0.045f, len * 0.045f);
+    }
+    // Lotusblüte (Zen-Garten: die Sterne des Spiels)
+    static void drawLotus (juce::Graphics& g, juce::Point<float> c, float rad, float alpha, bool open)
+    {
+        for (int ring = 0; ring < 2; ++ring)
+            for (int k = 0; k < 8; ++k)
+            {
+                const float a = 6.2831853f * ((float) k + 0.5f * (float) ring) / 8.0f, rr = rad * (ring == 0 ? 0.62f : 0.34f), sz = rad * (ring == 0 ? 0.62f : 0.5f);
+                g.setColour ((ring == 0 ? juce::Colour (0xfff2a9c4) : juce::Colour (0xfffbe3ec)).withAlpha ((open ? 0.95f : 0.6f) * alpha));
+                g.fillEllipse (c.x + std::cos (a) * rr - sz * 0.5f, c.y + std::sin (a) * rr - sz * 0.5f, sz, sz);
+            }
+        g.setColour (juce::Colour (0xffffd76a).withAlpha (alpha)); g.fillEllipse (c.x - rad * 0.2f, c.y - rad * 0.2f, rad * 0.4f, rad * 0.4f);
+    }
+
+    // Bahn als Bild: einmal rechnen, wenn sich die Form ändert. Die Tiefe (Z) macht die Linie vorn heller und dicker.
     void rebuildPath (const psy::xyz::Settings& s)
     {
-        motionPath.clear();
+        using namespace Design;
         pathDirty = false;
-        if (s.mode == psy::xyz::Hand || (s.mode == psy::xyz::Sterne && route.n < 2)) return;
-        const int n = 360;
-        for (int i = 0; i <= n; ++i)
+        pathPts.clear();
+        const int w = std::max (8, (int) pad.getWidth()), h = std::max (8, (int) pad.getHeight());
+        pathImage = juce::Image (juce::Image::ARGB, w, h, true);
+        if (s.mode == psy::xyz::Hand || (s.mode == psy::xyz::Sterne && route.n < 2 && s.morph <= 0.0f) || (s.mode == psy::xyz::Aufnahme && rec.n < 2 && s.morph <= 0.0f)) return;
+        auto fixed = s; fixed.morphRounds = 0;                 // gezeichnet wird die Form, wie sie gerade überblendet ist
+        if (s.morphRounds > 0) fixed.morph = psy::xyz::morphAt (s, shownBeat);
+        const int n = 420;
+        pathPts.reserve ((size_t) n + 1);
+        for (int i = 0; i <= n; ++i) pathPts.push_back (psy::xyz::position (fixed, curve, s.beats * (double) i / (double) n, &rec));
+        juce::Graphics g (pathImage);
+        const float u = (float) w / 560.0f;
+        const bool starsMode = s.mode == psy::xyz::Sterne;
+        const auto glow = world == 1 ? juce::Colours::white : C::accent.interpolatedWith (C::mod, 0.5f);
+        const auto core = world == 1 ? juce::Colours::white : C::text;
+        auto pt = [&] (const psy::xyz::P3& q) { return juce::Point<float> (q.x * (float) w, (1.0f - q.y) * (float) h); };
+        juce::Path whole;
+        for (size_t i = 0; i < pathPts.size(); ++i) { if (i == 0) whole.startNewSubPath (pt (pathPts[i])); else whole.lineTo (pt (pathPts[i])); }
+        g.setColour (glow.withAlpha (starsMode ? 0.10f : 0.07f));
+        g.strokePath (whole, juce::PathStrokeType ((starsMode ? 26.0f : 14.0f) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // in 28 Stücken: vorn (Z groß) hell und kräftig, hinten dünn und blass
+        const int chunks = 28, per = n / chunks;
+        for (int c = 0; c < chunks; ++c)
         {
-            const auto p = psy::xyz::position (s, curve, s.beats * (double) i / (double) n);
-            const auto q = toPad (p.x, p.y);
-            if (i == 0) motionPath.startNewSubPath (q); else motionPath.lineTo (q);
+            juce::Path part; float zsum = 0.0f;
+            for (int k = 0; k <= per; ++k)
+            {
+                const auto& q = pathPts[(size_t) std::min (n, c * per + k)];
+                zsum += q.z;
+                if (k == 0) part.startNewSubPath (pt (q)); else part.lineTo (pt (q));
+            }
+            const float z = zsum / (float) (per + 1);
+            g.setColour ((world == 1 ? juce::Colours::white : C::accent).withAlpha (0.06f + 0.16f * z));
+            g.strokePath (part, juce::PathStrokeType ((3.0f + 6.0f * z) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (core.withAlpha (0.10f + 0.30f * z));
+            g.strokePath (part, juce::PathStrokeType (0.8f + 1.0f * z, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
     }
 
@@ -691,31 +1134,23 @@ private:
         using namespace Design;
         if (pad.isEmpty()) return;
         const int skinHash = (int) (C::accent.getARGB() ^ (C::mod.getARGB() * 3u) ^ (C::play.getARGB() * 7u));
-        if (bgImage.isNull() || skinHash != bgSkinHash) renderBackground();
+        if (bgImage.isNull() || skinHash != bgSkinHash || bgWorld != world) { renderBackground(); pathImage = {}; }
         const auto s = proc.xyzSettings();
-        if (pathDirty) rebuildPath (s);
+        if (pathDirty || pathImage.isNull()) rebuildPath (s);
         const bool live = proc.flag ("xyzOn") || learnAxis >= 0;
         const float dim = live ? 1.0f : 0.55f;
         const float u = pad.getWidth() / 560.0f;   // Maßstab: alles wächst mit dem Pad
+        const bool zen = world == 1;
 
         juce::Graphics::ScopedSaveState save (g);
         juce::Path clip; clip.addRoundedRectangle (pad, 10.0f);
         g.reduceClipRegion (clip);
-        g.drawImage (bgImage, pad);
+        g.drawImageAt (bgImage, (int) pad.getX(), (int) pad.getY());
+        g.setOpacity (dim);
+        g.drawImageAt (pathImage, (int) pad.getX(), (int) pad.getY());
+        g.setOpacity (1.0f);
 
-        // Bahn: breites weiches Band + helle Linie (in STERNE die „Milchstraße“ zwischen deinen Sternen)
-        if (! motionPath.isEmpty())
-        {
-            const bool starsMode = s.mode == psy::xyz::Sterne;
-            g.setColour (C::accent.interpolatedWith (C::mod, 0.5f).withAlpha ((starsMode ? 0.10f : 0.07f) * dim));
-            g.strokePath (motionPath, juce::PathStrokeType ((starsMode ? 26.0f : 14.0f) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setColour (C::accent.withAlpha (0.13f * dim));
-            g.strokePath (motionPath, juce::PathStrokeType (6.0f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setColour (C::text.withAlpha (0.20f * dim));
-            g.strokePath (motionPath, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-        // Sterne des Spiels
+        // Sterne des Spiels (Zen-Garten: Lotusblüten)
         if (s.mode == psy::xyz::Sterne)
         {
             for (int i = 0; i < game.numStars; ++i)
@@ -723,32 +1158,65 @@ private:
                 if (game.got[(size_t) i]) continue;
                 const auto c = toPad (game.stars[(size_t) i].x, game.stars[(size_t) i].y);
                 const float tw = 0.75f + 0.25f * std::sin (twinkle * (1.6f + 0.23f * (float) i) + (float) i * 1.7f);
-                glint (g, c, 4.2f * u * tw, C::play.interpolatedWith (C::text, 0.45f), 0.95f, 0.12f * std::sin (twinkle * 0.5f + (float) i));
+                if (zen) drawLotus (g, c, 11.0f * u * (0.9f + 0.1f * tw), 0.95f, true);
+                else glint (g, c, 4.2f * u * tw, C::play.interpolatedWith (C::text, 0.45f), 0.95f, 0.12f * std::sin (twinkle * 0.5f + (float) i));
             }
             // eingesammelt = Knoten der Bahn, nummeriert in der Reihenfolge
             g.setFont (T::font (std::max (9.5f, 10.5f * u), true));
             for (int k = 0; k < route.n; ++k)
             {
                 const auto c = toPad (route.p[(size_t) k].x, route.p[(size_t) k].y);
-                glint (g, c, 3.0f * u, C::accent.interpolatedWith (C::text, 0.3f), 0.9f * dim, 0.7853982f);
-                g.setColour (C::accent.withAlpha (0.55f * dim));
+                if (zen) drawLotus (g, c, 7.0f * u, 0.8f * dim, false);
+                else glint (g, c, 3.0f * u, C::accent.interpolatedWith (C::text, 0.3f), 0.9f * dim, 0.7853982f);
+                g.setColour ((zen ? juce::Colours::white : C::accent).withAlpha (0.55f * dim));
                 g.drawEllipse (juce::Rectangle<float> (20.0f * u, 20.0f * u).withCentre (c), 1.0f);
-                g.setColour (C::text.withAlpha (0.8f * dim));
+                g.setColour ((zen ? juce::Colours::white : C::text).withAlpha (0.8f * dim));
                 g.drawText (juce::String (k + 1), juce::Rectangle<float> (22.0f, 14.0f).withCentre (c.translated (14.0f * u, -13.0f * u)), juce::Justification::centred);
             }
         }
 
-        // Milchstraße hinter dem Punkt: ein Lichtband, das nach hinten breiter und blasser wird, voller Sternenstaub;
-        // nur ganz vorn ein dünner heller Kern (wie der Kopf eines Kometen)
-        if (trailN > 2)
+        const auto pc = toPad (shown.x, shown.y);
+        if (zen)
         {
+            // Spur des Koi: Wellenringe, die größer und blasser werden
+            for (int i = 2; i < trailN; i += 5)
+            {
+                const float fresh = (float) i / (float) std::max (1, trailN - 1), age = 1.0f - fresh;
+                const auto c = toPad (trail[(size_t) i].x, trail[(size_t) i].y);
+                const float rad = (4.0f + 30.0f * age) * u;
+                g.setColour (juce::Colours::white.withAlpha (0.20f * fresh * dim));
+                g.drawEllipse (c.x - rad, c.y - rad * 0.9f, 2.0f * rad, 1.8f * rad, 1.0f + 0.8f * fresh);
+            }
+            if (trailN > 2)
+            {
+                juce::Path wake;
+                for (int i = std::max (0, trailN - 14); i < trailN; ++i) { const auto q = toPad (trail[(size_t) i].x, trail[(size_t) i].y); if (wake.isEmpty()) wake.startNewSubPath (q); else wake.lineTo (q); }
+                g.setColour (juce::Colours::white.withAlpha (0.14f * dim));
+                g.strokePath (wake, juce::PathStrokeType (5.0f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+            // fallende Ahornblätter treiben langsam über das Wasser
+            for (uint32_t i = 0; i < 7; ++i)
+            {
+                const float ph = psy::xyz::frac ((double) twinkle * (0.012 + 0.006 * psy::xyz::rnd01 (91u, i)) + psy::xyz::rnd01 (92u, i));
+                const float x = pad.getX() + pad.getWidth() * (0.12f + 0.76f * psy::xyz::rnd01 (93u, i) + 0.05f * std::sin (twinkle * 0.3f + (float) i));
+                const float y = pad.getY() + pad.getHeight() * (0.05f + 0.9f * ph);
+                juce::Graphics::ScopedSaveState st (g);
+                g.addTransform (juce::AffineTransform::rotation (twinkle * 0.2f + (float) i, x, y));
+                g.setColour (juce::Colour (0xffe0562c).withAlpha (0.8f * std::sin (3.14159f * ph)));
+                g.fillEllipse (x - 4.5f * u, y - 2.6f * u, 9.0f * u, 5.2f * u);
+            }
+        }
+        else if (trailN > 2)
+        {
+            // Milchstraße hinter dem Punkt: ein Lichtband, das nach hinten breiter und blasser wird, voller Sternenstaub;
+            // nur ganz vorn ein dünner heller Kern (wie der Kopf eines Kometen). 26.12.: Band in Doppelschritten, halb so viel Staub.
             const auto round = juce::PathStrokeType::rounded;
-            auto seg = [&] (int i) { juce::Path p; p.startNewSubPath (toPad (trail[(size_t) (i - 1)].x, trail[(size_t) (i - 1)].y)); p.lineTo (toPad (trail[(size_t) i].x, trail[(size_t) i].y)); return p; };
-            for (int i = 1; i < trailN; ++i)   // 1. weiches Band
+            auto seg = [&] (int a, int b) { juce::Path p; p.startNewSubPath (toPad (trail[(size_t) a].x, trail[(size_t) a].y)); p.lineTo (toPad (trail[(size_t) b].x, trail[(size_t) b].y)); return p; };
+            for (int i = 2; i < trailN; i += 2)   // 1. weiches Band
             {
                 const float fresh = (float) i / (float) (trailN - 1), age = 1.0f - fresh;
-                g.setColour (C::mod.interpolatedWith (C::accent, fresh).withAlpha (0.045f * (0.25f + fresh) * dim));
-                g.strokePath (seg (i), juce::PathStrokeType ((9.0f + 30.0f * age) * u, juce::PathStrokeType::curved, round));
+                g.setColour (C::mod.interpolatedWith (C::accent, fresh).withAlpha (0.07f * (0.25f + fresh) * dim));
+                g.strokePath (seg (i - 2, i), juce::PathStrokeType ((9.0f + 30.0f * age) * u, juce::PathStrokeType::curved, round));
             }
             for (int i = 1; i < trailN; ++i)   // 2. Sternenstaub
             {
@@ -757,7 +1225,7 @@ private:
                 const auto d = b - a;
                 const float len = std::max (0.001f, d.getDistanceFromOrigin());
                 const juce::Point<float> nrm (-d.y / len, d.x / len);
-                for (uint32_t k = 0; k < 18; ++k)
+                for (uint32_t k = 0; k < 9; ++k)
                 {
                     const uint32_t id = (uint32_t) ((trailSerial + (uint32_t) i) * 18u + k);
                     const float along = psy::xyz::rnd01 (11u, id), br = psy::xyz::rnd01 (14u, id), tint = psy::xyz::rnd01 (15u, id);
@@ -766,14 +1234,12 @@ private:
                     const juce::Colour col = tint > 0.86f ? C::play.interpolatedWith (juce::Colours::white, 0.4f)
                                            : tint > 0.5f ? juce::Colours::white.interpolatedWith (C::accent, 0.25f)
                                                          : C::accent.interpolatedWith (C::mod, age);
-                    const float al = (0.16f + 0.84f * br * br) * (0.12f + 0.88f * fresh * fresh) * dim;
-                    const float sz = (0.7f + 2.1f * br * br * br) * (0.75f + 0.5f * fresh) * u;
+                    const float al = (0.2f + 0.8f * br * br) * (0.12f + 0.88f * fresh * fresh) * dim;
+                    const float sz = (0.9f + 2.3f * br * br * br) * (0.75f + 0.5f * fresh) * u;
                     g.setColour (col.withAlpha (al));
-                    g.fillEllipse (q.x - sz * 0.5f, q.y - sz * 0.5f, sz, sz);
-                    if (br > 0.975f && fresh > 0.3f)   // ganz vereinzelt ein funkelnder Stern im Staub
+                    g.fillRect (q.x - sz * 0.5f, q.y - sz * 0.5f, sz, sz);
+                    if (br > 0.96f && fresh > 0.3f)   // ganz vereinzelt ein funkelnder Stern im Staub
                     {
-                        g.setColour (col.withAlpha (0.22f * al));
-                        g.fillEllipse (q.x - sz * 1.8f, q.y - sz * 1.8f, sz * 3.6f, sz * 3.6f);
                         g.setColour (juce::Colours::white.withAlpha (0.4f * al));
                         g.fillRect (q.x - sz * 1.9f, q.y - 0.25f, sz * 3.8f, 0.5f);
                         g.fillRect (q.x - 0.25f, q.y - sz * 1.9f, 0.5f, sz * 3.8f);
@@ -784,24 +1250,41 @@ private:
             {
                 const float f = (float) (i - (trailN - trailN / 3)) / (float) std::max (1, trailN / 3);
                 g.setColour (C::accent.interpolatedWith (juce::Colours::white, 0.5f).withAlpha (0.22f * f * dim));
-                g.strokePath (seg (i), juce::PathStrokeType ((2.0f + 5.0f * f) * u, juce::PathStrokeType::curved, round));
+                g.strokePath (seg (i - 1, i), juce::PathStrokeType ((2.0f + 5.0f * f) * u, juce::PathStrokeType::curved, round));
                 g.setColour (juce::Colours::white.withAlpha (0.75f * f * f * dim));
-                g.strokePath (seg (i), juce::PathStrokeType ((0.8f + 1.6f * f) * u, juce::PathStrokeType::curved, round));
+                g.strokePath (seg (i - 1, i), juce::PathStrokeType ((0.8f + 1.6f * f) * u, juce::PathStrokeType::curved, round));
             }
         }
 
         // Fadenkreuz zum Punkt: X und Y in ihren Farben
-        const auto pc = toPad (shown.x, shown.y);
         g.setColour (axisColour (0).withAlpha (0.28f * dim));
         g.drawVerticalLine ((int) pc.x, pad.getY(), pad.getBottom());
         g.setColour (axisColour (1).withAlpha (0.28f * dim));
         g.drawHorizontalLine ((int) pc.y, pad.getX(), pad.getRight());
 
-        // der Punkt: je größer Z, desto größer und heller der Stern; Ring in der Z-Farbe
-        const float zr = (3.6f + 6.0f * shown.z) * u;
-        g.setColour (axisColour (2).withAlpha ((0.35f + 0.4f * shown.z) * dim));
-        g.drawEllipse (juce::Rectangle<float> (zr * 5.2f, zr * 5.2f).withCentre (pc), 1.2f);
-        glint (g, pc, zr, C::accent.interpolatedWith (juce::Colours::white, 0.35f), dim, twinkle * 0.35f);
+        // 26.12.: Z als großer Kreis – er wächst deutlich mit Z (12 bis 64 Pixel Radius bei normaler Größe) und leuchtet heller.
+        const float zRad = (12.0f + 52.0f * shown.z) * u;
+        const auto zCol = axisColour (2);
+        g.setGradientFill (juce::ColourGradient (zCol.withAlpha ((0.05f + 0.22f * shown.z) * dim), pc.x, pc.y, zCol.withAlpha (0.0f), pc.x + zRad, pc.y, true));
+        g.fillEllipse (pc.x - zRad, pc.y - zRad, 2.0f * zRad, 2.0f * zRad);
+        g.setColour (zCol.withAlpha ((0.35f + 0.6f * shown.z) * dim));
+        g.drawEllipse (pc.x - zRad, pc.y - zRad, 2.0f * zRad, 2.0f * zRad, 1.2f + 1.6f * shown.z);
+        if (zen)
+        {
+            float ang = 0.0f;
+            if (trailN > 3)
+            {
+                const auto a = toPad (trail[(size_t) (trailN - 4)].x, trail[(size_t) (trailN - 4)].y);
+                if (a.getDistanceFrom (pc) > 0.5f) koiAngle = std::atan2 (pc.y - a.y, pc.x - a.x);
+            }
+            ang = koiAngle;
+            drawKoi (g, pc, (30.0f + 34.0f * shown.z) * u, ang, (0.6f + 0.4f * shown.z) * (live ? 1.0f : 0.75f), twinkle * 7.0f);
+        }
+        else
+        {
+            const float zr = (3.6f + 6.0f * shown.z) * u;
+            glint (g, pc, zr, C::accent.interpolatedWith (juce::Colours::white, 0.35f), dim, twinkle * 0.35f);
+        }
 
         // Kugel im Flug mit Schweif
         if (game.flying || ballTrailN > 0)
@@ -861,9 +1344,19 @@ private:
         g.drawText ("X", juce::Rectangle<float> (pad.getRight() - 22.0f, pad.getBottom() - 20.0f, 16.0f, 14.0f), juce::Justification::centredRight);
         g.setColour (axisColour (1).withAlpha (0.85f));
         g.drawText ("Y", juce::Rectangle<float> (pad.getX() + 7.0f, pad.getY() + 6.0f, 16.0f, 14.0f), juce::Justification::centredLeft);
-        if (! live)
+        if (recording || recArmed)
         {
-            g.setColour (C::text.withAlpha (0.55f));
+            const bool blink = recording && std::fmod (twinkle, 1.0f) < 0.5f;
+            g.setColour (C::danger.withAlpha (recording ? (blink ? 1.0f : 0.55f) : 0.9f));
+            g.setFont (T::font (T::body, true).withExtraKerningFactor (0.1f));
+            g.drawText (recording ? U ("●  AUFNAHME  ·  ") + juce::String (recBeatsNow() / 4.0, 1) + U (" TAKTE") : U ("●  BEREIT – JETZT IM PAD ZIEHEN"),
+                        pad.withHeight (26.0f).translated (0.0f, 4.0f), juce::Justification::centred);
+            g.setColour (C::danger.withAlpha (0.8f));
+            g.drawRoundedRectangle (pad.reduced (1.5f), 10.0f, 2.0f);
+        }
+        else if (! live)
+        {
+            g.setColour ((zen ? juce::Colours::white : C::text).withAlpha (0.6f));
             g.setFont (T::font (T::body, true).withExtraKerningFactor (0.1f));
             g.drawText (U ("VORSCHAU  ·  AUS – ES WIRD NICHTS GESENDET"), pad.withHeight (26.0f).translated (0.0f, 4.0f), juce::Justification::centred);
         }
@@ -873,6 +1366,28 @@ private:
             g.setColour (axisColour (learnAxis));
             g.setFont (T::font (T::body, true).withExtraKerningFactor (0.1f));
             g.drawText (U ("LERNEN  ·  NUR ACHSE ") + n[learnAxis] + U (" SENDET"), pad.withHeight (26.0f).translated (0.0f, 4.0f), juce::Justification::centred);
+        }
+        if (helpOpen)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.78f));
+            g.fillRoundedRectangle (pad, 10.0f);
+            auto hr = pad.reduced (28.0f * u, 40.0f * u).toNearestInt();
+            g.setColour (C::text); g.setFont (T::font (16.0f, true));
+            g.drawText (U ("So kommt es in Serum an"), hr.removeFromTop (34), juce::Justification::centredLeft);
+            static const char* steps[] = {
+                "1.  XYZ-Pad einschalten (oben am Pad). Die Noten und die CCs laufen über dieselbe MIDI-Spur.",
+                "2.  In Serum: Rechtsklick auf einen Regler (z. B. WT POS) → „MIDI Learn“.",
+                "3.  Hier bei der Achse auf LERNEN klicken – nur diese Achse sendet. Fertig, nächste Achse.",
+                "4.  Mehrere Regler mit einer Achse: in der Zeile „Ziele“ eine zweite oder dritte CC-Nummer einstellen und im Synth genauso lernen. Die Prozentzahl daneben ist die Stärke – negativ dreht die Richtung um.",
+                "Mittelpunkt + Größe = in welchem Bereich sich der Regler im Synth bewegt." };
+            g.setFont (T::font (13.5f));
+            for (int i = 0; i < 5 && hr.getHeight() >= 20; ++i)
+            {
+                g.setColour (i == 4 ? C::textDim : C::text.withAlpha (0.92f));
+                g.drawFittedText (U (steps[i]), hr.removeFromTop (i == 3 ? 76 : 48), juce::Justification::topLeft, 4);
+            }
+            g.setColour (C::textMute); g.setFont (T::font (T::caption));
+            g.drawText (U ("Klick schließt"), pad.reduced (16.0f).toNearestInt(), juce::Justification::bottomRight);
         }
         g.setColour (C::borderStrong);
         g.drawRoundedRectangle (pad.reduced (0.5f), 10.0f, 1.0f);
@@ -917,6 +1432,8 @@ private:
             g.drawRoundedRectangle (chip.reduced (0.5f), 4.0f, 1.0f);
             g.setFont (T::font (T::body, true));
             g.drawText (n[i], a.chip, juce::Justification::centred);
+            g.setColour (C::textMute); g.setFont (T::font (T::caption));
+            g.drawText (U ("Ziele"), a.targetLabel, juce::Justification::centredLeft);
             // Anzeige: was gerade gesendet wird (Balken + Zahl daneben)
             auto mr = a.meter;
             const auto num = mr.removeFromRight (30);
@@ -934,4 +1451,5 @@ private:
     }
 
     uint32_t trailSerial = 0;
+    float koiAngle = 0.0f;
 };

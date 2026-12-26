@@ -262,6 +262,12 @@ inline const std::map<std::string, const char*>& tooltipTexts()
         { "xyzCcX",       "CC-Nummer für X – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
         { "xyzCcY",       "CC-Nummer für Y – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
         { "xyzCcZ",       "CC-Nummer für Z – im Synth per MIDI-Learn auf einen Regler legen. 0 = aus." },
+        { "xyzTilt",      "Kippt die Form im Raum nach vorn oder hinten. Bei 90° tauschen Y und Z die Rollen – derselbe Sound klingt ganz anders." },
+        { "xyzTurn",      "Dreht die Form im Raum zur Seite. Bei 90° tauschen X und Z die Rollen." },
+        { "xyzMode2",     "Die zweite Form, zu der „Überblenden“ hinführt." },
+        { "xyzMorph",     "Blendet von der Form oben zur zweiten Form über. 0 = nur die erste, 100 % = nur die zweite." },
+        { "xyzMorphRate", "Fest = der Regler „Überblenden“ gilt. Sonst pendelt die Form im Takt zur zweiten Form und zurück – gut für lange Aufbauten." },
+        { "progKeys",     "Was eine Taste auf der Akkordseite macht: die ganze Folge spielen oder ein Akkord pro Taste. „Wie bisher“ gilt für alte Projekte." },
 
         // ---- MATRIX ----
         { "modDepthAll", "Skaliert die Stärke aller Modulationen gemeinsam." },

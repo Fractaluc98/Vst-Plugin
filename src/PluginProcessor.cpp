@@ -646,7 +646,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("orbKickFree", "Geometrie: Kick frei", false);
     // 24.12.: XYZ-PAD – drei Achsen als MIDI-CC an den Synth (hinten angehängt; aus = Ausgabe exakt wie vorher)
     boolean ("xyzOn", "XYZ-Pad an", false);
-    choice ("xyzMode", "XYZ-Pad: Bewegung", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne" }, 1);
+    choice ("xyzMode", "XYZ-Pad: Bewegung", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme" }, 1);   // 26.12.: neue Formen hinten angehängt
     choice ("xyzRate", "XYZ-Pad: Tempo", { String::fromUTF8 ("¼ Takt"), String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte", "4 Takte", "8 Takte", "16 Takte" }, 3);
     real ("xyzX", "XYZ-Pad: X", 0.0f, 1.0f, 0.5f);
     real ("xyzY", "XYZ-Pad: Y", 0.0f, 1.0f, 0.5f);
@@ -659,6 +659,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("xyzCcY", "XYZ-Pad: CC Y (0 = aus)", 0, 127, 21);
     integer ("xyzCcZ", "XYZ-Pad: CC Z (0 = aus)", 0, 127, 22);
     // 26.12.: Akkordseite – was eine gehaltene Taste macht (hinten angehängt; alte Projekte laden „Taste transponiert“)
+    // 26.12.: XYZ-PAD – Form im Raum, Überblenden zwischen zwei Formen, mehrere Ziele pro Achse (Stärke -1..1 = auch umgekehrt)
+    real ("xyzTilt", "XYZ-Pad: Kippen", -1.0f, 1.0f, 0.0f);
+    real ("xyzTurn", "XYZ-Pad: Drehen", -1.0f, 1.0f, 0.0f);
+    choice ("xyzMode2", "XYZ-Pad: Zweite Form", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme" }, 6);
+    real ("xyzMorph", "XYZ-Pad: Überblenden", 0.0f, 1.0f, 0.0f);
+    choice ("xyzMorphRate", "XYZ-Pad: Überblenden im Takt", { "Fest", "2 Runden", "4 Runden", "8 Runden", "16 Runden" }, 0);
+    for (const char* ax : { "X", "Y", "Z" })
+    {
+        const String a (ax);
+        const String st = String::fromUTF8 ("XYZ-Pad: Stärke ") + a, cc = "XYZ-Pad: CC " + a;
+        real (("xyzAmt" + a).toRawUTF8(), (st + " Ziel 1").toRawUTF8(), -1.0f, 1.0f, 1.0f);
+        integer (("xyzCc" + a + "2").toRawUTF8(), (cc + " Ziel 2 (0 = aus)").toRawUTF8(), 0, 127, 0);
+        real (("xyzAmt" + a + "2").toRawUTF8(), (st + " Ziel 2").toRawUTF8(), -1.0f, 1.0f, 1.0f);
+        integer (("xyzCc" + a + "3").toRawUTF8(), (cc + " Ziel 3 (0 = aus)").toRawUTF8(), 0, 127, 0);
+        real (("xyzAmt" + a + "3").toRawUTF8(), (st + " Ziel 3").toRawUTF8(), -1.0f, 1.0f, 1.0f);
+    }
     choice ("progKeys", "Akkorde: Tasten", { "Folge spielt (wie angezeigt)", "Taste bestimmt die Lage (wie bisher)", "Jede Taste = ein Akkord" }, 0);
     return l;
 }
@@ -1315,7 +1331,49 @@ psy::xyz::Settings FractalKeysProcessor::xyzSettings() const
     s.shape = value ("xyzShape");
     s.zMove = value ("xyzZMove");
     s.beats = psy::xyz::beatsForRate (param ("xyzRate"));
+    s.tilt = value ("xyzTilt"); s.turn = value ("xyzTurn");
+    s.mode2 = param ("xyzMode2");
+    s.morph = value ("xyzMorph");
+    static const int rounds[] = { 0, 2, 4, 8, 16 };
+    s.morphRounds = rounds[juce::jlimit (0, 4, param ("xyzMorphRate"))];
     return s;
+}
+
+// 26.12.: Aufnahme der eigenen Mausbewegung (GUI-Thread schreibt, Audio-Thread übernimmt per TryLock; feste Größe)
+psy::xyz::Recording FractalKeysProcessor::xyzRecording() const
+{
+    const juce::SpinLock::ScopedLockType sl (xyzLock);
+    return xyzRecShared;
+}
+void FractalKeysProcessor::setXyzRecording (const psy::xyz::Recording& r)
+{
+    {
+        const juce::SpinLock::ScopedLockType sl (xyzLock);
+        xyzRecShared = r;
+        xyzRecShared.finish();
+    }
+    xyzRecDirty = true;
+    ++xyzRecVersion;
+    std::vector<int> v ((size_t) (3 * psy::xyz::maxRec));
+    const int n = psy::xyz::recToInts (r, v.data(), (int) v.size());
+    juce::StringArray parts;
+    for (int i = 0; i < n; ++i) parts.add (juce::String (v[(size_t) i]));
+    apvts.state.setProperty ("xyzRec", parts.joinIntoString (" "), nullptr);
+}
+void FractalKeysProcessor::loadXyzRecFromState()
+{
+    juce::StringArray parts;
+    parts.addTokens (apvts.state.getProperty ("xyzRec").toString(), " ", "");
+    parts.removeEmptyStrings();
+    std::vector<int> v;
+    for (auto& t : parts) { if ((int) v.size() >= 3 * psy::xyz::maxRec) break; v.push_back (t.getIntValue()); }
+    const auto r = psy::xyz::recFromInts (v.data(), (int) v.size());
+    {
+        const juce::SpinLock::ScopedLockType sl (xyzLock);
+        xyzRecShared = r;
+    }
+    xyzRecDirty = true;
+    ++xyzRecVersion;
 }
 
 psy::xyz::Route FractalKeysProcessor::xyzRoute() const
@@ -1371,7 +1429,7 @@ void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb,
             outEvents.push_back ({ 0, 2, juce::MidiMessage::controllerEvent (channel, num, v) });
             xyzLastVal[(size_t) learn] = v; xyzLastNum[(size_t) learn] = num;
         }
-        for (int i = 0; i < 3; ++i) xyzUiCc[(size_t) i] = (i == learn && num > 0) ? v : -1;
+        for (int i = 0; i < 9; ++i) xyzUiCc[(size_t) i] = (i == learn && num > 0) ? v : -1;
         (learn == 0 ? xyzUiX : learn == 1 ? xyzUiY : xyzUiZ) = tri;
         xyzWasOn = false;   // danach alle drei Werte frisch senden
         return;
@@ -1384,10 +1442,20 @@ void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb,
         if (tl.isLocked()) xyzCurve.build (xyzRouteShared);   // feste Größe, kein Speicher wird angefordert
         else xyzRouteDirty = true;
     }
+    if (xyzRecDirty.exchange (false))
+    {
+        const juce::SpinLock::ScopedTryLockType tl (xyzLock);
+        if (tl.isLocked()) xyzRec = xyzRecShared;              // feste Größe (256 Punkte), kein Speicher wird angefordert
+        else xyzRecDirty = true;
+    }
     if (! xyzWasOn) { xyzSmoothInit = false; xyzLastVal.fill (-1); xyzWasOn = true; }
     const auto s = xyzSettings();
-    const int nums[3] = { param ("xyzCcX"), param ("xyzCcY"), param ("xyzCcZ") };
-    for (int i = 0; i < 3; ++i)
+    // 26.12.: je Achse bis zu drei Ziele (CC-Nummer + Stärke -1..1). Ziel 1 = die bisherigen Parameter, Stärke 100 % = wie vorher.
+    static const char* ccIds[9] = { "xyzCcX", "xyzCcY", "xyzCcZ", "xyzCcX2", "xyzCcY2", "xyzCcZ2", "xyzCcX3", "xyzCcY3", "xyzCcZ3" };
+    static const char* amtIds[9] = { "xyzAmtX", "xyzAmtY", "xyzAmtZ", "xyzAmtX2", "xyzAmtY2", "xyzAmtZ2", "xyzAmtX3", "xyzAmtY3", "xyzAmtZ3" };
+    int nums[9]; float amts[9];
+    for (int i = 0; i < 9; ++i) { nums[i] = param (ccIds[i]); amts[i] = value (amtIds[i]); }
+    for (int i = 0; i < 9; ++i)
         if (nums[i] != xyzLastNum[(size_t) i]) { xyzLastNum[(size_t) i] = nums[i]; xyzLastVal[(size_t) i] = -1; }   // neue CC-Nummer: Wert sofort neu senden
     const float glide = value ("xyzGlide");
     const double sr = std::max (1.0, getSampleRate());
@@ -1396,7 +1464,7 @@ void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb,
     psy::xyz::P3 p;
     for (int off = 0; off < std::max (1, numSamples); off += stepLen)
     {
-        p = psy::xyz::position (s, xyzCurve, blockBeat + (double) off / safeSpb);
+        p = psy::xyz::position (s, xyzCurve, blockBeat + (double) off / safeSpb, &xyzRec);
         const float tgt[3] = { p.x, p.y, p.z };
         const double dt = (double) std::min (stepLen, std::max (1, numSamples) - off) / sr;
         const float a = glide > 0.001f ? (float) std::exp (-dt / (0.004 + 0.6 * (double) glide * (double) glide)) : 0.0f;
@@ -1404,19 +1472,24 @@ void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb,
         {
             auto& sm = xyzSmooth[(size_t) i];
             sm = xyzSmoothInit ? sm * a + tgt[i] * (1.0f - a) : tgt[i];
-            if (nums[i] <= 0) continue;
-            const int v = psy::xyz::toCc (sm);
-            if (v != xyzLastVal[(size_t) i])
+            for (int t = 0; t < 3; ++t)
             {
-                outEvents.push_back ({ off, 2, juce::MidiMessage::controllerEvent (channel, nums[i], v) });
-                xyzLastVal[(size_t) i] = v;
+                const int k = t * 3 + i;
+                if (nums[k] <= 0) continue;
+                const int v = psy::xyz::toCc (amts[k] >= 0.9995f ? sm : psy::xyz::targetValue (sm, amts[k]));
+                if (v != xyzLastVal[(size_t) k])
+                {
+                    outEvents.push_back ({ off, 2, juce::MidiMessage::controllerEvent (channel, nums[k], v) });
+                    xyzLastVal[(size_t) k] = v;
+                }
             }
         }
         xyzSmoothInit = true;
     }
     xyzUiX = xyzSmooth[0]; xyzUiY = xyzSmooth[1]; xyzUiZ = xyzSmooth[2];
     xyzUiPhase = (float) psy::xyz::frac (blockBeat / std::max (0.25, s.beats));
-    for (int i = 0; i < 3; ++i) xyzUiCc[(size_t) i] = nums[i] > 0 ? xyzLastVal[(size_t) i] : -1;
+    xyzUiBeat = blockBeat;
+    for (int i = 0; i < 9; ++i) xyzUiCc[(size_t) i] = nums[i] > 0 ? xyzLastVal[(size_t) i] : -1;
 }
 
 // 18.12.: KREIS im LEAD – nur der Rhythmus kommt aus der Geometrie (Form 1 + Form 2 auf dem Takt-Kreis).
@@ -7826,6 +7899,7 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         }
         apvts.replaceState (state);
         loadXyzRouteFromState();   // 24.12.: Sternen-Bahn des XYZ-Pads
+        loadXyzRecFromState();     // 26.12.: Aufnahme des XYZ-Pads
         for (int m = 0; m < InstrumentHost::kMacros; ++m)   // JAM-Makros: welcher Instrument-Parameter
             host.setMacroTarget (m, (int) apvts.state.getProperty ("jamMT" + juce::String (m), -1));
         if (! hasModule)

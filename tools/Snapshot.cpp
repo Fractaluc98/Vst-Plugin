@@ -3962,7 +3962,12 @@ static int runNightShots (const juce::File& outDir, int skin)
                            { "pong", psy::xyz::Pong, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "asteroids", psy::xyz::Asteroids, 1.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "snake", psy::xyz::Snake, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
-                           { "zen_snake", psy::xyz::Snake, 4.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.5f } };
+                           { "maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           // selbst gespielt (Name beginnt mit „spiel_“): die Maus wird nachgestellt
+                           { "spiel_pong", psy::xyz::Pong, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "spiel_asteroids", psy::xyz::Asteroids, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "spiel_snake", psy::xyz::Snake, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "spiel_maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f } };
     for (const auto& x : xs)
     {
         auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
@@ -3982,12 +3987,21 @@ static int runNightShots (const juce::File& outDir, int skin)
         ed->setVisible (true);
         ed->resized();
         if (auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad")))
-            for (int t = 0; t < 110; ++t)
+        {
+            const bool self = juce::String (x.name).startsWith ("spiel_");
+            view->setSelfPlayForTest (self);
+            for (int t = 0; t < (self ? 420 : 110); ++t)
             {
                 juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
                 for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+                if (self)   // Maus kreist im Feld, gelegentlich ein Schuss
+                {
+                    view->gameMouseForTest (0.7f * std::sin ((float) t * 0.021f), 0.7f * std::cos ((float) t * 0.033f), true);
+                    if (t % 9 == 0) view->fireForTest();
+                }
                 view->advance (0.032f);
             }
+        }
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         auto f = outDir.getChildFile (juce::String ("xyz_") + x.name + "_s" + juce::String (skin) + ".png");
         f.deleteFile();

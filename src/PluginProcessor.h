@@ -53,6 +53,7 @@
 #include "core/XyzPad.h"
 #include "core/PitchCurve.h"
 #include "core/NoteLfo.h"
+#include "core/XyzPlay.h"
 #include "core/ToneDice.h"
 #include "core/Cube.h"
 #include "core/LiveMemory.h"
@@ -123,6 +124,10 @@ public:
     std::atomic<float> xyzUiX { 0.5f }, xyzUiY { 0.5f }, xyzUiZ { 0.5f }, xyzUiPhase { 0.0f };   // Anzeige: wo der Punkt gerade ist
     std::array<std::atomic<int>, 9> xyzUiCc {};       // Anzeige: zuletzt gesendeter CC-Wert (-1 = nichts; im Konstruktor gesetzt)
     double tempoForUi() const { return lastBpm.load(); }   // zuletzt bekanntes Songtempo (für die Vorschau im Pad)
+    // 26.12. (abends): ARCADE selber spielen – das Fenster spielt das Spiel und legt hier die Stellung ab (0..1); nur solange
+    // xyzGameLive gesetzt ist (Fenster offen, „Selber spielen“). Sonst gilt die Automatik (reine Funktion der Song-Position).
+    std::atomic<bool> xyzGameLive { false };
+    std::atomic<float> xyzGameX { 0.5f }, xyzGameY { 0.5f }, xyzGameZ { 0.5f };
     std::atomic<int> xyzLearnAxis { -1 };             // MIDI-Learn-Hilfe: nur diese Achse (0..2) sendet und wandert langsam; -1 = normal
     void syncFollowRoot();
     std::atomic<int> followRoot { -1 };   // Audio-Thread setzt, Nachrichten-Thread zieht den Grundton-Regler nach

@@ -1,6 +1,7 @@
 // ARCADE im XYZ-PAD (26.12.2026): PONG, ASTEROIDS, SNAKE – laufen von selbst, jede Runde schließt sich
 #include "../src/core/XyzPad.h"
 #include <cstdio>
+#include <vector>
 using namespace psy;
 
 static int fails = 0;
@@ -11,7 +12,7 @@ int main()
 {
     xyz::RouteCurve none;
     // 1. alle drei Spiele, alle 8 Formen: im Bereich, gleiche Stelle im Song = gleiche Stellung, X, Y und Z bewegen sich
-    for (int m = xyz::Pong; m <= xyz::Snake; ++m)
+    for (int m = xyz::Pong; m <= xyz::Maze; ++m)
     {
         bool allOk = true;
         for (int sh = 0; sh <= 7; ++sh)
@@ -128,14 +129,40 @@ int main()
         check (foodOnPath, "SNAKE: jedes Futter liegt auf dem Weg");
         check (stairs, "SNAKE: Z beginnt unten und steigt mit jedem Futter eine Stufe bis ganz oben");
     }
+    // 4b. MAZE: alle Gänge hängen zusammen, keine Sackgasse, der Rundweg läuft nur durch offene Gänge und ohne Sprung
+    {
+        namespace arc = xyz::arcade;
+        int open = 0, deadEnds = 0; std::array<bool, 121> seen {}; std::vector<int> todo { 0 }; seen[0] = true; int reached = 0;
+        for (int r = 0; r < arc::mazeN; ++r) for (int c = 0; c < arc::mazeN; ++c)
+            if (arc::mazeOpen (c, r)) { ++open; const int n = arc::mazeOpen (c + 1, r) + arc::mazeOpen (c - 1, r) + arc::mazeOpen (c, r + 1) + arc::mazeOpen (c, r - 1); if (n < 2) ++deadEnds; }
+        while (! todo.empty())
+        {
+            const int k = todo.back(); todo.pop_back(); ++reached;
+            const int c = k % arc::mazeN, r = k / arc::mazeN;
+            const int nb[4][2] = { { c + 1, r }, { c - 1, r }, { c, r + 1 }, { c, r - 1 } };
+            for (auto& q : nb) if (arc::mazeOpen (q[0], q[1]) && ! seen[(size_t) (q[1] * arc::mazeN + q[0])]) { seen[(size_t) (q[1] * arc::mazeN + q[0])] = true; todo.push_back (q[1] * arc::mazeN + q[0]); }
+        }
+        check (arc::mazeOpen (0, 0) && reached == open && deadEnds == 0 && ! arc::mazeOpen (5, 5) && ! arc::mazeOpen (-1, 0) && ! arc::mazeOpen (0, 11), "MAZE: alle Gaenge haengen zusammen, keine Sackgasse");
+        bool routeOpen = true, smooth = true;
+        const float total = arc::mazeRouteLength();
+        auto prev = arc::mazeAt (0.0f);
+        for (int i = 1; i <= 4000; ++i)
+        {
+            const auto q = arc::mazeAt (total * (float) i / 4000.0f);
+            if (! arc::mazeOpen ((int) std::lround (q.x), (int) std::lround (q.y))) routeOpen = false;
+            if (std::abs (q.x - prev.x) + std::abs (q.y - prev.y) > 0.05f) smooth = false;
+            prev = q;
+        }
+        check (routeOpen && smooth && total > 30.0f, "MAZE: der Rundweg der Automatik laeuft nur durch offene Gaenge, ohne Sprung");
+    }
     // 5. die bisherigen Bewegungen sind unverändert (Stichprobe: Kreis und Torus an festen Stellen)
     {
         xyz::Settings s; s.mode = xyz::Kreis; s.size = 1.0f; s.zMove = 1.0f; s.beats = 8.0; s.shape = 0.0f;
         const auto a = xyz::position (s, none, 2.0);
         s.mode = xyz::Torus; s.shape = 1.0f / 7.0f;
         const auto b = xyz::position (s, none, 1.0);
-        check (near (a.x, 0.5f, 1.0e-4f) && near (a.y, 1.0f, 1.0e-4f) && near (a.z, 1.0f, 1.0e-4f) && b.x >= 0.0f && b.x <= 1.0f && xyz::numModes == 13,
-               "bisherige Bewegungen: Kreis steht nach einer Viertelrunde oben; 13 Bewegungen insgesamt");
+        check (near (a.x, 0.5f, 1.0e-4f) && near (a.y, 1.0f, 1.0e-4f) && near (a.z, 1.0f, 1.0e-4f) && b.x >= 0.0f && b.x <= 1.0f && xyz::numModes == 14,
+               "bisherige Bewegungen: Kreis steht nach einer Viertelrunde oben; 14 Bewegungen insgesamt");
     }
     std::printf (fails == 0 ? "ALLE OK\n" : "%d FEHLER\n", fails);
     return fails == 0 ? 0 : 1;

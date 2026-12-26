@@ -238,4 +238,69 @@ inline V3 snake (float shape, double ph)
     const float len = (float) snakeEaten (r, ph) / (float) std::max (1, r.foods);
     return { cellToUnit (h.x), cellToUnit (h.y), 2.0f * len - 1.0f };
 }
+
+// ================================================================= MAZE (26.12. abends)
+// Eigenes Labyrinth 11 × 11 (Zeile 0 = oben). '#' = Wand. Spiegelgleich, ohne Sackgassen, alle Gänge hängen zusammen.
+constexpr int mazeN = 11;
+inline bool mazeOpen (int col, int row)
+{
+    static const char* m[mazeN] = { "...........",
+                                    ".###.#.###.",
+                                    ".#.......#.",
+                                    ".#.##.##.#.",
+                                    "...#...#...",
+                                    ".#...#...#.",
+                                    "...#...#...",
+                                    ".#.##.##.#.",
+                                    ".#.......#.",
+                                    ".###.#.###.",
+                                    "..........." };
+    return col >= 0 && col < mazeN && row >= 0 && row < mazeN && m[row][col] == '.';
+}
+inline float mazeUnitX (float col) { return (col + 0.5f) / (float) mazeN * 2.0f - 1.0f; }
+inline float mazeUnitY (float row) { return 1.0f - (row + 0.5f) / (float) mazeN * 2.0f; }
+// Rundweg der Automatik: geschlossen, nur durch offene Gänge
+constexpr int mazeRouteN = 21;
+inline V2 mazeRoutePoint (int i)
+{
+    static const int w[mazeRouteN][2] = { { 4, 0 }, { 4, 2 }, { 2, 2 }, { 2, 4 }, { 0, 4 }, { 0, 6 }, { 2, 6 }, { 2, 8 }, { 4, 8 }, { 4, 10 }, { 6, 10 },
+                                          { 6, 8 }, { 8, 8 }, { 8, 6 }, { 10, 6 }, { 10, 4 }, { 8, 4 }, { 8, 2 }, { 6, 2 }, { 6, 0 }, { 4, 0 } };
+    const int k = ((i % (mazeRouteN - 1)) + (mazeRouteN - 1)) % (mazeRouteN - 1);
+    return { (float) w[k][0], (float) w[k][1] };
+}
+inline float mazeRouteLength()
+{
+    float t = 0.0f;
+    for (int i = 0; i + 1 < mazeRouteN; ++i) { const V2 a = mazeRoutePoint (i), b = mazeRoutePoint (i + 1); t += std::abs (a.x - b.x) + std::abs (a.y - b.y); }
+    return t;
+}
+// Ort auf dem Rundweg (Weglänge in Zellen, läuft im Kreis) -> Spalte/Zeile
+inline V2 mazeAt (float dist)
+{
+    const float total = mazeRouteLength();
+    float d = dist - total * std::floor (dist / total);
+    for (int i = 0; i + 1 < mazeRouteN; ++i)
+    {
+        const V2 a = mazeRoutePoint (i), b = mazeRoutePoint (i + 1);
+        const float len = std::abs (a.x - b.x) + std::abs (a.y - b.y);
+        if (d <= len) { const float t = len > 0.0f ? d / len : 0.0f; return { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t }; }
+        d -= len;
+    }
+    return mazeRoutePoint (0);
+}
+// „Form“: Startpunkt auf dem Rundweg (vier Stellen) und Laufrichtung
+inline float mazeDistance (float shape, double ph)
+{
+    const int idx = shapeIndex (shape);
+    const float total = mazeRouteLength();
+    const float start = total * (float) (idx / 2) / 4.0f;
+    const float run = (float) (fracD (ph) * (double) total);
+    return (idx % 2) == 0 ? start + run : start - run;
+}
+// X und Y = die Figur auf dem Rundweg, Z = wie viel schon eingesammelt ist (steigt über die Runde von unten nach oben)
+inline V3 maze (float shape, double ph)
+{
+    const V2 c = mazeAt (mazeDistance (shape, ph));
+    return { mazeUnitX (c.x), mazeUnitY (c.y), (float) (2.0 * fracD (ph) - 1.0) };
+}
 }

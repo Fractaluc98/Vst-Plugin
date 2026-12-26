@@ -369,12 +369,16 @@ Die bisherigen Seiten heißen jetzt **② FOLGE (bauen)** und **③ SPIELEN (Mot
 - **? SERUM** – die Schritte fürs MIDI-Learn als Einblendung über dem Pad.
 - Das Pad zeichnet sparsamer: Hintergrund und Bahn liegen als Bild vor, neu gezeichnet wird nur das Pad und nur, wenn sich etwas bewegt.
 
-### XYZ-PAD – ARCADE: Pong, Asteroids, Snake (26.12.)
-Dritte Zeile bei den Bewegungen. Die drei Spiele laufen **von selbst im Songtempo** – wie alle Bewegungen des Pads steht an derselben Stelle im Song immer dasselbe Bild (auch im Cubase-Loop). „Eine Runde dauert“ = Tempo, „Größe“ = Spielfeld, Ziehen im Pad = Spielfeld verschieben, „Form“ = Variante des Spiels.
-- **PONG**: X und Y sind der Ball, er prallt an den Wänden und an zwei Schlägern ab. **Z springt bei jedem Schlägertreffer nach oben und klingt ab** – ein Akzent im Takt. „Form“ = Winkel (2 bis 10 Treffer pro Runde).
-- **ASTEROIDS**: X und Y sind das Schiff. Am Rand kommt es auf der anderen Seite wieder heraus – dort **springen X und Y** wie ein Sägezahn („Glätten“ macht den Sprung weich). **Z ist die Gefahr**: je näher ein Brocken, desto höher. „Form“ = Kurs.
-- **SNAKE**: X und Y sind der Kopf der Schlange, sie läuft im Raster mit rechten Winkeln von Futter zu Futter. **Z ist die Länge**: mit jedem Futter eine Stufe höher, am Anfang der Runde wieder unten. „Form“ = anderes Feld (4 bis 8 Futter).
-- Kippen, Drehen und Überblenden wirken auch auf die Spiele; das Spielfeld (Schläger, Brocken, Schlange) wird dann nicht gezeichnet, nur die Bahn.
+### XYZ-PAD – ARCADE: Pong, Asteroids, Snake, Maze (26.12.)
+Dritte Zeile bei den Bewegungen. Ist ein Spiel gewählt, wird das Pad zum **Retro-Bildschirm** (schwarz, Bildzeilen, keine Galaxie). Oben am Pad schaltest du um:
+- **● SELBER SPIELEN** (Standard): du steuerst mit der **Maus im Pad**. X, Y und Z kommen aus deinem Spiel und gehen als CC an den Synth. Das Tempo der Spiele hängt am Songtempo. Das Spiel läuft nur, solange das Fenster von FractalKeys offen ist und die Seite XYZ-PAD zu sehen ist – sonst gilt die Automatik. Zum Festhalten: in der DAW die MIDI-Spur (CCs) oder das Audio des Synths aufnehmen.
+- **AUTOMATIK**: das Spiel läuft von selbst im Songtempo. An derselben Stelle im Song steht immer dasselbe Bild – im Cubase-Loop und beim Export jedes Mal gleich. „Eine Runde dauert“ = Tempo, „Form“ = Variante, Ziehen im Pad = Spielfeld verschieben.
+
+„Größe“ = Spielfeld (und damit der Bereich, in dem sich die Regler im Synth bewegen), „Z-Tiefe“ = wie stark Z ausschlägt.
+- **PONG**: Maus rauf und runter = dein Schläger (links, grün), rechts spielt der Computer. X und Y sind der Ball. **Z springt bei jedem Schlägertreffer nach oben und klingt ab** – ein Akzent. Mit jedem Treffer wird der Ball schneller; außen am Schläger getroffen fliegt er steiler.
+- **ASTEROIDS**: das Schiff fliegt der Maus nach, **Klick = Schuss**. Große Brocken zerfallen in zwei mittlere, die in zwei kleine. X und Y sind das Schiff, **Z = Gefahr** (je näher ein Brocken, desto höher) und schlägt bei jedem Treffer aus. Feld leer = neue Welle.
+- **SNAKE**: die Schlange biegt zur Maus ab (ein Feld pro Achtel). Futter = länger. X und Y sind der Kopf (in Stufen), **Z ist die Länge**. Wand oder eigener Schwanz = neuer Anfang.
+- **MAZE**: ein Alien läuft durch die Gänge zur Maus (immer den kürzesten Weg) und frisst die Punkte, zwei UFOs jagen es. X und Y sind das Alien, **Z steigt, je näher ein UFO kommt**. Labyrinth leer = nächstes Level, die UFOs werden schneller.
 
 ### GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Klaviatur, Live-Memory
 

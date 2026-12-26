@@ -646,7 +646,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     boolean ("orbKickFree", "Geometrie: Kick frei", false);
     // 24.12.: XYZ-PAD – drei Achsen als MIDI-CC an den Synth (hinten angehängt; aus = Ausgabe exakt wie vorher)
     boolean ("xyzOn", "XYZ-Pad an", false);
-    choice ("xyzMode", "XYZ-Pad: Bewegung", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme", "Pong", "Asteroids", "Snake" }, 1);   // 26.12.: neue Formen hinten angehängt
+    choice ("xyzMode", "XYZ-Pad: Bewegung", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme", "Pong", "Asteroids", "Snake", "Maze" }, 1);   // 26.12.: neue Formen hinten angehängt
     choice ("xyzRate", "XYZ-Pad: Tempo", { String::fromUTF8 ("¼ Takt"), String::fromUTF8 ("½ Takt"), "1 Takt", "2 Takte", "4 Takte", "8 Takte", "16 Takte" }, 3);
     real ("xyzX", "XYZ-Pad: X", 0.0f, 1.0f, 0.5f);
     real ("xyzY", "XYZ-Pad: Y", 0.0f, 1.0f, 0.5f);
@@ -662,7 +662,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     // 26.12.: XYZ-PAD – Form im Raum, Überblenden zwischen zwei Formen, mehrere Ziele pro Achse (Stärke -1..1 = auch umgekehrt)
     real ("xyzTilt", "XYZ-Pad: Kippen", -1.0f, 1.0f, 0.0f);
     real ("xyzTurn", "XYZ-Pad: Drehen", -1.0f, 1.0f, 0.0f);
-    choice ("xyzMode2", "XYZ-Pad: Zweite Form", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme", "Pong", "Asteroids", "Snake" }, 6);
+    choice ("xyzMode2", "XYZ-Pad: Zweite Form", { "Hand", "Kreis", "Lissajous", "Planet", "Sterne", "Torus", "Blume", "Stern", "Spirale", "Aufnahme", "Pong", "Asteroids", "Snake", "Maze" }, 6);
     real ("xyzMorph", "XYZ-Pad: Überblenden", 0.0f, 1.0f, 0.0f);
     choice ("xyzMorphRate", "XYZ-Pad: Überblenden im Takt", { "Fest", "2 Runden", "4 Runden", "8 Runden", "16 Runden" }, 0);
     for (const char* ax : { "X", "Y", "Z" })
@@ -1469,6 +1469,8 @@ void FractalKeysProcessor::runXyz (double blockBeat, int numSamples, double spb,
     for (int off = 0; off < std::max (1, numSamples); off += stepLen)
     {
         p = psy::xyz::position (s, xyzCurve, blockBeat + (double) off / safeSpb, &xyzRec);
+        if (s.mode >= psy::xyz::Pong && xyzGameLive.load (std::memory_order_relaxed))   // 26.12.: selbst gespieltes Arcade-Spiel
+            p = { xyzGameX.load (std::memory_order_relaxed), xyzGameY.load (std::memory_order_relaxed), xyzGameZ.load (std::memory_order_relaxed) };
         const float tgt[3] = { p.x, p.y, p.z };
         const double dt = (double) std::min (stepLen, std::max (1, numSamples) - off) / sr;
         const float a = glide > 0.001f ? (float) std::exp (-dt / (0.004 + 0.6 * (double) glide * (double) glide)) : 0.0f;

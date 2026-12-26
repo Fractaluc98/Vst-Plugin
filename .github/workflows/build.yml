@@ -44,11 +44,17 @@ jobs:
           path: FractalKeys-Windows.zip
 
   mac:
-    name: Mac (VST3 + AU)
+    name: Mac (VST3 + AU) auf ${{ matrix.runner }}
     # Entwicklungszweige: nur Windows (schneller, macOS-Runner oft ausgelastet). Mac nur für main und Pull Requests.
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.ref == 'refs/heads/dev/professional' || github.ref == 'refs/heads/dev/xyz-pad'   # 24.12.: XYZ-PAD auch als Mac-Testversion; 17.12.: Abschluss-Zweig baut und prüft auch auf dem Mac
-    # 17.12.: macOS-arm64-Runner waren ausgelastet (Jobs wurden nach 15 min abgebrochen) -> Abschluss-Zweig nutzt die Intel-Runner
-    runs-on: ${{ (github.ref == 'refs/heads/dev/professional' || github.ref == 'refs/heads/dev/xyz-pad') && 'macos-15-intel' || 'macos-15' }}
+    # 17.12.: macOS-arm64-Runner waren ausgelastet (Jobs wurden nach 15 min abgebrochen) -> Intel-Runner.
+    # 26.12.: diesmal bekam der Intel-Runner keinen Platz („job was not acquired“). Deshalb läuft der Mac-Build jetzt auf beiden
+    # Runner-Arten nebeneinander; es genügt, wenn einer durchkommt (beide bauen dasselbe Universal-Plugin arm64 + x86_64).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,7 +78,7 @@ jobs:
           ditto -c -k --keepParent out FractalKeys-Mac.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FractalKeys-Mac
+          name: FractalKeys-Mac-${{ matrix.runner }}
           path: FractalKeys-Mac.zip
 
   # 17.12.: alle Kern-Tests (tests/*.cpp, reines C++ ohne JUCE) – liefen bisher nur von Hand
@@ -275,13 +281,14 @@ jobs:
   release-mac:
     name: Download Mac erneuern
     needs: [mac]
-    if: github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main'   # 26.12.: es genügt ein fertiger Mac-Build (siehe Job mac)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: FractalKeys-Mac
+          pattern: FractalKeys-Mac-*
           path: dl
+          merge-multiple: true
       - name: Mac veroeffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -323,13 +330,14 @@ jobs:
   test-release-mac:
     name: Test-Download Mac (Entwicklungszweig)
     needs: [mac]
-    if: startsWith(github.ref, 'refs/heads/dev/') && (github.ref != 'refs/heads/dev/engine' || github.event_name == 'workflow_dispatch')
+    if: always() && startsWith(github.ref, 'refs/heads/dev/') && (github.ref != 'refs/heads/dev/engine' || github.event_name == 'workflow_dispatch')   # 26.12.: es genügt ein fertiger Mac-Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: FractalKeys-Mac
+          pattern: FractalKeys-Mac-*
           path: dl
+          merge-multiple: true
       - name: Mac zum Test-Release
         env:
           GH_TOKEN: ${{ github.token }}

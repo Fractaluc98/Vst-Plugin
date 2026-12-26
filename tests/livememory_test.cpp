@@ -22,7 +22,7 @@ int main()
     }
     // 2. Taktlinien: mitten im Takt endet das Fenster an der letzten Taktlinie; fast fertiger Takt zählt mit; Anker verschoben
     {
-        const auto a = livememory::lastBars (41.0, 0.0, 4), b = livememory::lastBars (43.5, 0.0, 4), c = livememory::lastBars (41.0, 1.5, 2);
+        const auto a = livememory::lastBars (41.0, 0.0, 4), b = livememory::lastBars (43.5, 0.0, 4), c = livememory::lastBars (39.0, 1.5, 2);
         check (a.to == 40.0 && a.from == 24.0, "Mitten im Takt: Fenster endet an der letzten Taktlinie");
         check (b.to == 44.0 && b.from == 28.0, "Takt zu drei Vierteln gespielt: er zaehlt mit");
         check (c.to == 37.5 && c.from == 29.5, "Taktlinie liegt dort, wo der Song sie hat (Anker), nicht bei Null");

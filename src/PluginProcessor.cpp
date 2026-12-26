@@ -675,6 +675,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
         integer (("xyzCc" + a + "3").toRawUTF8(), (cc + " Ziel 3 (0 = aus)").toRawUTF8(), 0, 127, 0);
         real (("xyzAmt" + a + "3").toRawUTF8(), (st + " Ziel 3").toRawUTF8(), -1.0f, 1.0f, 1.0f);
     }
+    // 26.12.: GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Live-Memory
+    boolean ("pcOn", "Tonhöhen-Kurve an", false);
+    choice ("toneDice", "Ton-Würfel: Art", { "Skala", "Nur Oktaven", String::fromUTF8 ("Nur Halbtöne") }, 0);
+    choice ("memBars", "Live-Memory: Länge", { "2 Takte", "4 Takte", "8 Takte", "16 Takte", "32 Takte" }, 2);
     choice ("progKeys", "Akkorde: Tasten", { "Folge spielt (wie angezeigt)", "Taste bestimmt die Lage (wie bisher)", "Jede Taste = ein Akkord" }, 0);
     return l;
 }
@@ -1638,8 +1642,14 @@ Pattern FractalKeysProcessor::getPattern() const
     return pattern;
 }
 
-void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
+void FractalKeysProcessor::setPattern (const Pattern& pIn, bool addToHistory)
 {
+    // 26.12.: Tonhöhen-Kurve an = jede neue Fassung des Patterns (Würfel, Blöcke, Kreis, Regler) bekommt ihre Töne von der Kurve.
+    // Rückgängig/Wiederholen und das Laden eines Projekts setzen das Pattern unverändert (pcBypass).
+    Pattern curved;
+    const bool useCurve = ! pcBypass && flag ("pcOn");
+    if (useCurve) curved = psy::pitchcurve::apply (pIn, pcCurve, pcLowest(), pcRange());
+    const Pattern& p = useCurve ? curved : pIn;
     // Varianten für "Entwicklung live" vorberechnen (GUI-Thread, nicht im Audio-Thread)
     std::vector<Pattern> cycles;
     const bool bass = (Category) param ("cat") == Category::Bassline;
@@ -1662,6 +1672,180 @@ void FractalKeysProcessor::setPattern (const Pattern& p, bool addToHistory)
     if (addToHistory) history.push (p);
     patternVersion++;
 }
+
+// ---------------------------------------------------------------- 26.12.: Tonhöhen-Kurve (GUI-Thread)
+int FractalKeysProcessor::pcLowest() const { return currentGeneratorSettings().lowestOctave * currentKey().size(); }
+int FractalKeysProcessor::pcRange() const { return std::max (1, currentGeneratorSettings().rangeOctaves) * currentKey().size(); }
+psy::pitchcurve::Curve FractalKeysProcessor::pitchCurve() const { return pcCurve; }
+void FractalKeysProcessor::setPitchCurve (const psy::pitchcurve::Curve& c, bool addToHistory)
+{
+    pcCurve = c;
+    apvts.state.setProperty ("pitchCurve", juce::String (psy::pitchcurve::toString (c)), nullptr);
+    if (! flag ("pcOn")) return;
+    patternFromImport = true;   // wie eine Handbearbeitung: die Regler würfeln die Kurven-Melodie nicht weg
+    setPattern (getPattern(), addToHistory);
+}
+juce::String FractalKeysProcessor::setPitchCurveOn (bool on)
+{
+    if (on)
+    {
+        // die Kurve legt sich zuerst auf die vorhandene Melodie – beim Einschalten springt nichts
+        pcCurve = psy::pitchcurve::fromPattern (getPattern(), pcLowest(), pcRange(), 9);
+        apvts.state.setProperty ("pitchCurve", juce::String (psy::pitchcurve::toString (pcCurve)), nullptr);
+    }
+    setParamValue (apvts, "pcOn", on ? 1.0f : 0.0f);
+    if (on) { patternFromImport = true; setPattern (getPattern(), true); }
+    return on ? U8 ("Tonhöhen-Kurve an: Punkte ziehen – unten = tiefe Töne, oben = hohe. Der Würfel macht den Rhythmus, die Kurve die Melodie.")
+              : U8 ("Tonhöhen-Kurve aus: das Pattern bleibt, wie es jetzt ist, und lässt sich wieder Note für Note bearbeiten.");
+}
+
+// Ton-Würfel: nur Tonhöhen, Rhythmus bleibt. Art aus „toneDice“ (Skala / nur Oktaven / nur Halbtöne), Menge aus dem Regler VARIATION.
+juce::String FractalKeysProcessor::diceTones()
+{
+    const auto p = getPattern();
+    const int mode = param ("toneDice");
+    const float amount = std::max (0.25f, value ("lvAmount"));
+    int changed = 0;
+    const auto q = psy::tonedice::roll (p, mode, amount, pcLowest(), pcRange(), currentKey().size(), (uint32_t) juce::Random::getSystemRandom().nextInt(), &changed);
+    if (changed == 0) return U8 ("Ton-Würfel: keine freie Note im Pattern.");
+    leadOverride.clear();
+    patternFromImport = true;
+    const juce::ScopedValueSetter<bool> svs (pcBypass, true);   // der Wurf soll hörbar sein, auch wenn die Kurve an ist
+    setPattern (withGlide (q, false), true);
+    return U8 ("Ton-Würfel (") + juce::String::fromUTF8 (psy::tonedice::modeName (mode)) + U8 ("): ") + juce::String (changed)
+           + (changed == 1 ? U8 (" Note") : U8 (" Noten")) + U8 (" verändert, der Rhythmus bleibt. ↶ = zurück.");
+}
+
+// ---------------------------------------------------------------- 26.12.: Zauberwürfel (GUI-Thread)
+static size_t patternHashOf (const psy::Pattern& p) { return std::hash<std::string>{} (p.serialise()); }
+void FractalKeysProcessor::cubeSync()
+{
+    // Pattern wurde woanders geändert (Würfel, Regler, Hand): das ist ab jetzt das Original, der Würfel ist wieder gelöst
+    const auto cur = getPattern();
+    if (cubeBase.length() == 0 || patternHashOf (cur) != cubeHash) { cubeBase = cur; cubeMoves.clear(); cubeHash = patternHashOf (cur); cubeStore(); }
+}
+void FractalKeysProcessor::cubeStore()
+{
+    apvts.state.setProperty ("cubeMoves", juce::String (psy::cube::movesToString (cubeMoves)), nullptr);
+    apvts.state.setProperty ("cubeBase", juce::String (cubeBase.serialise()), nullptr);
+}
+void FractalKeysProcessor::cubeApply (bool addToHistory)
+{
+    const auto q = psy::cube::apply (cubeBase, psy::cube::fromMoves (cubeMoves));
+    leadOverride.clear();
+    patternFromImport = true;
+    setPattern (q, addToHistory);
+    cubeHash = patternHashOf (getPattern());
+    cubeStore();
+}
+psy::cube::State FractalKeysProcessor::cubeState()
+{
+    if (cubeBase.length() > 0 && patternHashOf (getPattern()) != cubeHash) return {};   // Pattern geändert: Würfel zeigt sich gelöst
+    return psy::cube::fromMoves (cubeMoves);
+}
+int FractalKeysProcessor::cubeMoveCount()
+{
+    return (cubeBase.length() > 0 && patternHashOf (getPattern()) != cubeHash) ? 0 : (int) cubeMoves.size();
+}
+juce::String FractalKeysProcessor::cubeTurn (int move)
+{
+    if (getPattern().length() < 8) return U8 ("Der Zauberwürfel braucht ein Pattern mit mindestens 8 Steps.");
+    cubeSync();
+    cubeMoves.push_back (juce::jlimit (0, psy::cube::numMoves - 1, move));
+    psy::cube::simplify (cubeMoves);
+    cubeApply (true);
+    return U8 ("Würfel: ") + juce::String::fromUTF8 (psy::cube::moveText (move).c_str()) + (cubeMoves.empty() ? U8 (" – wieder dein Original.") : U8 (" – ") + juce::String ((int) cubeMoves.size()) + U8 (" Drehungen vom Original entfernt."));
+}
+juce::String FractalKeysProcessor::cubeScramble (int count)
+{
+    if (getPattern().length() < 8) return U8 ("Der Zauberwürfel braucht ein Pattern mit mindestens 8 Steps.");
+    cubeSync();
+    auto& rnd = juce::Random::getSystemRandom();
+    int last = -1;
+    for (int i = 0; i < count; ++i)
+    {
+        int m = rnd.nextInt (psy::cube::numMoves);
+        if (m / 2 == last / 2 && last >= 0) m = (m + 2) % psy::cube::numMoves;   // nicht zweimal dieselbe Seite hintereinander
+        cubeMoves.push_back (m); last = m;
+    }
+    psy::cube::simplify (cubeMoves);
+    if (cubeMoves.size() > 40) cubeMoves.erase (cubeMoves.begin(), cubeMoves.end() - 40);
+    cubeApply (true);
+    return U8 ("Würfel verdreht: ") + juce::String ((int) cubeMoves.size()) + U8 (" Drehungen vom Original. ZURÜCK dreht Schritt für Schritt, LÖSEN holt das Original.");
+}
+juce::String FractalKeysProcessor::cubeBack()
+{
+    cubeSync();
+    if (cubeMoves.empty()) return U8 ("Der Würfel ist gelöst – das Pattern ist dein Original.");
+    cubeMoves.pop_back();
+    cubeApply (true);
+    return cubeMoves.empty() ? U8 ("Würfel gelöst – wieder dein Original.") : U8 ("Eine Drehung zurück – noch ") + juce::String ((int) cubeMoves.size()) + U8 (" bis zum Original.");
+}
+juce::String FractalKeysProcessor::cubeSolve()
+{
+    cubeSync();
+    if (cubeMoves.empty()) return U8 ("Der Würfel ist schon gelöst.");
+    cubeMoves.clear();
+    cubeApply (true);
+    return U8 ("Würfel gelöst – wieder dein Original.");
+}
+
+// ---------------------------------------------------------------- 26.12.: Live-Memory (GUI-Thread liest)
+int FractalKeysProcessor::memoryBars() const { static const int b[] = { 2, 4, 8, 16, 32 }; return b[juce::jlimit (0, 4, param ("memBars"))]; }
+std::vector<psy::livememory::Note> FractalKeysProcessor::memoryNotes (int bars) const
+{
+    const juce::SpinLock::ScopedLockType sl (memLock);
+    const double now = memNowUi.load();
+    auto sp = psy::livememory::lastBars (now, memAnchorUi.load(), bars);
+    auto notes = memRing.window (sp.from, sp.to, now);
+    // im gewählten Ausschnitt nichts? Dann die letzten Takte bis genau jetzt (z. B. direkt nach dem ersten Takt)
+    if (notes.empty()) { sp.to = std::ceil (now / 4.0) * 4.0; sp.from = sp.to - 4.0 * bars; notes = memRing.window (sp.from, sp.to, now); }
+    return notes;
+}
+juce::File FractalKeysProcessor::writeMemoryMidiFile() const
+{
+    const int bars = memoryBars();
+    auto notes = memoryNotes (bars);
+    if (notes.empty()) return {};
+    // führende leere Takte abschneiden (kurz gespielt = kurzer Clip, immer auf der Eins)
+    const double firstBar = std::floor (notes.front().start / 4.0 + 1.0e-9) * 4.0;
+    for (auto& n : notes) n.start -= firstBar;
+    const int ppq = 960;
+    const int ch = juce::jlimit (1, 16, param ("channel"));
+    const double endTick = (4.0 * bars - firstBar) * ppq;
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ppq);
+    juce::MidiMessageSequence seq;
+    auto name = juce::MidiMessage::textMetaEvent (3, juce::String ("FractalKeys Live-Memory"));
+    name.setTimeStamp (0.0); seq.addEvent (name);
+    auto tempo = juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / juce::jlimit (20.0, 400.0, lastBpm.load())));
+    tempo.setTimeStamp (0.0); seq.addEvent (tempo);
+    auto sig = juce::MidiMessage::timeSignatureMetaEvent (4, 4);
+    sig.setTimeStamp (0.0); seq.addEvent (sig);
+    for (auto& n : notes)
+    {
+        const double on = n.start * ppq, off = (n.start + n.length) * ppq;
+        auto mOn = juce::MidiMessage::noteOn (ch, juce::jlimit (0, 127, n.note), juce::jlimit (1.0f / 127.0f, 1.0f, n.vel));
+        mOn.setTimeStamp (on);
+        auto mOff = juce::MidiMessage::noteOff (ch, juce::jlimit (0, 127, n.note));
+        mOff.setTimeStamp (std::min (std::max (on + 1.0, off), std::max (on + 1.0, endTick)));
+        seq.addEvent (mOn); seq.addEvent (mOff);
+    }
+    auto end = juce::MidiMessage::endOfTrack();
+    end.setTimeStamp (std::max (endTick, (double) ppq));
+    seq.addEvent (end);
+    seq.sort();
+    seq.updateMatchedPairs();
+    file.addTrack (seq);
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FractalKeys");
+    dir.createDirectory();
+    auto f = dir.getChildFile (juce::File::createLegalFileName (juce::String ("FractalKeys Live-Memory ") + juce::String (bars) + " Takte "
+                                                                + juce::String (juce::Time::getCurrentTime().toMilliseconds() % 100000) + ".mid"));
+    f.deleteFile();
+    if (auto out = f.createOutputStream()) file.writeTo (*out);
+    return f;
+}
+void FractalKeysProcessor::clearMemory() { const juce::SpinLock::ScopedLockType sl (memLock); memRing.clear(); }
 
 LeadSettings FractalKeysProcessor::currentLeadSettings() const
 {
@@ -4814,8 +4998,8 @@ void FractalKeysProcessor::diceNotes()
     setPattern (withGlide (generator.rerollNotes (currentGeneratorSettings(), currentKey().size(), getPattern())), true);
 }
 
-void FractalKeysProcessor::historyBack()    { endNoteEdit(); if (auto* p = history.back())    setPattern (*p, false); }   // laufende Mausrad-Bearbeitung erst abschließen
-void FractalKeysProcessor::historyForward() { endNoteEdit(); if (auto* p = history.forward()) setPattern (*p, false); }
+void FractalKeysProcessor::historyBack()    { endNoteEdit(); const juce::ScopedValueSetter<bool> svs (pcBypass, true); if (auto* p = history.back())    setPattern (*p, false); }   // laufende Mausrad-Bearbeitung erst abschließen; 26.12.: exakt, ohne Kurve
+void FractalKeysProcessor::historyForward() { endNoteEdit(); const juce::ScopedValueSetter<bool> svs (pcBypass, true); if (auto* p = history.forward()) setPattern (*p, false); }
 
 juce::File FractalKeysProcessor::writeMidiFile() const
 {
@@ -7590,6 +7774,33 @@ void FractalKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                          { return a.sample != b.sample ? a.sample < b.sample : a.order < b.order; });   // 17.12.: ohne Heap (siehe oben)
     writeOutput (midi, numSamples, killAll, panicNow);
 
+    {   // 26.12.: Live-Memory – alle gesendeten Noten mit fortlaufender Zeit merken (fester Ring, keine Speicheranforderung)
+        const double start = memBeat;
+        const double safeSpb = std::max (1.0, spb);
+        const juce::SpinLock::ScopedTryLockType tl (memLock);
+        if (tl.isLocked())
+        {
+            for (int i = 0; i < memSpillN; ++i)
+            {
+                const auto& e = memSpill[(size_t) i];
+                if (e.vel >= 0.0f) memRing.noteOn (e.start, e.note, e.vel); else memRing.noteOff (e.start, e.note);
+            }
+            memSpillN = 0;
+        }
+        for (const auto meta : midi)
+        {
+            const auto& m = meta.getMessage();
+            if (! m.isNoteOnOrOff()) continue;
+            const double b = start + (double) meta.samplePosition / safeSpb;
+            if (tl.isLocked()) { if (m.isNoteOn()) memRing.noteOn (b, m.getNoteNumber(), m.getFloatVelocity()); else memRing.noteOff (b, m.getNoteNumber()); }
+            else if (memSpillN < (int) memSpill.size()) memSpill[(size_t) memSpillN++] = { b, 0.0, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : -1.0f };
+        }
+        memBeat += (double) numSamples / safeSpb;
+        const double bb = blockBeat - std::floor (blockBeat / 4.0) * 4.0;   // Abstand zur letzten Taktlinie (4/4)
+        memAnchorUi = start - bb;
+        memNowUi = memBeat;
+    }
+
     // 17.12.: Ausgabe mitschreiben – pro Takt: gesendete Noten und gerade klingende; Ausgabe-Note länger als 16 Beats = hängt
     if (hostPlaying)
     {
@@ -7948,11 +8159,22 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         ideasRestore();   // Melodie-Ideen (falls im Projekt gespeichert)
         gsRestore();      // KOSMOS · GEOMETRIE (Linien, Startzelle)
         cRestore();       // AKKORDE · IDEEN
+        {   // 26.12.: Tonhöhen-Kurve und Zauberwürfel
+            psy::pitchcurve::Curve c;
+            if (psy::pitchcurve::fromString (state.getProperty ("pitchCurve").toString().toStdString(), c)) pcCurve = c;
+        }
         Pattern p;
         if (Pattern::deserialise (pat, p))
         {
+            const juce::ScopedValueSetter<bool> svs (pcBypass, true);   // gespeichertes Pattern exakt übernehmen
             setPattern (p, true);
             patternFromImport = true;   // gespeichertes Pattern nicht durch Regler-Vorschau überschreiben
+        }
+        {
+            cubeMoves = psy::cube::movesFromString (state.getProperty ("cubeMoves").toString().toStdString());
+            Pattern cb;
+            if (Pattern::deserialise (state.getProperty ("cubeBase").toString().toStdString(), cb)) { cubeBase = cb; cubeHash = patternHashOf (getPattern()); }
+            else { cubeBase = {}; cubeMoves.clear(); cubeHash = 0; }
         }
     }
 }

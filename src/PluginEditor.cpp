@@ -511,6 +511,36 @@ void StepView::paint (juce::Graphics& g)
         }
     }
 
+    // 26.12.: Tonhöhen-Kurve über dem Pattern – die Linie gibt die Tonhöhe vor, die Noten liegen darauf
+    if (curveOn())
+    {
+        const auto cv = drag == Drag::Curve ? curveEdit : proc.pitchCurve();
+        const float lowest = (float) proc.pcLowest(), range = (float) proc.pcRange();
+        auto yOf = [&] (float v) { return h - (((lowest + v * range) - (float) geo.lo) + 0.5f) * geo.rowH; };
+        const float x0 = geo.gutter, x1 = w - 1.0f;
+        juce::Path line, area;
+        for (int i = 0; i <= 240; ++i)
+        {
+            const double pos = (double) i / 240.0;
+            const juce::Point<float> q (x0 + (float) pos * (x1 - x0), yOf (psy::pitchcurve::valueAt (cv, pos)));
+            if (i == 0) { line.startNewSubPath (q); area.startNewSubPath (q.x, h); area.lineTo (q); } else { line.lineTo (q); area.lineTo (q); }
+        }
+        area.lineTo (x1, h); area.closeSubPath();
+        const auto cc = Design::C::play;
+        g.setGradientFill (juce::ColourGradient (cc.withAlpha (0.16f), 0.0f, 0.0f, cc.withAlpha (0.02f), 0.0f, h, false));
+        g.fillPath (area);
+        g.setColour (cc.withAlpha (0.22f)); g.strokePath (line, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (cc); g.strokePath (line, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        for (int k = 0; k < cv.n; ++k)
+        {
+            const float x = juce::jlimit (x0 + 5.0f, x1 - 5.0f, x0 + (float) k / (float) (cv.n - 1) * (x1 - x0)), y = yOf (cv.v[(size_t) k]);
+            g.setColour (Design::C::bg); g.fillEllipse (x - 5.5f, y - 5.5f, 11.0f, 11.0f);
+            g.setColour (k == lastCurvePt && drag == Drag::Curve ? juce::Colours::white : cc); g.drawEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f, 2.0f);
+        }
+        g.setColour (cc.withAlpha (0.9f)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.drawText (U ("KURVE AN  ·  Punkte ziehen = Tonhöhe  ·  Rechtsklick = Formen"), juce::Rectangle<float> (geo.gutter + 6.0f, 3.0f, w - geo.gutter - 12.0f, 14.0f), juce::Justification::centredRight);
+    }
+
     if (drag == Drag::Marquee && ! marquee.isEmpty())
     {
         g.setColour (cyan.withAlpha (0.12f));
@@ -568,6 +598,7 @@ void StepView::commit (const Pattern& p, bool toHistory)
 
 void StepView::mouseMove (const juce::MouseEvent& e)
 {
+    if (curveOn() && e.position.y <= rollH() && e.position.x >= 46.0f) { setMouseCursor (juce::MouseCursor::UpDownResizeCursor); return; }
     bool edge = false;
     const int n = noteAt (e.position, proc.getPattern(), edge);
     setMouseCursor (n < 0 ? juce::MouseCursor::NormalCursor
@@ -628,6 +659,17 @@ void StepView::mouseDown (const juce::MouseEvent& e)
     {
         drag = Drag::Velocity;
         setVelocityAt (e.position, false);
+        return;
+    }
+
+    // 26.12.: Tonhöhen-Kurve an = in der Pianoroll wird die Kurve gezogen (Noten einzeln bearbeiten: Kurve ausschalten)
+    if (curveOn() && e.position.x >= geo.gutter)
+    {
+        if (e.mods.isPopupMenu()) { showCurveMenu(); return; }
+        drag = Drag::Curve;
+        curveEdit = proc.pitchCurve();
+        lastCurvePt = -1;
+        curveDragTo (e.position);
         return;
     }
 
@@ -780,8 +822,72 @@ void StepView::randomVelocity (int lo, int hi, bool accent)
                         + juce::String (count) + (sel.empty() ? " Noten (alle)" : " ausgewählten Noten"));
 }
 
+// 26.12.: Tonhöhen-Kurve mit der Maus ziehen. Über mehrere Punkte ziehen = malen (Punkte dazwischen werden mitgenommen).
+void StepView::curveDragTo (juce::Point<float> pos)
+{
+    const auto geo = geometry (proc.getPattern());
+    const float w = (float) getWidth(), h = rollH();
+    const int n = juce::jlimit (2, psy::pitchcurve::maxPts, curveEdit.n);
+    const double pos01 = juce::jlimit (0.0, 1.0, (double) (pos.x - geo.gutter) / (double) std::max (1.0f, w - 1.0f - geo.gutter));
+    const int k = juce::jlimit (0, n - 1, (int) std::lround (pos01 * (double) (n - 1)));
+    const float lowest = (float) proc.pcLowest(), range = (float) std::max (1, proc.pcRange());
+    const float deg = (h - pos.y) / geo.rowH - 0.5f + (float) geo.lo;
+    const float v = juce::jlimit (0.0f, 1.0f, (deg - lowest) / range);
+    if (lastCurvePt >= 0 && std::abs (k - lastCurvePt) > 1)
+        for (int j = std::min (k, lastCurvePt) + 1; j < std::max (k, lastCurvePt); ++j)
+        {
+            const float t = (float) (j - lastCurvePt) / (float) (k - lastCurvePt);
+            curveEdit.v[(size_t) j] = lastCurveVal + (v - lastCurveVal) * t;
+        }
+    curveEdit.v[(size_t) k] = v;
+    lastCurvePt = k; lastCurveVal = v;
+    proc.setPitchCurve (curveEdit, false);
+    if (onInfo)
+    {
+        const auto key = proc.currentKey();
+        const int d = psy::pitchcurve::degreeFor (v, proc.pcLowest(), proc.pcRange());
+        onInfo (U ("Kurve, Punkt ") + juce::String (k + 1) + U (": ") + juce::String (midiNoteName (key.degreeToNote (proc.exportBaseDegree() + d)))
+                + (v <= 0.001f ? U ("  (tiefster Ton)") : v >= 0.999f ? U ("  (höchster Ton)") : juce::String()));
+    }
+    repaint();
+}
+
+void StepView::showCurveMenu()
+{
+    juce::PopupMenu m, shapes, pts;
+    for (int i = 0; i < 8; ++i) shapes.addItem (100 + i, U (psy::pitchcurve::shapeName (i)));
+    const int n = proc.pitchCurve().n;
+    pts.addItem (205, U ("5 Punkte (grob)"), true, n == 5);
+    pts.addItem (209, U ("9 Punkte"), true, n == 9);
+    pts.addItem (216, U ("16 Punkte (fein)"), true, n == 16);
+    m.addSectionHeader (U ("TONHÖHEN-KURVE"));
+    m.addSubMenu (U ("Form"), shapes);
+    m.addSubMenu (U ("Punkte"), pts);
+    m.addItem (1, U ("Kurve an das Pattern anlegen"));
+    m.addSeparator();
+    m.addItem (2, U ("Kurve ausschalten (Pattern bleibt)"));
+    juce::Component::SafePointer<StepView> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [self] (int r)
+    {
+        if (self == nullptr || r <= 0) return;
+        auto& pr = self->proc;
+        if (r >= 100 && r < 108) { pr.setPitchCurve (psy::pitchcurve::shape (r - 100, pr.pitchCurve().n), true); if (self->onInfo) self->onInfo (U ("Kurve: ") + U (psy::pitchcurve::shapeName (r - 100))); }
+        else if (r >= 200)
+        {
+            const auto old = pr.pitchCurve();
+            psy::pitchcurve::Curve c; c.n = r - 200;
+            for (int i = 0; i < c.n; ++i) c.v[(size_t) i] = psy::pitchcurve::valueAt (old, (double) i / (double) (c.n - 1));
+            pr.setPitchCurve (c, true);
+        }
+        else if (r == 1) { pr.setPitchCurve (psy::pitchcurve::fromPattern (pr.getPattern(), pr.pcLowest(), pr.pcRange(), pr.pitchCurve().n), true); }
+        else if (r == 2) { if (self->onInfo) self->onInfo (pr.setPitchCurveOn (false)); }
+        self->repaint();
+    });
+}
+
 void StepView::mouseDrag (const juce::MouseEvent& e)
 {
+    if (drag == Drag::Curve) { curveDragTo (e.position); return; }
     if (drag == Drag::Velocity) { setVelocityAt (e.position, false); return; }
     if (drag == Drag::Pending && e.position.getDistanceFrom (downPos) > 4.0f)
         drag = Drag::Marquee;
@@ -859,6 +965,13 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
 
 void StepView::mouseUp (const juce::MouseEvent&)
 {
+    if (drag == Drag::Curve)
+    {
+        proc.setPitchCurve (curveEdit, true);   // ein Rückgängig-Schritt pro Zug
+        drag = Drag::None; lastCurvePt = -1;
+        repaint();
+        return;
+    }
     if (drag == Drag::Pending && sel.size() > 1 && origSel.empty())   // Klick ins Leere hebt Mehrfachauswahl auf
     {
         sel.clear();
@@ -889,6 +1002,7 @@ void StepView::mouseUp (const juce::MouseEvent&)
 
 void StepView::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (curveOn()) return;   // Kurve an: Noten werden nicht einzeln gesetzt oder gelöscht
     auto p = proc.getPattern();
     bool edge = false;
     const int note = noteAt (e.position, p, edge);
@@ -2365,6 +2479,35 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     sliceButton.setButtonText (U ("✂ SLICE"));
     sliceButton.setTooltip (U ("Schere: im LEAD zufällig einzelne Noten in kürzere teilen (es fällt nie eine Note weg). Sonst: Muster an den Noten zerschneiden und neu ordnen. ↶ = zurück."));
     sliceButton.onClick = [this] { showInfo (proc.sliceShuffle()); stepView.repaint(); };
+    // 26.12.: GENERATOR – Tonhöhen-Kurve, Zauberwürfel, Ton-Würfel, Klaviatur, Live-Memory
+    curveButton.setButtonText (U ("∿ KURVE"));
+    curveButton.setTooltip (U ("Tonhöhen-Kurve: eine Linie wie ein LFO liegt über dem Pattern. Unten = tiefe Töne, nach oben gezogen = höhere Töne der Skala – der Würfel macht den Rhythmus, die Kurve die Melodie."));
+    curveButton.setColour (juce::TextButton::buttonOnColourId, Design::C::play.withAlpha (0.55f));
+    curveButton.onClick = [this] { showInfo (proc.setPitchCurveOn (! proc.flag ("pcOn"))); curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification); stepView.clearSelection(); stepView.repaint(); };
+    cubeButton.setComponentID ("cubeButton"); curveButton.setComponentID ("curveButton");
+    cubeButton.setButtonText (U ("ZAUBERWÜRFEL"));
+    cubeButton.setTooltip (U ("Zauberwürfel: dein Pattern sitzt in acht Blöcken auf den Ecken eines Würfels. Seiten drehen = Blöcke tauschen und verdrehen. Gelöst = dein Original."));
+    cubeButton.setColour (juce::TextButton::buttonOnColourId, Design::C::play.withAlpha (0.55f));
+    cubeButton.onClick = [this] { cubeOpen = ! cubeOpen; resized(); repaint(); };
+    toneDiceButton.setButtonText (U ("TON-WÜRFEL"));
+    toneDiceButton.setTooltip (U ("Würfelt nur die Tonhöhen, der Rhythmus bleibt. Die Auswahl daneben bestimmt wie: in der Skala, nur Oktaven oder nur Halbtöne. Der Regler VARIATION bestimmt, wie viele Noten sich ändern."));
+    toneDiceButton.onClick = [this] { showInfo (proc.diceTones()); stepView.repaint(); };
+    toneDiceButton.setColour (juce::TextButton::buttonColourId, Design::C::play.withAlpha (0.22f));
+    if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter ("toneDice"))) toneDiceBox.addItemList (ch->choices, 1);
+    toneDiceAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "toneDice", toneDiceBox);
+    toneDiceBox.setTooltip (U ("Was der Ton-Würfel ändert: Skala = Töne wandern in der Skala. Nur Oktaven = gleicher Ton, andere Lage. Nur Halbtöne = ein Halbton daneben."));
+    if (auto* ch = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter ("memBars"))) memBarsBox.addItemList (ch->choices, 1);
+    memBarsAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "memBars", memBarsBox);
+    memBarsBox.setTooltip (U ("Live-Memory: wie viele der zuletzt gespielten Takte im Clip landen. Auch nach zehn Minuten Spielen bekommst du nur diesen Ausschnitt."));
+    miniKeys = std::make_unique<MiniKeys> (proc);
+    memoryBox = std::make_unique<MemoryBox> (proc);
+    memoryBox->onInfo = [this] (const juce::String& t) { showInfo (t); };
+    memoryBox->setTooltip (U ("Live-Memory: FractalKeys merkt sich, was gespielt wurde. Hier herausziehen = die letzten Takte als MIDI-Clip in deine DAW."));
+    cubeView = std::make_unique<CubeView> (proc);
+    cubeView->onInfo = [this] (const juce::String& t) { showInfo (t); stepView.repaint(); };
+    cubeView->onClose = [this] { cubeOpen = false; resized(); repaint(); };
+    for (auto* c : std::initializer_list<juce::Component*> { &curveButton, &cubeButton, &toneDiceButton, &toneDiceBox, &memBarsBox, miniKeys.get(), memoryBox.get() }) addChildComponent (*c);
+    addChildComponent (*cubeView);
     evolveButton.setButtonText (U ("EVOLVE"));
     evolveButton.setTooltip (U ("EVOLVE: flache Bassline fein variieren (wie viele Noten, wie weit, welche) und über den Track Stufe für Stufe aufbauen."));
     evolveButton.onClick = [this] { showEvolvePanel(); };
@@ -3669,6 +3812,11 @@ void FractalKeysEditor::paint (juce::Graphics& g)
     if (! panelChords.isEmpty()) drawPanel (g, panelChords, "AKKORDE", green);
     if (! panelArp.isEmpty())    drawPanel (g, panelArp, U ("ARP  ·  Richtung, Tempo, Länge"), cyan);
     if (! panelPattern.isEmpty()) drawPanel (g, panelPattern, "PATTERN LIVE  (Taste halten)", magenta);
+    if (! panelPattern.isEmpty() && miniKeys != nullptr && miniKeys->isVisible())
+    {
+        g.setColour (Design::C::textMute.brighter (0.2f)); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawText (U ("SPIELT GERADE  ·  LIVE-MEMORY"), genKeysLabel, juce::Justification::centredLeft);
+    }
     const bool genView = (page == 0);
     if (page == 6)
     {
@@ -5955,6 +6103,16 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         place ("patRate", r.removeFromLeft (80));
         place ("patOct", r.removeFromLeft (80));
         place ("swing", r.removeFromLeft (80));
+        // 26.12.: rechts daneben – Klaviatur (was gerade klingt) und Live-Memory
+        r.removeFromLeft (14);
+        auto live = r.withTrimmedTop (-14);
+        genKeysLabel = live.removeFromTop (13);
+        if (miniKeys != nullptr) miniKeys->setBounds (live.removeFromTop (36));
+        live.removeFromTop (5);
+        auto mrow = live.removeFromTop (26);
+        memBarsBox.setBounds (mrow.removeFromLeft (92).reduced (0, 1));
+        mrow.removeFromLeft (6);
+        if (memoryBox != nullptr) memoryBox->setBounds (mrow);
     }
     else if (page == 3)
     {
@@ -6015,6 +6173,11 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
                                                              &lockButton, &unlockButton, &clearButton, &sliceButton, &stepView, &glitchButton, &flatButton, &transformButton, &intervalButton,
                                                              &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle, modifierPanel.get(), &patternSwitch })
         c->setVisible (genView);
+    for (auto* c : std::initializer_list<juce::Component*> { &curveButton, &cubeButton, &memBarsBox, miniKeys.get(), memoryBox.get() }) c->setVisible (genView);   // 26.12.
+    toneDiceButton.setVisible (false); toneDiceBox.setVisible (false);
+    if (cubeView != nullptr) cubeView->setVisible (genView && cubeOpen);
+    curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification);
+    cubeButton.setToggleState (cubeOpen, juce::dontSendNotification);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
     for (auto* c : { &swapButton, &splitButton, &mergeButton }) c->setVisible (leadView);
     if (leadCircle != nullptr) leadCircle->setVisible (leadView);   // 18.12.: KREIS nur im LEAD
@@ -6464,6 +6627,11 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         auto cats = panelGen.withTrimmedLeft (330).withHeight (34).reduced (0, 5).withWidth (480);
         const int cwid = cats.getWidth() / 3;
         for (int i = 0; i < 3; ++i) catButtons[i].setBounds (cats.removeFromLeft (cwid).reduced (3, 0));
+        // 26.12.: rechts in der Titelzeile – Tonhöhen-Kurve und Zauberwürfel
+        auto tr = panelGen.withHeight (34).reduced (0, 5).withTrimmedRight (12);
+        cubeButton.setBounds (tr.removeFromRight (126));
+        tr.removeFromRight (6);
+        curveButton.setBounds (tr.removeFromRight (86));
     }
     auto g = panelGen.reduced (12).withTrimmedTop (24);
 
@@ -6526,6 +6694,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
         notesButton.setBounds (ex.removeFromLeft (90).reduced (0, 2));
         ex.removeFromLeft (4);
         varyButton.setBounds (ex.removeFromLeft (80).reduced (0, 2));
+        if (bassView)
+        {
+            // 26.12.: Bassline – der Ton-Würfel sitzt in der Experten-Zeile (oben ist kein Platz)
+            ex.removeFromLeft (10);
+            toneDiceButton.setBounds (ex.removeFromLeft (104).reduced (0, 2));
+            ex.removeFromLeft (4);
+            toneDiceBox.setBounds (ex.removeFromLeft (122).reduced (0, 4));
+            toneDiceButton.setVisible (true); toneDiceBox.setVisible (true);
+        }
     }
     buttons.removeFromLeft (12);
     backButton.setBounds (buttons.removeFromLeft (40).reduced (0, 2));
@@ -6540,6 +6717,15 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     clearButton.setBounds (buttons.removeFromLeft (70).reduced (0, 2));
     buttons.removeFromLeft (4);
     sliceButton.setBounds (buttons.removeFromLeft (76).reduced (0, 2));
+    if (! bassView)
+    {
+        // 26.12.: Ton-Würfel (nur Tonhöhen) mit Art-Auswahl – im LEAD und in der Schnellen Melodie immer sichtbar
+        buttons.removeFromLeft (10);
+        toneDiceButton.setBounds (buttons.removeFromLeft (104).reduced (0, 2));
+        buttons.removeFromLeft (4);
+        toneDiceBox.setBounds (buttons.removeFromLeft (122).reduced (0, 4));
+        toneDiceButton.setVisible (true); toneDiceBox.setVisible (true);
+    }
     if (bassView)
     {
         buttons.removeFromLeft (4);
@@ -6557,6 +6743,12 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     rollRow.removeFromRight (10);
     stepView.setBounds (rollRow);
     noteInfo.setBounds (rollRow.getX(), rollRow.getBottom() + 1, rollRow.getWidth(), 18);
+    if (cubeView != nullptr && cubeOpen)
+    {
+        // 26.12.: Zauberwürfel als Fenster über dem rechten Teil der Pianoroll (das Pattern links bleibt sichtbar)
+        cubeView->setBounds (rollRow.getRight() - 150, rollRow.getY() - 2, 150 + 10 + 196, 356);
+        cubeView->toFront (false);
+    }
     // 15.12.: Velocity Min/Max/Random ausgeblendet – Velocity ist fest 100, Zufall macht jetzt der MIDI-Modifier (Code bleibt)
     for (auto* c : std::initializer_list<juce::Component*> { &velMinSlider, &velMaxSlider, &velRandomButton, &velAccentToggle }) c->setVisible (false);
     {

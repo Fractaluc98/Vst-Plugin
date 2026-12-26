@@ -2957,6 +2957,133 @@ static int runMidiTests()
         FractalKeysProcessor q3; q3.setStateInformation (mb3.getData(), (int) mb3.getSize());
         check (removed && q.param ("progKeys") == 1 && q3.param ("progKeys") == 2, "Akkorde, Tasten: altes Projekt laedt 'Taste transponiert', neuer Wert wird gespeichert und geladen");
     }
+    // ---------------- 26.12.: GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Live-Memory ----------------
+    {
+        auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; fresh (p);
+        p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+        p.dice();
+        auto rhythmOf = [] (const psy::Pattern& q) { std::vector<int> r; for (int i = 0; i < q.length(); ++i) if (q.steps[(size_t) i].on) r.push_back (i); return r; };
+        auto rising = [] (const psy::Pattern& q) { int prev = -1000; for (auto& st : q.steps) if (st.on) { if (st.degree < prev) return false; prev = st.degree; } return true; };
+        const auto before = p.getPattern();
+        p.setPitchCurveOn (true);
+        check (rhythmOf (p.getPattern()) == rhythmOf (before) && p.flag ("pcOn"), "Kurve einschalten: der Rhythmus bleibt, die Kurve ist an");
+        p.setPitchCurve (psy::pitchcurve::shape (1, 9), true);
+        const auto up = p.getPattern();
+        int lo = 1000, hi = -1000; for (auto& st : up.steps) if (st.on) { lo = std::min (lo, st.degree); hi = std::max (hi, st.degree); }
+        check (rising (up) && rhythmOf (up) == rhythmOf (before) && lo == p.pcLowest() && hi > lo + 3, "Kurve aufwaerts: Toene steigen vom tiefsten Ton an, Rhythmus unveraendert");
+        p.setPitchCurve (psy::pitchcurve::flat (0.0f, 9), true);
+        bool allLow = true; for (auto& st : p.getPattern().steps) if (st.on && st.degree != p.pcLowest()) allLow = false;
+        check (allLow, "Kurve flach unten: nur der tiefste Ton");
+        p.setPitchCurve (psy::pitchcurve::shape (1, 9), true);
+        bool diceFollows = true; int rhythmChanged = 0;
+        for (int i = 0; i < 6; ++i) { p.dice(); if (! rising (p.getPattern())) diceFollows = false; if (rhythmOf (p.getPattern()) != rhythmOf (up)) ++rhythmChanged; }
+        check (diceFollows && rhythmChanged >= 3, "Kurve an + Wuerfeln: neuer Rhythmus, die Toene folgen weiter der Kurve");
+        const auto afterDice = p.getPattern();
+        p.setPitchCurve (psy::pitchcurve::shape (2, 9), true);
+        p.historyBack();
+        bool undone = p.getPattern().length() == afterDice.length();
+        for (int i = 0; undone && i < afterDice.length(); ++i) undone = p.getPattern().steps[(size_t) i].degree == afterDice.steps[(size_t) i].degree && p.getPattern().steps[(size_t) i].on == afterDice.steps[(size_t) i].on;
+        check (undone, "Kurve: Rueckgaengig holt genau das vorige Pattern zurueck");
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        auto qq = std::make_unique<FractalKeysProcessor>(); qq->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (qq->flag ("pcOn") && qq->pitchCurve() == p.pitchCurve() && rhythmOf (qq->getPattern()) == rhythmOf (p.getPattern()), "Kurve: wird mit dem Projekt gespeichert und geladen");
+        const auto keep = p.getPattern();
+        p.setPitchCurveOn (false);
+        bool same = true; for (int i = 0; i < keep.length(); ++i) if (p.getPattern().steps[(size_t) i].degree != keep.steps[(size_t) i].degree) same = false;
+        check (same && ! p.flag ("pcOn"), "Kurve ausschalten: das Pattern bleibt, wie es ist");
+    }
+    {
+        auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; fresh (p);
+        p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0);
+        p.setParamIndex ("genTone", 0);   // Tonvorrat „Grundton“: hier änderte „Nur Töne“ vorher nichts
+        p.dice();
+        bool allModes = true, rhythmKept = true;
+        for (int mode = 0; mode < 3; ++mode)
+        {
+            p.setParamIndex ("toneDice", mode);
+            const auto a = p.getPattern();
+            p.diceTones();
+            const auto b = p.getPattern();
+            int diff = 0;
+            for (int i = 0; i < a.length() && i < b.length(); ++i)
+            {
+                if (a.steps[(size_t) i].on != b.steps[(size_t) i].on) rhythmKept = false;
+                if (a.steps[(size_t) i].on && (a.steps[(size_t) i].degree != b.steps[(size_t) i].degree || a.steps[(size_t) i].chroma != b.steps[(size_t) i].chroma)) ++diff;
+            }
+            if (diff < 1) allModes = false;
+        }
+        check (allModes && rhythmKept, "Ton-Wuerfel im LEAD mit Tonvorrat 'Grundton': Skala, Oktaven und Halbtoene aendern jeweils Noten, der Rhythmus bleibt");
+        p.setParamIndex ("toneDice", 1);
+        p.setParamIndex ("genTone", 0); p.dice();
+        const int n = p.currentKey().size();
+        const auto a = p.getPattern(); p.diceTones(); const auto b = p.getPattern();
+        bool octOnly = true; for (int i = 0; i < a.length(); ++i) if (a.steps[(size_t) i].on && (b.steps[(size_t) i].degree - a.steps[(size_t) i].degree) % n != 0) octOnly = false;
+        check (octOnly, "Ton-Wuerfel 'Nur Oktaven': jede Note bleibt derselbe Ton, nur die Lage wechselt");
+    }
+    {
+        auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; fresh (p);
+        p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.setParamIndex ("genLevel", 4);
+        p.dice();
+        const auto orig = p.getPattern();
+        auto eq = [] (const psy::Pattern& a, const psy::Pattern& b)
+        {
+            if (a.length() != b.length()) return false;
+            for (int i = 0; i < a.length(); ++i) if (a.steps[(size_t) i].on != b.steps[(size_t) i].on || (a.steps[(size_t) i].on && a.steps[(size_t) i].degree != b.steps[(size_t) i].degree)) return false;
+            return true;
+        };
+        auto ons = [] (const psy::Pattern& a) { int c = 0; for (auto& st : a.steps) if (st.on) ++c; return c; };
+        p.cubeTurn (psy::cube::R * 2);
+        const bool changed = ! eq (p.getPattern(), orig) && ons (p.getPattern()) == ons (orig) && p.cubeMoveCount() == 1;
+        for (int i = 0; i < 3; ++i) p.cubeTurn (psy::cube::R * 2);
+        check (changed && eq (p.getPattern(), orig) && p.cubeMoveCount() == 0, "Zauberwuerfel: eine Drehung veraendert das Pattern (keine Note geht verloren), viermal dieselbe = Original");
+        p.cubeScramble (3);
+        const bool scrambled = p.cubeMoveCount() > 0;
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        auto qq = std::make_unique<FractalKeysProcessor>(); qq->setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool loaded = qq->cubeMoveCount() == p.cubeMoveCount() && eq (qq->getPattern(), p.getPattern());
+        qq->cubeSolve();
+        check (scrambled && loaded && eq (qq->getPattern(), orig), "Zauberwuerfel: Zustand wird mit dem Projekt gespeichert; LOESEN nach dem Laden holt das Original");
+        p.cubeBack(); p.cubeBack(); p.cubeBack(); p.cubeBack();
+        check (eq (p.getPattern(), orig) && p.cubeMoveCount() == 0, "Zauberwuerfel: ZURUECK dreht Schritt fuer Schritt bis zum Original");
+        p.cubeTurn (psy::cube::F * 2);
+        p.dice();
+        check (p.cubeMoveCount() == 0 && p.cubeState().solved(), "Zauberwuerfel: neu gewuerfelt = das neue Pattern ist das Original, der Wuerfel ist wieder geloest");
+    }
+    {   // Live-Memory: 14 Takte Pattern spielen, die letzten 8 Takte als Clip
+        auto pp = std::make_unique<FractalKeysProcessor>(); auto& p = *pp; p.prepareToPlay (48000.0, 512);
+        p.setParamIndex ("mode", 2); p.setParamIndex ("cat", 0); p.dice();
+        setFloat (p, "patAuto", 1.0f);
+        TestPlayHead ph; ph.bpm = 120.0; p.setPlayHead (&ph);
+        int onsLast8 = 0;
+        const int blocksPerBar = 187, total = 14 * 96000 / 512;   // 2 s pro Takt bei 120 BPM
+        (void) blocksPerBar;
+        for (int b = 0; b < total; ++b)
+        {
+            juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+            p.processBlock (buf, midi);
+            for (const auto meta : midi)
+                if (meta.getMessage().isNoteOn())
+                {
+                    const double beat = ((double) ph.samples + meta.samplePosition) / 24000.0;
+                    if (beat >= 24.0 - 1.0e-6 && beat < 56.0 - 1.0e-6) ++onsLast8;
+                }
+            ph.samples += 512;
+        }
+        p.setParamIndex ("memBars", 2);
+        const auto notes = p.memoryNotes (8);
+        bool inside = true; for (auto& nn : notes) if (nn.start < -1.0e-6 || nn.start + nn.length > 32.0 + 1.0e-6) inside = false;
+        std::printf ("      Live-Memory: %d Noten im Ausschnitt, erwartet %d\n", (int) notes.size(), onsLast8);
+        check (onsLast8 > 20 && (int) notes.size() == onsLast8 && inside, "Live-Memory: die letzten 8 Takte enthalten genau die gespielten Noten, nichts ragt hinaus");
+        const auto f = p.writeMemoryMidiFile();
+        juce::MidiFile mf; int fileOns = 0; double lastTick = 0.0;
+        if (f.existsAsFile()) { juce::FileInputStream in (f); if (in.openedOk() && mf.readFrom (in)) for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* ev : *mf.getTrack (t)) { if (ev->message.isNoteOn()) ++fileOns; if (ev->message.isNoteOff()) lastTick = std::max (lastTick, ev->message.getTimeStamp()); } }
+        check (f.existsAsFile() && fileOns == onsLast8 && lastTick <= 32.0 * 960.0 + 1.0, "Live-Memory: der MIDI-Clip enthaelt dieselben Noten und ist hoechstens 8 Takte lang");
+        p.setParamIndex ("memBars", 0);
+        check ((int) p.memoryNotes (p.memoryBars()).size() < onsLast8 / 2 && p.memoryBars() == 2, "Live-Memory: 2 Takte gewaehlt = entsprechend weniger Noten");
+        p.clearMemory();
+        check (p.memoryNotes (8).empty() && ! p.writeMemoryMidiFile().existsAsFile(), "Live-Memory: nach dem Leeren gibt es keinen Clip");
+        p.setPlayHead (nullptr);
+    }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
 }
@@ -3738,6 +3865,31 @@ static int runNightShots (const juce::File& outDir, int skin)
         if (pg == 2) proc.apvts.state.setProperty ("chordStyle", 0, nullptr);
         proc.playingChord = 1;
         nightShot (proc, outDir.getChildFile ("akkorde_" + juce::String (pg) + "_s" + juce::String (skin) + ".png"));
+    }
+    // GENERATOR: Lead mit Tonhöhen-Kurve, Zauberwürfel offen und verdreht, Bassline
+    for (int v = 0; v < 4; ++v)
+    {
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", v == 3 ? 1 : 0);
+        proc.setParamIndex ("genLevel", 4);
+        proc.dice();
+        if (v == 1) { proc.setPitchCurveOn (true); proc.setPitchCurve (psy::pitchcurve::shape (5, 9), true); }
+        if (v == 2) { proc.cubeTurn (psy::cube::R * 2); proc.cubeTurn (psy::cube::U * 2); proc.cubeTurn (psy::cube::F * 2 + 1); }
+        proc.playingStep = 5;
+        for (int i = 0; i < 4; ++i) proc.uiNotes[(size_t) i] = 0;
+        proc.uiNotes[2] = (1u << (66 - 64)) | (1u << (73 - 64));
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        if (v == 2) if (auto* b = dynamic_cast<juce::Button*> (ed->findChildWithID ("cubeButton"))) if (b->onClick) b->onClick();
+        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+        static const char* nm[] = { "lead", "kurve", "wuerfel", "bass" };
+        auto f = outDir.getChildFile (juce::String ("gen_") + nm[v] + "_s" + juce::String (skin) + ".png");
+        f.deleteFile();
+        if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+        std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     // XYZ-PAD: neue Formen, gekippt, Überblenden, Zen-Garten
     struct XyzShot { const char* name; int mode; float shape, tilt, turn, morph; int mode2, world; float z; };

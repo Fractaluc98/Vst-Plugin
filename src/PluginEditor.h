@@ -6,6 +6,7 @@
 #include "XyzPadView.h"
 #include "LeadCircleView.h"
 #include "ChordSimpleView.h"
+#include "GenTools.h"
 #include <set>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -89,7 +90,14 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum class Drag { None, Move, Resize, Marquee, Pending, Velocity };
+    enum class Drag { None, Move, Resize, Marquee, Pending, Velocity, Curve };
+    // 26.12.: Tonhöhen-Kurve – liegt über der Pianoroll, Punkte ziehen = Tonhöhe (nur wenn „KURVE“ an ist)
+    bool curveOn() const { return proc.flag ("pcOn"); }
+    void curveDragTo (juce::Point<float> pos);
+    void showCurveMenu();
+    psy::pitchcurve::Curve curveEdit;
+    int lastCurvePt = -1;
+    float lastCurveVal = 0.0f;
     static constexpr float velLaneH = 46.0f;
     float rollH() const { return std::max (40.0f, (float) getHeight() - velLaneH - 4.0f); }
     void setVelocityAt (juce::Point<float> pos, bool commitNow);
@@ -936,6 +944,15 @@ private:
     juce::TextButton instrumentBtn;   // Instrument im Plugin laden (VST3)
     // JAM (12.12.): Fenster über die untere Leiste, LOOP-Schnelltaste daneben, ✂ SLICE auf der Generator-Seite
     juce::TextButton jamBtn, sliceButton;
+    // 26.12.: GENERATOR – Kurve, Zauberwürfel, Ton-Würfel, Klaviatur, Live-Memory
+    juce::TextButton curveButton, cubeButton, toneDiceButton;
+    juce::ComboBox toneDiceBox, memBarsBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> toneDiceAtt, memBarsAtt;
+    std::unique_ptr<MiniKeys> miniKeys;
+    std::unique_ptr<MemoryBox> memoryBox;
+    std::unique_ptr<CubeView> cubeView;
+    bool cubeOpen = false;
+    juce::Rectangle<int> genKeysLabel;
     juce::ToggleButton jamLoopQuick;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> jamLoopAtt;
     std::unique_ptr<JamPanel> jamPanel;

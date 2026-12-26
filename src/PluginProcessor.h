@@ -51,6 +51,10 @@
 #include "core/Orbit.h"
 #include "core/Circle.h"
 #include "core/XyzPad.h"
+#include "core/PitchCurve.h"
+#include "core/ToneDice.h"
+#include "core/Cube.h"
+#include "core/LiveMemory.h"
 #include "core/Tonnetz.h"
 #include "PreviewSynth.h"
 #include <array>
@@ -245,6 +249,23 @@ public:
     std::atomic<bool> kzViewPole { true };
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
+    // 26.12.: GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Live-Memory (alles GUI-Thread, außer dem Mitschreiben)
+    psy::pitchcurve::Curve pitchCurve() const;
+    void setPitchCurve (const psy::pitchcurve::Curve& c, bool addToHistory);
+    juce::String setPitchCurveOn (bool on);
+    int pcLowest() const;
+    int pcRange() const;
+    juce::String diceTones();
+    psy::cube::State cubeState();
+    int cubeMoveCount();
+    juce::String cubeTurn (int move);
+    juce::String cubeScramble (int count);
+    juce::String cubeBack();
+    juce::String cubeSolve();
+    int memoryBars() const;
+    std::vector<psy::livememory::Note> memoryNotes (int bars) const;
+    juce::File writeMemoryMidiFile() const;
+    void clearMemory();
     int progKeyMode() const;   // 26.12.: 0 Folge spielt, 1 Taste bestimmt die Lage (alt), 2 jede Taste = ein Akkord (auch: keine Folge vorhanden)
     bool journeyActive() const;
     // ---- MULTI-GENERATOR-ENGINE ----
@@ -655,6 +676,22 @@ private:
     int progLastIdx = -1, progSongStep = 0;
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
+    // 26.12.: Tonhöhen-Kurve / Zauberwürfel (GUI-Thread)
+    psy::pitchcurve::Curve pcCurve = psy::pitchcurve::flat (0.0f, 9);
+    bool pcBypass = false;
+    std::vector<int> cubeMoves;
+    psy::Pattern cubeBase;
+    size_t cubeHash = 0;
+    void cubeSync();
+    void cubeStore();
+    void cubeApply (bool addToHistory);
+    // 26.12.: Live-Memory
+    mutable juce::SpinLock memLock;
+    psy::livememory::Ring memRing;                 // unter memLock
+    std::array<psy::livememory::Note, 256> memSpill {};   // Audio-Thread: Noten, die während des Auslesens kamen
+    int memSpillN = 0;
+    double memBeat = 0.0;                          // fortlaufender Beat-Zähler (springt nie zurück)
+    std::atomic<double> memNowUi { 0.0 }, memAnchorUi { 0.0 };
     std::vector<int> progKeepBuf;              // 26.12.: Stimmen über einen Tastenwechsel behalten (Jede Taste = ein Akkord)
     int progKeyDeg = -100000;                  // 26.12.: Stufe der zuletzt gespielten Taste (Jede Taste = ein Akkord)
     // Akkord-Erweiterungen (Audio-Thread)

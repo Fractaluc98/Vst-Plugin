@@ -2484,7 +2484,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     curveButton.setTooltip (U ("Tonhöhen-Kurve: eine Linie wie ein LFO liegt über dem Pattern. Unten = tiefe Töne, nach oben gezogen = höhere Töne der Skala – der Würfel macht den Rhythmus, die Kurve die Melodie."));
     curveButton.setColour (juce::TextButton::buttonOnColourId, Design::C::play.withAlpha (0.55f));
     curveButton.onClick = [this] { showInfo (proc.setPitchCurveOn (! proc.flag ("pcOn"))); curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification); stepView.clearSelection(); stepView.repaint(); };
-    cubeButton.setComponentID ("cubeButton"); curveButton.setComponentID ("curveButton");
+    cubeButton.setComponentID ("cubeButton"); curveButton.setComponentID ("curveButton"); stepView.setComponentID ("stepView");
     cubeButton.setButtonText (U ("ZAUBERWÜRFEL"));
     cubeButton.setTooltip (U ("Zauberwürfel: dein Pattern sitzt in acht Blöcken auf den Ecken eines Würfels. Seiten drehen = Blöcke tauschen und verdrehen. Gelöst = dein Original."));
     cubeButton.setColour (juce::TextButton::buttonOnColourId, Design::C::play.withAlpha (0.55f));

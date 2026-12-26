@@ -52,6 +52,7 @@ public:
     explicit ChordEasyPanel (FractalKeysProcessor& p) : proc (p)
     {
         setOpaque (true);
+        setComponentID ("chordEasy");
         using APVTS = juce::AudioProcessorValueTreeState;
         for (auto* s : { &moodSlider, &dareSlider })
         {
@@ -385,6 +386,9 @@ public:
 
     // für Tests und Screenshots
     juce::Rectangle<int> styleRect (int i) const { return i >= 0 && i < (int) styleRects.size() ? styleRects[(size_t) i] : juce::Rectangle<int>(); }
+    juce::Rectangle<int> keyModeRect (int i) const { return keyRect[(size_t) juce::jlimit (0, 1, i)]; }
+    juce::Rectangle<int> diceRectAt (int i) const { return diceRect[(size_t) juce::jlimit (0, 2, i)]; }
+    juce::Rectangle<int> undoRectAt() const { return undoRect; }
 
 private:
     void timerCallback() override

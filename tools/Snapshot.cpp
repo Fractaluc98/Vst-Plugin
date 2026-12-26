@@ -3988,6 +3988,149 @@ static int runNightShots (const juce::File& outDir, int skin)
     return 0;
 }
 
+// 26.12.: Bedienung mit der Maus nachstellen (Klicks und Ziehen auf den neuen Flächen) – findet Abstürze und tote Flächen
+static juce::Component* findById (juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id) return &root;
+    for (auto* c : root.getChildren()) if (auto* f = findById (*c, id)) return f;
+    return nullptr;
+}
+static juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> p, juce::Point<float> down, int clicks = 1, bool dragged = false,
+                                 juce::ModifierKeys mods = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier))
+{
+    const auto t = juce::Time::getCurrentTime();
+    return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, t, down, t, clicks, dragged);
+}
+static void clickAt (juce::Component& c, juce::Point<float> p, int clicks = 1) { c.mouseDown (mouseAt (c, p, p, clicks)); c.mouseUp (mouseAt (c, p, p, clicks)); }
+static int runClickTests()
+{
+    int fails = 0;
+    auto check = [&fails] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "OK  " : "FAIL", what); if (! ok) ++fails; };
+    {   // Akkordseite EINFACH
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true); ed->resized();
+        auto* easy = dynamic_cast<ChordEasyPanel*> (findById (*ed, "chordEasy"));
+        check (easy != nullptr && easy->isVisible() && proc.getProgression().empty() && proc.progKeyMode() == 2, "Klick-Test: Akkordseite oeffnet auf EINFACH; ohne Folge ist jede Taste ein Akkord");
+        if (easy != nullptr)
+        {
+            clickAt (*easy, easy->styleRect (1).getCentre().toFloat());
+            const auto afterStyle = proc.getProgression();
+            check (afterStyle.size() >= 3 && (int) proc.apvts.state.getProperty ("chordStyle", -1) == 1 && proc.param ("progRhythm") == psy::harmony::PsyStabs && proc.progKeyMode() == 0,
+                   "Klick-Test: Stil HITECH STABS -> neue Folge, Psy-Stabs, 'Die Folge spielt'");
+            clickAt (*easy, easy->keyModeRect (1).getCentre().toFloat());
+            const bool k2 = proc.param ("progKeys") == 2;
+            clickAt (*easy, easy->keyModeRect (0).getCentre().toFloat());
+            check (k2 && proc.param ("progKeys") == 0, "Klick-Test: Umschalten 'Jede Taste = ein Akkord' und zurueck");
+            bool changedOnce = false;
+            for (int i = 0; i < 4 && ! changedOnce; ++i)
+            {
+                clickAt (*easy, easy->diceRectAt (0).getCentre().toFloat());
+                const auto now = proc.getProgression();
+                changedOnce = now.size() != afterStyle.size();
+                for (size_t k = 0; ! changedOnce && k < now.size(); ++k) changedOnce = now[k].root != afterStyle[k].root || now[k].minor != afterStyle[k].minor || now[k].ext != afterStyle[k].ext;
+            }
+            const int rhythmBefore = proc.param ("progRhythm");
+            clickAt (*easy, easy->diceRectAt (1).getCentre().toFloat());
+            clickAt (*easy, easy->diceRectAt (2).getCentre().toFloat());
+            clickAt (*easy, easy->undoRectAt().getCentre().toFloat());
+            check (changedOnce && rhythmBefore == psy::harmony::PsyStabs && ! proc.getProgression().empty(), "Klick-Test: Wuerfel NEUE AKKORDE / NEUE SPIELWEISE / ALLES und Rueckgaengig laufen durch");
+            // Seite neu zeichnen (mit Folge)
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            check (img.isValid(), "Klick-Test: Akkordseite zeichnet sich nach den Klicks");
+        }
+    }
+    {   // Generator: Kurve ziehen, Zauberwürfel anklicken
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", 0); proc.dice();
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true); ed->resized();
+        auto* curveBtn = dynamic_cast<juce::Button*> (findById (*ed, "curveButton"));
+        auto* cubeBtn = dynamic_cast<juce::Button*> (findById (*ed, "cubeButton"));
+        auto* sv = findById (*ed, "stepView");
+        check (curveBtn != nullptr && cubeBtn != nullptr && sv != nullptr, "Klick-Test: Knoepfe KURVE und ZAUBERWUERFEL und die Pianoroll sind da");
+        if (curveBtn != nullptr && cubeBtn != nullptr && sv != nullptr)
+        {
+            if (curveBtn->onClick) curveBtn->onClick();
+            const bool on = proc.flag ("pcOn");
+            // von links unten nach rechts oben ziehen = aufsteigende Melodie
+            const float w = (float) sv->getWidth(), h = (float) sv->getHeight() - 50.0f;
+            const juce::Point<float> a (60.0f, h - 6.0f), b (w - 8.0f, 8.0f);
+            sv->mouseDown (mouseAt (*sv, a, a));
+            for (int i = 1; i <= 20; ++i) { const auto q = a + (b - a) * ((float) i / 20.0f); sv->mouseDrag (mouseAt (*sv, q, a, 1, true)); }
+            sv->mouseUp (mouseAt (*sv, b, a, 1, true));
+            const auto c = proc.pitchCurve();
+            int prev = -1000; bool rising = true; int lo = 1000, hi = -1000;
+            for (auto& st : proc.getPattern().steps) if (st.on) { if (st.degree < prev) rising = false; prev = st.degree; lo = std::min (lo, st.degree); hi = std::max (hi, st.degree); }
+            check (on && c.v[0] < 0.15f && c.v[(size_t) (c.n - 1)] > 0.85f && rising && hi > lo, "Klick-Test: Kurve von links unten nach rechts oben gezogen -> aufsteigende Melodie im Pattern");
+            if (curveBtn->onClick) curveBtn->onClick();
+            check (! proc.flag ("pcOn"), "Klick-Test: Kurve wieder aus");
+            if (cubeBtn->onClick) cubeBtn->onClick();
+            auto* cv = dynamic_cast<CubeView*> (findById (*ed, "cubeView"));
+            check (cv != nullptr && cv->isVisible(), "Klick-Test: Zauberwuerfel oeffnet sich");
+            if (cv != nullptr)
+            {
+                auto img0 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);   // einmal zeichnen: legt die Klick-Flächen an
+                (void) img0;
+                const auto ca = cv->cubeArea();
+                const auto before = proc.getPattern();
+                clickAt (*cv, { ca.getCentreX(), ca.getCentreY() - ca.getHeight() * 0.22f });   // obere Seite
+                const int after1 = proc.cubeMoveCount();
+                clickAt (*cv, { ca.getCentreX() - ca.getWidth() * 0.12f, ca.getCentreY() + ca.getHeight() * 0.15f });   // vordere Seite (links)
+                const int after2 = proc.cubeMoveCount();
+                check (after1 == 1 && after2 == 2, "Klick-Test: Klick auf die obere und die vordere Seite des Wuerfels dreht je einmal");
+                proc.cubeSolve();
+                bool same = true; const auto now = proc.getPattern();
+                for (int i = 0; i < before.length() && i < now.length(); ++i) if (before.steps[(size_t) i].on != now.steps[(size_t) i].on || before.steps[(size_t) i].degree != now.steps[(size_t) i].degree) same = false;
+                check (same, "Klick-Test: LOESEN bringt das Pattern von vor den Klicks zurueck");
+            }
+        }
+    }
+    {   // XYZ-Pad: Aufnahme mit der Maus, Mausrad = Z
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+        setFloat (proc, "xyzOn", 1.0f);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true); ed->resized();
+        auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad"));
+        check (view != nullptr, "Klick-Test: Seite XYZ-PAD ist da");
+        if (view != nullptr)
+        {
+            const auto pad = view->padBounds();
+            view->armRecordingForTest();
+            const juce::Point<float> a (pad.getX() + pad.getWidth() * 0.2f, pad.getCentreY()), b (pad.getX() + pad.getWidth() * 0.8f, pad.getY() + pad.getHeight() * 0.2f);
+            view->mouseDown (mouseAt (*view, a, a));
+            for (int i = 1; i <= 24; ++i)
+            {
+                juce::Thread::sleep (25);
+                const auto q = a + (b - a) * ((float) i / 24.0f);
+                view->mouseDrag (mouseAt (*view, q, a, 1, true));
+                view->advance (0.025f);
+            }
+            view->mouseUp (mouseAt (*view, b, a, 1, true));
+            const auto rec = proc.xyzRecording();
+            check (rec.n == psy::xyz::maxRec && proc.param ("xyzMode") == psy::xyz::Aufnahme && rec.p[0].x < 0.3f && rec.p[(size_t) (rec.n * 3 / 4)].x > 0.55f,
+                   "Klick-Test: im Pad gezogen bei AUFNEHMEN -> Aufnahme mit 256 Punkten, Bewegung AUFNAHME ist gewaehlt");
+            const float z0 = proc.apvts.getRawParameterValue ("xyzZ")->load();
+            juce::MouseWheelDetails wd; wd.deltaX = 0.0f; wd.deltaY = 0.5f; wd.isReversed = false; wd.isSmooth = false; wd.isInertial = false;
+            view->mouseWheelMove (mouseAt (*view, pad.getCentre(), pad.getCentre(), 1, false, juce::ModifierKeys()), wd);
+            check (proc.apvts.getRawParameterValue ("xyzZ")->load() > z0, "Klick-Test: Mausrad ueber dem Pad macht Z groesser");
+            for (int t = 0; t < 30; ++t) view->advance (0.032f);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            check (img.isValid(), "Klick-Test: XYZ-Pad zeichnet sich nach der Aufnahme");
+        }
+    }
+    std::printf ("Klick-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
+    return fails;
+}
+
 // 26.12.: Messung – wie lange dauert es, das XYZ-Pad einmal zu zeichnen (Punkt in Bewegung, STERNE-Bahn bzw. Kreis)?
 static int runPadBench()
 {
@@ -4033,6 +4176,7 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc > 1 && juce::String (argv[1]) == "--padbench") return runPadBench();
+    if (argc > 1 && juce::String (argv[1]) == "--klick") return runClickTests() == 0 ? 0 : 1;
     if (argc > 2 && juce::String (argv[1]) == "--nacht") return runNightShots (juce::File { juce::String (argv[2]) }, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (argc > 2 && juce::String (argv[1]) == "--skins")
     {

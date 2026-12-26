@@ -783,6 +783,9 @@ public:
         if (game.flying || pathDirty || recording) repaint (starPanel);
     }
 
+    // Für Tests: Pad-Fläche und Aufnahme-Knopf
+    juce::Rectangle<float> padBounds() const { return pad; }
+    void armRecordingForTest() { armRecording (true); }
     // Für Tests und Screenshots: Kugel schleudern wie mit der Maus
     void shootForTest (psy::xyz::Pt from, psy::xyz::Pt velocity) { game.shoot (from, velocity); ballTrailN = 0; }
     int routeLength() const { return route.n; }

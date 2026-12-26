@@ -123,6 +123,7 @@ public:
     explicit CubeView (FractalKeysProcessor& p) : proc (p)
     {
         setOpaque (false);
+        setComponentID ("cubeView");
         auto setup = [this] (juce::TextButton& b, const char* text, const char* tip, std::function<void()> fn)
         {
             b.setButtonText (juce::String::fromUTF8 (text));

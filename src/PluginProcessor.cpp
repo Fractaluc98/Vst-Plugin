@@ -658,6 +658,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalKeysProcessor::create
     integer ("xyzCcX", "XYZ-Pad: CC X (0 = aus)", 0, 127, 20);
     integer ("xyzCcY", "XYZ-Pad: CC Y (0 = aus)", 0, 127, 21);
     integer ("xyzCcZ", "XYZ-Pad: CC Z (0 = aus)", 0, 127, 22);
+    // 26.12.: Akkordseite – was eine gehaltene Taste macht (hinten angehängt; alte Projekte laden „Taste transponiert“)
+    choice ("progKeys", "Akkorde: Tasten", { "Folge spielt (wie angezeigt)", "Taste bestimmt die Lage (wie bisher)", "Jede Taste = ein Akkord" }, 0);
     return l;
 }
 
@@ -2652,7 +2654,9 @@ MusterSettings FractalKeysProcessor::currentMuster() const
     return m;
 }
 
-bool FractalKeysProcessor::progressionActive() const { return activeModule() == ModChords && progLen.load() > 0; }   // Akkorde nur als eigenes Modul
+bool FractalKeysProcessor::progressionActive() const { return activeModule() == ModChords && (progLen.load() > 0 || progKeyMode() == 2); }
+// 26.12.: Tasten-Verhalten der Akkordseite. Ohne Folge ist „Folge spielt“ sinnlos (früher: Stille) – dann ist jede Taste ein Akkord.
+int FractalKeysProcessor::progKeyMode() const { const int m = param ("progKeys"); return (m == 0 && progLen.load() == 0) ? 2 : m; }   // Akkorde nur als eigenes Modul
 
 bool FractalKeysProcessor::journeyActive() const { return activeModule() == ModKosmos && param ("arpMuster") == (int) psy::Muster::Reise; }
 
@@ -5659,7 +5663,18 @@ std::vector<int> FractalKeysProcessor::notesForArp() const
     if ((journeyActive() || helixActive()) && ! journeyNotes.empty())
         return journeyNotes;
     if (progressionActive() && ! activeKeys().empty())
-        return progressionChordNotes (progIndex, activeKeys().front().inNote - (60 + key.root));
+    {
+        const int km2 = progKeyMode();
+        if (km2 == 2)
+        {
+            // Jede Taste = ein Akkord: der ARP spielt den Akkord der zuletzt gedrückten Taste
+            if (progRunning && ! progVoicing.empty()) return progPlay.empty() ? progVoicing : progPlay;
+            const int n = std::max (1, key.size());
+            const int deg = activeKeys().back().degree, degIn = posMod (deg, n);
+            return psy::harmony::voiceLead (psy::harmony::diatonic (key, degIn), {}, 57 + 12 * juce::jlimit (-2, 2, activeKeys().back().inNote / 12 - 5));
+        }
+        return progressionChordNotes (progIndex, km2 == 1 ? activeKeys().front().inNote - (60 + key.root) : 0);
+    }
     const auto km = (KeyMapMode) param ("keymap");
     const bool chords = param ("mode") == 1;
     ChordSettings cs;
@@ -5880,6 +5895,14 @@ void FractalKeysProcessor::handleNoteOff (int note, int sample, int, int channel
     directOut[(size_t) note].clear();
     if (dialogActive()) dialogNoteOff (note);
     if (melodyActive()) melodyNoteOff (note, sample, channel);
+    // 26.12.: Akkordseite – letzte Taste losgelassen = die Akkorde enden sofort (vorher klangen sie bis zum Ende ihrer Länge
+    // weiter, mehrere kurz gespielte Tasten überlagerten sich). „Taste transponiert“ (alte Projekte) bleibt wie bisher.
+    if (progRunning && activeModule() == ModChords && progKeyMode() != 1 && activeKeys().empty())
+    {
+        for (int n = 0; n < 128; ++n)
+            if (seqSounding[(size_t) n]) { outEvents.push_back ({ sample, 0, juce::MidiMessage::noteOff (channel, n) }); seqSounding[(size_t) n] = false; }
+        pendingOffs.clear(); pendingOns.clear();
+    }
     arpSeqDirty = true;
     updateDetectedChord();
 }
@@ -6719,11 +6742,44 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
     if (keys.empty()) { progRunning = false; playingChord = -1; progCurrentRoot = -1; progJourneyPhaseUi = -1; return; }
     auto& prog = progRtBuf;   // gleicher Inhalt wie getProgression(), aber ohne neue Speicheranforderung pro Block
     prog.clear();
-    for (int i = 0, n = juce::jlimit (0, maxProg, progLen.load()); i < n; ++i) prog.push_back (Chord::unpack (progData[(size_t) i].load()));
+    // 26.12.: Tasten-Verhalten der Akkordseite. 0 = die Folge spielt genau so, wie sie da steht (jede Taste, deine Tonart),
+    // 1 = die Taste verschiebt die Lage der Akkorde (wie bis 24.12.; tiefe Clip-Noten = sehr tiefe Akkorde),
+    // 2 = jede Taste ist ein Akkord der Skala (immer in der Tonart).
+    const int keyMode = progKeyMode();
+    int keyTranspose = 0;
+    bool keepVoicing = false;
+    if (keyMode == 2)
+    {
+        const auto key = currentKey();
+        const int n = std::max (1, key.size());
+        const int deg = keys.back().degree;                       // zuletzt gedrückte Taste
+        const int degIn = posMod (deg, n);
+        // Oktave der Taste: C3–H3 = wie angezeigt; nur ganze Oktaven, höchstens zwei rauf oder runter
+        keyTranspose = 12 * juce::jlimit (-2, 2, keys.back().inNote / 12 - 5);
+        if (progRunning && deg != progKeyDeg)
+        {
+            // neue Taste bei laufendem Akkord: alter Akkord endet genau hier, der neue führt die Stimmen weiter
+            for (int nn = 0; nn < 128; ++nn)
+                if (seqSounding[(size_t) nn]) { outEvents.push_back ({ sampleFrom, 0, juce::MidiMessage::noteOff (channel, nn) }); seqSounding[(size_t) nn] = false; }
+            pendingOffs.clear(); pendingOns.clear();
+            progRunning = false;
+            keepVoicing = true;
+        }
+        progKeyDeg = deg;
+        progKeyDegUi = degIn;
+        prog.push_back (psy::harmony::diatonic (key, degIn));
+    }
+    else
+    {
+        progKeyDeg = -100000; progKeyDegUi = -1;
+        for (int i = 0, n = juce::jlimit (0, maxProg, progLen.load()); i < n; ++i) prog.push_back (Chord::unpack (progData[(size_t) i].load()));
+    }
     if (prog.empty()) return;
     const int sampleTo = sampleFrom + (int) std::lround ((beatTo - beatFrom) * spb);
     if (! progRunning)
     {
+        std::vector<int>& keepV = progKeepBuf;   // Stimmführung über den Tastenwechsel behalten (Puffer wird wiederverwendet)
+        if (keepVoicing) keepV = progPlay.empty() ? progVoicing : progPlay;
         progRunning = true;
         progCatchUp = true;
         {
@@ -6746,9 +6802,10 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
         progSongB.clear();
         progCycleStart = progStartBeat;
         progCycle = 0;
+        if (keepVoicing) { progVoicing = keepV; progPrevPlayed = keepV; }
     }
     if (progStartBeat > beatTo + 64.0 || progStartBeat < beatFrom - 100000.0) { progStartBeat = beatFrom; progAutoStart = beatFrom; progCycleStart = beatFrom; progCycle = 0; }
-    const int transpose = inputRootNote (keys) - (60 + currentKey().root);
+    const int transpose = keyMode == 1 ? inputRootNote (keys) - (60 + currentKey().root) : keyTranspose;
     const int rhythm = param ("progRhythm");
     const int autoMode = param ("progAuto");
     static const double autoBeats[] = { 16.0, 32.0, 64.0 };
@@ -6776,7 +6833,7 @@ void FractalKeysProcessor::runProgression (double beatFrom, double beatTo, int s
     for (double g = gFirst; g < beatTo - 1e-9; g += 0.25)
     {
         // Auto-Wechsel: neue Folge (frei oder in Song-Form A A B A' C B' …)
-        if (autoMode > 0 && g - progAutoStart >= autoLen - 1e-6)
+        if (autoMode > 0 && keyMode != 2 && g - progAutoStart >= autoLen - 1e-6)
         {
             progAutoStart = g;
             std::vector<Chord> next;
@@ -7761,8 +7818,12 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
             if (child.getProperty ("id").toString() == "module") hasModule = true;
             if (child.getProperty ("id").toString() == "progLenK") hasLenKnob = true;
         }
-        bool hasHome = false;
-        for (const auto& child : state) if (child.getProperty ("id").toString() == "bassHome") hasHome = true;
+        bool hasHome = false, hasProgKeys = false;
+        for (const auto& child : state)
+        {
+            if (child.getProperty ("id").toString() == "bassHome") hasHome = true;
+            if (child.getProperty ("id").toString() == "progKeys") hasProgKeys = true;
+        }
         apvts.replaceState (state);
         loadXyzRouteFromState();   // 24.12.: Sternen-Bahn des XYZ-Pads
         for (int m = 0; m < InstrumentHost::kMacros; ++m)   // JAM-Makros: welcher Instrument-Parameter
@@ -7776,6 +7837,8 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         if (! hasMode) setParamIndex ("musterMode", oldSnap ? (int) ScaleMode::Constrain : (int) ScaleMode::Strict);
         // Projekte von vor dem Home-Modus: Taste transponiert weiter wie bisher (kein unbemerkt anderes Verhalten)
         if (! hasHome) setParamValue (apvts, "bassHome", 0.0f);
+        // 26.12.: Projekte von vor dem Tasten-Schalter der Akkordseite: die Taste transponiert die Folge weiter wie bisher
+        if (! hasProgKeys) setParamIndex ("progKeys", 1);
         // ältere Projekte: Chord-Length-Knob aus der alten Auswahl „Länge pro Akkord“ übernehmen (gleiche Länge wie vorher)
         if (! hasLenKnob) setParamValue (apvts, "progLenK", psy::chordplus::stepToKnob (psy::chordplus::stepOfOldChoice (param ("chordLen"))));
         if (state.hasProperty ("jSeed")) jSeed = (uint32_t) (int) state.getProperty ("jSeed");

@@ -423,7 +423,12 @@ static int runMidiTests()
         p.setProgression ({});
         MidiRun r (p);
         r.block ({ on (60) }); r.run (30);
-        check (r.ons == 0, "Akkorde ohne Folge: Taste nicht hoerbar");
+        check (r.ons >= 3, "Akkorde ohne Folge: Taste klingt als Akkord der Skala (26.12., vorher still)");
+        r.block ({ off (60) }); r.run (20); r.reset();
+        p.setParamIndex ("progKeys", 1);
+        r.block ({ on (60) }); r.run (30);
+        check (r.ons == 0, "Akkorde ohne Folge, Tasten wie bisher (altes Projekt): Taste nicht hoerbar");
+        p.setParamIndex ("progKeys", 0);
         r.block ({ off (60) }); r.run (20); r.reset();
         p.setProgression ({ { 6, true }, { 7, false }, { 2, false }, { 1, false } });
         r.block ({ on (60) }); r.run (40);
@@ -2538,6 +2543,7 @@ static int runMidiTests()
             TestPlayHead ph; ph.bpm = 140.0; ph.sr = 48000.0; p.setPlayHead (&ph);
             p.setParamIndex ("module", FractalKeysProcessor::ModChords);
             p.setProgression ({ { 11, true }, { 9, false }, { 2, false }, { 7, false } });   // Bm A D G
+            p.setParamIndex ("progKeys", 1);   // 26.12.: dieser Test prüft den Weg „Taste transponiert die Folge“ (Taste H2)
             setFloat (p, "progRhythm", 0.0f);
             p.setParamIndex ("progVoicing", voicing);
             setFloat (p, "progVColor", colour);
@@ -2803,6 +2809,96 @@ static int runMidiTests()
         bool restored = q.cIdeas.size() == 4;
         for (size_t i = 0; restored && i < 4; ++i) restored = q.cIdeas[i].entries == p.cIdeas[i].entries;
         check (restored, "Akkord-Ideen: werden mit dem Projekt gespeichert und geladen");
+    }
+    // ---------------- 26.12.: Akkordseite – Tasten-Verhalten (Folge spielt / Taste transponiert / Jede Taste = ein Akkord) ----------------
+    {
+        auto pcsOf = [&] (int keyMode, int note, std::vector<psy::Chord> prog, int blocks)
+        {
+            FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
+            p.setParamIndex ("root", 6);
+            p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+            p.setParamIndex ("progKeys", keyMode);
+            p.setProgression (prog);
+            MidiRun r (p);
+            r.block ({ on (note) }); r.run (blocks);
+            auto notes = r.onNotes;
+            r.block ({ off (note) }); r.run (400);
+            return std::make_tuple (notes, r.sounding.empty());
+        };
+        const std::vector<psy::Chord> pr { { 6, true }, { 7, false } };
+        const auto [a66, ca] = pcsOf (0, 66, pr, 60);
+        const auto [a60, cb] = pcsOf (0, 60, pr, 60);
+        const auto [a31, cc] = pcsOf (0, 31, pr, 60);
+        check (! a66.empty() && a66 == a60 && a66 == a31 && ca && cb && cc, "Akkorde, Tasten = Folge spielt: jede Taste (F#3, C3, G1) spielt genau dieselben Toene");
+        const auto [t66, cd] = pcsOf (1, 66, pr, 60);
+        const auto [t60, ce] = pcsOf (1, 60, pr, 60);
+        bool shifted = t66.size() == t60.size() && ! t66.empty();
+        {   // gleiche Harmonie (Tonklassen), aber tiefere Lage – so war es bis 24.12.
+            std::set<int> p66, p60; int s66 = 0, s60 = 0;
+            for (int n : t66) { p66.insert (n % 12); s66 += n; }
+            for (int n : t60) { p60.insert (n % 12); s60 += n; }
+            shifted = shifted && p66 == p60 && s60 < s66;
+        }
+        check (shifted && t66 == a66 && cd && ce, "Akkorde, Tasten = Taste bestimmt die Lage (wie bisher): C3 spielt dieselben Akkorde tiefer als F#3");
+    }
+    {
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
+        p.setParamIndex ("root", 6);
+        p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        p.setParamIndex ("progKeys", 2);
+        p.setProgression ({});
+        const auto key = p.currentKey();
+        auto inScale = [&] (const std::vector<int>& v) { for (int n : v) if (key.degreeToNote (key.nearestDegree (n)) != n) return false; return ! v.empty(); };
+        MidiRun r (p);
+        r.block ({ on (66) }); r.run (30);
+        const auto first = r.onNotes;
+        check (first.size() >= 3 && inScale (first), "Akkorde, Jede Taste = ein Akkord: Taste klingt sofort als Akkord der Skala (auch ohne Folge)");
+        r.reset();
+        r.block ({ on (69) }); r.run (30);   // zweite Taste dazu: neuer Akkord, der alte endet
+        const auto second = r.onNotes;
+        std::set<int> want (second.begin(), second.end());
+        check (second.size() >= 3 && inScale (second) && second != first && r.sounding == want, "Jede Taste = ein Akkord: neue Taste = neuer Akkord, der alte ist beendet");
+        r.reset();
+        r.block ({ off (69) }); r.run (30);   // letzte Taste los, erste noch gehalten: zurueck zum ersten Akkord
+        std::set<int> pcA, pcB; for (int n : first) pcA.insert (n % 12); for (int n : r.onNotes) pcB.insert (n % 12);
+        check (pcA == pcB, "Jede Taste = ein Akkord: Taste loslassen -> Akkord der noch gehaltenen Taste");
+        r.block ({ off (66) }); r.run (400);
+        check (r.sounding.empty(), "Jede Taste = ein Akkord: alle Tasten los -> nichts klingt weiter");
+        // schwarze und weisse Tasten, tiefe und hohe: immer in der Skala
+        bool allIn = true; int played = 0;
+        for (int n = 40; n <= 84; ++n)
+        {
+            r.reset();
+            r.block ({ on (n) }); r.run (6);
+            if (! inScale (r.onNotes)) { std::printf ("      Taste %d: ", n); for (int x : r.onNotes) std::printf ("%d ", x); std::printf ("\n"); }
+            allIn = allIn && inScale (r.onNotes); played += (int) r.onNotes.size();
+            r.block ({ off (n) }); r.run (30);
+        }
+        std::printf ("      alle Tasten: %d Toene, in Skala %d, klingend %d\n", played, (int) allIn, (int) r.sounding.size());
+        check (allIn && played > 100 && r.sounding.empty(), "Jede Taste = ein Akkord: alle Tasten von E1 bis C5 spielen nur Toene der Skala");
+        // mit Rhythmus (Trance-Gate): mehrere Anschlaege pro Akkord, Note-Off sauber
+        p.setParamIndex ("progRhythm", 2);
+        r.reset();
+        r.block ({ on (66) }); r.run (120);
+        const int gateOns = r.ons;
+        r.block ({ off (66) }); r.run (400);
+        check (gateOns > (int) first.size() * 2 && r.sounding.empty(), "Jede Taste = ein Akkord: der gewaehlte Rhythmus laeuft auf dem Akkord, Note-Off sauber");
+    }
+    {   // altes Projekt (ohne den neuen Schalter): Taste transponiert weiter wie bisher
+        FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
+        check (p.param ("progKeys") == 0, "Akkorde, Tasten: neues Projekt startet mit 'Folge spielt'");
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        bool removed = false;
+        if (xml != nullptr)
+            for (auto* e = xml->getFirstChildElement(); e != nullptr; e = e->getNextElement())
+                if (e->getStringAttribute ("id") == "progKeys") { xml->removeChildElement (e, true); removed = true; break; }
+        juce::MemoryBlock mb2; if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary (*xml, mb2);
+        FractalKeysProcessor q; q.setStateInformation (mb2.getData(), (int) mb2.getSize());
+        FractalKeysProcessor q2; q2.setParamIndex ("progKeys", 2);
+        juce::MemoryBlock mb3; q2.getStateInformation (mb3);
+        FractalKeysProcessor q3; q3.setStateInformation (mb3.getData(), (int) mb3.getSize());
+        check (removed && q.param ("progKeys") == 1 && q3.param ("progKeys") == 2, "Akkorde, Tasten: altes Projekt laedt 'Taste transponiert', neuer Wert wird gespeichert und geladen");
     }
     std::printf ("MIDI-Tests gesamt: %s (%d Fehler)\n", fails == 0 ? "alle bestanden" : "FEHLER", fails);
     return fails;
@@ -3549,9 +3645,50 @@ static int runLoopStress()
     return fails;
 }
 
+// 26.12.: Screenshots der Nacht-Runde (Akkordseite ohne Einführung, beide Unterseiten, optional ein Skin)
+static void nightShot (FractalKeysProcessor& proc, const juce::File& f, float scale = 1.0f)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    ed->setVisible (true);
+    ed->resized();
+    auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);
+    f.deleteFile();
+    if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
+    std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
+}
+static int runNightShots (const juce::File& outDir, int skin)
+{
+    outDir.createDirectory();
+    Design::skinOverride() = skin;
+    {   // Seite EINFACH ohne Folge: jede Taste ist ein Akkord
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
+        proc.progKeyDegUi = 3;
+        nightShot (proc, outDir.getChildFile ("akkorde_einfach_leer_s" + juce::String (skin) + ".png"));
+    }
+    for (int pg = 0; pg < 3; ++pg)
+    {
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.setParamIndex ("root", 6);
+        proc.setParamIndex ("module", FractalKeysProcessor::ModChords);
+        proc.apvts.state.setProperty ("view", 7, nullptr);
+        proc.apvts.state.setProperty ("chordIntroSeen", true, nullptr);
+        proc.apvts.state.setProperty ("chordPage", pg, nullptr);
+        if (pg != 1) { proc.cGenerate(); proc.cSelect (0, false); proc.cApply(); }
+        if (pg == 2) proc.apvts.state.setProperty ("chordStyle", 0, nullptr);
+        proc.playingChord = 1;
+        nightShot (proc, outDir.getChildFile ("akkorde_" + juce::String (pg) + "_s" + juce::String (skin) + ".png"));
+    }
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 2 && juce::String (argv[1]) == "--nacht") return runNightShots (juce::File { juce::String (argv[2]) }, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (argc > 2 && juce::String (argv[1]) == "--skins")
     {
         // 15.12.: Generator (Lead, 16tel, Modifier an) in jedem Skin, dazu ein 2x-Ausschnitt der rechten Seite

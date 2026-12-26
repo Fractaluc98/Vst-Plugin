@@ -11,6 +11,7 @@
 #include "ChordPlusViews.h"
 #include "ArpPages.h"
 #include "ChordMotions.h"
+#include "ChordEasyView.h"
 
 // Rhythmus-Fenster (wie Scaler „Motions“): links Stile, rechts die Rhythmen mit Notenbild.
 // Klick = wählen, gedrückt halten = mit deiner Folge vorhören.
@@ -134,10 +135,10 @@ public:
         g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
         g.drawText (juce::String::fromUTF8 ("So funktioniert die Akkordseite"), in.removeFromTop (30), juce::Justification::centredLeft);
         static const char* tips[] = {
-            "IDEEN: Genre wählen, „4 NEUE IDEEN“ drücken – Klick auf eine Karte macht sie zu deiner Folge.",
-            "AKKORDE DER TONART / EXPLORE / QUINTENKREIS: Klick = anhören, in die Folge ziehen = einfügen.",
-            "DEINE FOLGE: Rand ziehen = Länge, Rechtsklick = Farben, Ersatz, Töne. Abschnitte A–D für Strophe und Refrain.",
-            "Seite ② SPIELEN: Motion wählen (halten = vorhören), Voicing, Bass, Spannung. Folge rechts als MIDI-Clip in die DAW ziehen." };
+            "Eine Taste halten – es klingt sofort. Ohne Folge ist jede Taste ein Akkord deiner Tonart.",
+            "STIL anklicken: neue Akkordfolge und passende Spielweise. Gefällt es nicht: WÜRFELN, der Pfeil holt den Stand zurück.",
+            "„Die Folge spielt“ oder „Jede Taste = ein Akkord“ – ganz oben wählst du, was eine Taste macht.",
+            "Mehr einstellen: Seite ② FOLGE (Akkorde bauen) und ③ SPIELEN (Motions, Voicing, Bass). Folge als MIDI-Clip in die DAW ziehen." };
         for (int i = 0; i < 4; ++i)
         {
             auto row = in.removeFromTop (58);
@@ -306,15 +307,38 @@ public:
         transBox.setTooltip (juce::String::fromUTF8 ("Kleine Töne zwischen zwei Akkorden, die zum nächsten Akkord hinführen. Aus = keine."));
         arpOffBtn.setTooltip (juce::String::fromUTF8 ("Schaltet den ARP aus – dann klingen die Akkorde wieder als Akkorde."));
         // ---- Seiten FOLGE | SPIELEN
-        page = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("chordPage", 0));
-        pageBtn[0].setButtonText (juce::String::fromUTF8 ("① FOLGE (finden & bauen)"));
-        pageBtn[1].setButtonText (juce::String::fromUTF8 ("② SPIELEN (Motions & Klang)"));
-        for (int i = 0; i < 2; ++i)
+        // 26.12.: neue Startseite EINFACH (page 2) vor den beiden bisherigen Seiten FOLGE (0) und SPIELEN (1)
+        page = juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("chordPage", 2));
+        pageBtn[0].setButtonText (juce::String::fromUTF8 ("① EINFACH"));
+        pageBtn[1].setButtonText (juce::String::fromUTF8 ("② FOLGE (bauen)"));
+        pageBtn[2].setButtonText (juce::String::fromUTF8 ("③ SPIELEN (Motions & Klang)"));
+        pageBtn[0].setTooltip (juce::String::fromUTF8 ("Die einfache Seite: Stil wählen, würfeln, Taste halten."));
+        pageBtn[1].setTooltip (juce::String::fromUTF8 ("Für Fortgeschrittene: Folge finden und Akkord für Akkord bauen."));
+        pageBtn[2].setTooltip (juce::String::fromUTF8 ("Für Fortgeschrittene: Motions, Voicing, Bass, Spannung."));
+        for (int i = 0; i < 3; ++i)
         {
             pageBtn[(size_t) i].setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.5f));
-            pageBtn[(size_t) i].onClick = [this, i] { page = i; proc.apvts.state.setProperty ("chordPage", page, nullptr); resized(); repaint(); };
+            pageBtn[(size_t) i].onClick = [this, i] { gotoPage (pageOfButton (i)); };
             addAndMakeVisible (pageBtn[(size_t) i]);
         }
+        addChildComponent (easy);
+        easy.onInfo = [this] (const juce::String& t) { if (onInfo) onInfo (t); };
+        easy.onGoto = [this] (int pg) { gotoPage (pg); };
+        easy.onHistory = [this] (bool back) { if (back) stepHistory (undo, redo); else stepHistory (redo, undo); };
+        easy.onLength = [this] (int item) { setLength (item); updating = true; readBack(); updating = false; };
+        easy.onClip = [this] { return writeClip(); };
+        easy.onAppend = [this] (psy::Chord c) { c.len = 0; c.locked = false; appendChord (c); };
+        easy.onDice = [this] (int what)
+        {
+            if (what == 2) { proc.apvts.state.setProperty ("chordStyle", -1, nullptr); rollEverything(); return; }
+            if (what == 1) { rollMotion(); return; }
+            pushUndo(); proc.cGenerate(); proc.cSelect (juce::Random::getSystemRandom().nextInt (4), false); proc.cApply();
+            const auto pr = proc.getProgression();
+            proc.auditionChords (pr, pr.size() > 4 ? 2.0 : 4.0);
+            if (onInfo) onInfo (juce::String::fromUTF8 ("Neue Akkorde – die Spielweise bleibt. Der Pfeil holt die vorige Folge zurück."));
+            repaint();
+        };
+        easy.onStyle = [this] (int i) { applyStyle (i); };
         // ---- Motions
         addChildComponent (motionBrowser);
         motionBrowser.isFav = [this] (int c, int i) { return motionFavs().contains (favKey (c, i)); };
@@ -395,14 +419,27 @@ public:
         // Seiten-Umschalter: FOLGE (finden + bauen) | SPIELEN (Motions, Voicing-Kosmos, Bass, Spannung)
         auto pb = r.removeFromTop (30);
         pageBar = pb;
-        pageBtn[0].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4)); pb.removeFromLeft (6);
-        pageBtn[1].setBounds (pb.removeFromLeft (190).withTrimmedBottom (4));
+        pageBtn[0].setBounds (pb.removeFromLeft (120).withTrimmedBottom (4)); pb.removeFromLeft (6);
+        pageBtn[1].setBounds (pb.removeFromLeft (150).withTrimmedBottom (4)); pb.removeFromLeft (6);
+        pageBtn[2].setBounds (pb.removeFromLeft (210).withTrimmedBottom (4));
         allRedo.setBounds (pb.removeFromRight (30).withTrimmedBottom (4)); pb.removeFromRight (3);
         allUndo.setBounds (pb.removeFromRight (30).withTrimmedBottom (4)); pb.removeFromRight (6);
         allDice.setBounds (pb.removeFromRight (170).withTrimmedBottom (4)); pb.removeFromRight (8);
         pageHint = pb.withTrimmedLeft (14).withTrimmedBottom (4);
-        for (int i = 0; i < 2; ++i) pageBtn[(size_t) i].setToggleState (page == i, juce::dontSendNotification);
+        for (int i = 0; i < 3; ++i) pageBtn[(size_t) i].setToggleState (page == pageOfButton (i), juce::dontSendNotification);
         r.removeFromTop (4);
+        // 26.12.: Seite EINFACH liegt über dem Bereich zwischen Seitenleiste und Klaviatur
+        easy.setVisible (page == 2);
+        allDice.setVisible (page != 2); allUndo.setVisible (page != 2); allRedo.setVisible (page != 2);
+        if (page == 2)
+        {
+            auto er = r;
+            keysRect = er.removeFromBottom (56);
+            er.removeFromBottom (6);
+            easy.setBounds (er);
+            easy.toFront (false);
+            if (intro != nullptr) intro->toFront (false);
+        }
 
         const bool p0 = page == 0, p1 = page == 1;
         for (auto* c : std::initializer_list<juce::Component*> { &tabKey, &tabExplore, &tabWheel }) c->setVisible (p0);
@@ -582,9 +619,11 @@ public:
         const int tonic = psy::posMod (proc.currentKey().root, 12);
         const auto prog = proc.getProgression();
         g.setColour (Design::C::text.withAlpha (0.5f)); g.setFont (juce::FontOptions (11.0f));
-        g.drawText (page == 0 ? juce::String::fromUTF8 ("Folge finden und bauen – wie sie gespielt wird, stellst du auf SPIELEN ein")
+        g.drawText (page == 2 ? juce::String::fromUTF8 ("Taste halten – es klingt. Feinheiten auf ② und ③.")
+                    : page == 0 ? juce::String::fromUTF8 ("Folge finden und bauen – wie sie gespielt wird, stellst du auf SPIELEN ein")
                               : juce::String::fromUTF8 ("Wie deine Folge gespielt wird: Motion wählen (oder 🎲), Voicing, Bass, Spannung"),
                     pageHint, juce::Justification::centredLeft);
+        if (page == 2) { chipRects.clear(); exploreRects.clear(); paintKeys (g); return; }
         if (page == 0)
         {
             if (tab == 0)
@@ -2362,7 +2401,33 @@ private:
     ChordWheel wheel;
     std::array<juce::TextButton, 4> secBtn;
     std::unique_ptr<ChordRhythmBrowser> rhythmBrowser;
-    std::array<juce::TextButton, 2> pageBtn;
+    std::array<juce::TextButton, 3> pageBtn;
+    ChordEasyPanel easy { proc };
+    static int pageOfButton (int i) { return i == 0 ? 2 : i - 1; }   // Knöpfe: EINFACH, FOLGE, SPIELEN -> Seiten 2, 0, 1
+    // 26.12.: Stil der Seite EINFACH – Genre, neue Folge, Spielweise und Länge in einem Schritt (ein Rückgängig-Schritt)
+    void applyStyle (int i)
+    {
+        const auto& st = chordeasy::styles();
+        if (i < 0 || i >= (int) st.size()) return;
+        const auto& s = st[(size_t) i];
+        pushUndo();
+        suppressUndo = true;
+        setP ("ciChar", (float) s.genre);
+        setP ("ciDark", s.dark);
+        proc.cGenerate();
+        proc.cSelect (0, false);
+        proc.cApply();
+        setLength (s.lenItem);
+        applyMotion (s.motionCat, s.motionItem);
+        if (s.voicing >= 0) setP ("progVoicing", (float) s.voicing);
+        suppressUndo = false;
+        proc.apvts.state.setProperty ("chordStyle", i, nullptr);
+        updating = true; readBack(); updating = false;
+        const auto pr = proc.getProgression();
+        proc.auditionChords (pr, pr.size() > 4 ? 2.0 : 4.0);
+        if (onInfo) onInfo (juce::String::fromUTF8 ("Stil ") + juce::String::fromUTF8 (s.name) + juce::String::fromUTF8 (": neue Folge mit passender Spielweise. Taste halten – sie läuft. Der Pfeil holt den vorigen Stand zurück."));
+        resized(); repaint();
+    }
     MotionBrowser motionBrowser;
     juce::TextButton motionOnBtn { juce::String::fromUTF8 ("MOTION AN") }, motionDice { juce::String::fromUTF8 ("🎲 ZUFALL") },
                      motionScopeBtn { juce::String::fromUTF8 ("🎲 nur diese Kategorie") },

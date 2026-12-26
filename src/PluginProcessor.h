@@ -240,6 +240,7 @@ public:
     std::atomic<bool> kzViewPole { true };
     psy::MusterSettings currentMuster() const;
     bool progressionActive() const;
+    int progKeyMode() const;   // 26.12.: 0 Folge spielt, 1 Taste bestimmt die Lage (alt), 2 jede Taste = ein Akkord (auch: keine Folge vorhanden)
     bool journeyActive() const;
     // ---- MULTI-GENERATOR-ENGINE ----
     static constexpr int kNumGen = 13;   // ein Slot pro Generator der Zentrale (feste Reihenfolge psy::gen::centralOrder)
@@ -450,6 +451,7 @@ public:
     std::array<std::atomic<uint32_t>, 4> uiNotes {};   // nur Anzeige: gerade klingende Töne (Bit je MIDI-Note)
     std::atomic<bool> patternHasGlide { false };
     std::atomic<int> playingChord { -1 };
+    std::atomic<int> progKeyDegUi { -1 };      // 26.12.: Anzeige – welche Stufe der Skala gerade als Akkord klingt (Jede Taste = ein Akkord)
     void historyBack();
     void historyForward();
     bool canHistoryBack() const    { return history.canBack(); }
@@ -645,6 +647,8 @@ private:
     int progLastIdx = -1, progSongStep = 0;
     std::vector<int> progVoicing;
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
+    std::vector<int> progKeepBuf;              // 26.12.: Stimmen über einen Tastenwechsel behalten (Jede Taste = ein Akkord)
+    int progKeyDeg = -100000;                  // 26.12.: Stufe der zuletzt gespielten Taste (Jede Taste = ein Akkord)
     // Akkord-Erweiterungen (Audio-Thread)
     double progCycleStart = 0.0;
     int progCycle = 0;

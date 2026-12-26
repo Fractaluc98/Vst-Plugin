@@ -3486,7 +3486,7 @@ void FractalKeysEditor::setPage (int p)
         setP ("module", (float) FractalKeysProcessor::ModChords);
         setP ("dlgOn", 0.0f); setP ("voicesOn", 0.0f); setP ("kosmosOn", 0.0f);
         if (mode == 2) { modeBeforeArp = 2; setMode (0); }
-        showInfo (U ("AKKORDE: Taste halten – die Akkordfolge spielt. Rhythmus links (auch „ARP“), Folge in der Mitte, Quintenkreis rechts."));
+        showInfo (U ("AKKORDE: Taste halten – es klingt. Seite EINFACH: Stil wählen oder würfeln; ② und ③ sind für Feinheiten."));
         resized();
         repaint();
         return;

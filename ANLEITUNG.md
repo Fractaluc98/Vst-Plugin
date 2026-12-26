@@ -308,7 +308,7 @@ Die Seite GEOMETRIE gibt es nicht mehr. Was davon wirklich etwas tut, sitzt jetz
 
 Oben in der Leiste: **GENERATOR · STIMMEN · XYZ-PAD**. Ein Klick öffnet das Pad, noch ein Klick schließt es. Die Musik spielt dabei weiter, und das Pad läuft auch weiter, wenn die Seite zu ist.
 
-**Was es tut:** Ein Punkt bewegt sich im Raum. Links/rechts = **X**, unten/oben = **Y**, die dritte Achse **Z** stellst du mit dem Mausrad ein (der Stern wird größer und heller). Jede Achse geht als MIDI-CC an deinen Synth – auf derselben MIDI-Spur wie die Noten. Standard: X = CC 20, Y = CC 21, Z = CC 22.
+**Was es tut:** Ein Punkt bewegt sich im Raum. Links/rechts = **X**, unten/oben = **Y**, die dritte Achse **Z** stellst du mit dem Mausrad ein (der Kreis um den Punkt wird größer und heller). Jede Achse geht als MIDI-CC an deinen Synth – auf derselben MIDI-Spur wie die Noten. Standard: X = CC 20, Y = CC 21, Z = CC 22.
 
 **So kommt es in Serum an**
 1. Am Pad oben **XYZ-PAD AN** einschalten.
@@ -337,6 +337,49 @@ Oben in der Leiste: **GENERATOR · STIMMEN · XYZ-PAD**. Ein Klick öffnet das P
 - **🎲 ÜBERRASCH MICH** würfelt eine Bewegung (Art, Form, Größe, Tempo).
 
 Wenn das Pad aus ist, zeigt es die Bewegung als Vorschau – gesendet wird dann nichts, und die Ausgabe von FractalKeys ist exakt wie vorher.
+
+## Neu am 26.12. – Akkordseite EINFACH, XYZ-Pad mit Formen, Tonhöhen-Kurve, Zauberwürfel, neue Skins
+
+### AKKORDE · ① EINFACH (die neue Startseite der Akkordseite)
+
+Aufmachen, eine Taste halten – es klingt. Von oben nach unten:
+
+1. **WAS MACHT EINE TASTE?**
+   - **DIE FOLGE SPIELT** – irgendeine Taste halten, deine Akkordfolge läuft genau so, wie sie unten steht (auch im MIDI-Clip). Welche Taste du nimmst, ist egal.
+   - **JEDE TASTE = EIN AKKORD** – jede Taste ist ein Akkord deiner Skala, schwarze Tasten auch. Du spielst die Akkorde selbst, falsche Töne gibt es nicht. Die Oktave der Taste bestimmt die Lage (C3–H3 = normal).
+   - Ist noch keine Folge da, gilt automatisch „Jede Taste = ein Akkord“ – vorher blieb die Seite in diesem Fall stumm.
+   - Lässt du die letzte Taste los, enden die Akkorde sofort (vorher klangen sie bis zum Ende ihrer Länge weiter).
+   - Alte Projekte laden mit dem bisherigen Verhalten („Taste bestimmt die Lage“); ein Klick auf eine der beiden Flächen stellt um.
+2. **STIL** – acht Kacheln (PSY GATE, HITECH STABS, DARK FLÄCHE, PROGRESSIVE PUMP, TRANCE ARPEGGIO, HOUSE CHORDS, AKKORDE + MELODIE, FRAGE & ANTWORT). Ein Klick macht eine neue Akkordfolge mit passender Spielweise und Länge und spielt sie kurz an.
+3. **WÜRFELN** – NEUE AKKORDE (Spielweise bleibt), NEUE SPIELWEISE (Akkorde bleiben; bleibt in der Familie des gewählten Stils), ALLES. Die Pfeile holen den vorigen Stand zurück. **Stimmung** (hell ↔ dunkel) und **Überraschung** (sicher ↔ gewagt) gelten für den nächsten Wurf. **Länge pro Akkord**: ½, 1, 2 oder 4 Takte.
+4. **DIE AKKORDE DEINER TONART** – Klick = anhören, Doppelklick = hinten an die Folge. Bei „Jede Taste = ein Akkord“ steht dabei, welche Taste welchen Akkord spielt, und der klingende Akkord leuchtet.
+5. **DEINE FOLGE** – Klick = anhören. Rechts: als MIDI-Clip in die DAW ziehen.
+
+Die bisherigen Seiten heißen jetzt **② FOLGE (bauen)** und **③ SPIELEN (Motions & Klang)** und sind unverändert – dort sitzt alles für Feinheiten.
+
+### XYZ-PAD – neue Formen, Raum, Ziele, Aufnahme, Welt
+
+- **Z ist jetzt ein großer Kreis** um den Punkt: Mausrad drehen = der Kreis wächst deutlich und leuchtet heller.
+- **Neue Bewegungen:** **TORUS** (der Punkt wickelt sich um einen Ring, vorn groß, hinten klein), **BLUME** (Blume des Lebens: jedes Blatt führt durch die Mitte, dort geht Z hoch), **STERN** (Pentagramm, Dreieck, Quadrat, Sechseck, Sieben-, Acht-, Zwölfstern), **SPIRALE** (aus der Mitte hinaus und wieder hinein), **AUFNAHME** (deine eigene Bewegung). **Form** wählt jeweils die Variante.
+- **Kippen / Drehen** – die Form im Raum drehen. Bei 90° tauschen zwei Achsen die Rollen: dieselbe Bewegung steuert plötzlich andere Regler.
+- **Form 2 / Überblenden / im Takt** – blendet zur zweiten Form über. „im Takt“: die Form pendelt in 2, 4, 8 oder 16 Runden zur zweiten Form und zurück.
+- **Ziele** (zweite Zeile jeder Achse): bis zu drei CC-Nummern pro Achse, jede mit **Stärke** von −100 bis +100 %. 100 % = voller Weg, 50 % = halber Weg um die Mitte, negativ = umgekehrt. Beispiel: X = CC 20 mit 100 % (Wavetable auf) und CC 74 mit −30 % (Filter ein wenig zu).
+- **● AUFNEHMEN** – drücken, dann im Pad ziehen (Mausrad = Z). Loslassen = fertig: die Bewegung läuft als Loop, auf die nächste passende Länge gelegt (¼ Takt bis 16 Takte), das Ende gleitet weich zum Anfang. Sie wird im Projekt gespeichert.
+- **WELT** – Galaxie oder Zen-Garten (Koi-Teich mit Seerosen, Steinen, Ahorn und Laterne). Im Zen-Garten ist der Punkt ein Koi; die Sterne des Spiels sind Lotusblüten. Ändert nur das Bild.
+- **? SERUM** – die Schritte fürs MIDI-Learn als Einblendung über dem Pad.
+- Das Pad zeichnet sparsamer: Hintergrund und Bahn liegen als Bild vor, neu gezeichnet wird nur das Pad und nur, wenn sich etwas bewegt.
+
+### GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Klaviatur, Live-Memory
+
+- **∿ KURVE** (rechts in der Titelzeile): eine Linie wie ein LFO liegt über der Pianoroll. **Unten = tiefe Töne, nach oben gezogen = höhere Töne der Skala.** Punkte ziehen (über mehrere Punkte ziehen = malen); die Noten liegen sofort auf der Linie. Der Rhythmus bleibt – der Würfel macht den Rhythmus, die Kurve die Melodie; nach jedem Wurf gilt die Kurve weiter. Bereich = „Tiefste Okt.“ bis „Umfang Okt.“. Rechtsklick: fertige Formen (Flach, Aufwärts, Abwärts, Berg, Tal, Welle, Treppe, Zickzack), 5 / 9 / 16 Punkte, „an das Pattern anlegen“, ausschalten. Gesperrte Noten bleiben. Kurve aus = das Pattern bleibt und lässt sich wieder Note für Note bearbeiten.
+- **TON-WÜRFEL** mit Auswahl **Skala / Nur Oktaven / Nur Halbtöne**: würfelt nur die Tonhöhen, der Rhythmus bleibt. Ändert immer mindestens eine Note – auch wenn alles auf dem Grundton liegt (dort tat „Nur Töne“ vorher nichts). Der Regler **Variation** bestimmt, wie viele Noten sich ändern. Im LEAD und in der SCHNELLEN MELODIE oben neben SLICE, in der BASSLINE in der Experten-Zeile.
+- **ZAUBERWÜRFEL**: dein Pattern sitzt in acht Blöcken auf den Ecken eines Würfels (oben = erste Hälfte, unten = zweite). Eine Seite anklicken = drehen (Shift oder Rechtsklick = andere Richtung). OBEN und UNTEN sortieren nur eine Hälfte um; die Seiten mischen beide Hälften und heben verdrehte Blöcke eine Terz oder Quinte an (immer in der Skala). **VERDREHEN** = drei Zufalls-Drehungen, **ZURÜCK** = eine Drehung zurück, **LÖSEN** = dein Original. Viermal dieselbe Seite = wieder wie vorher. Würfelst du neu oder änderst das Pattern, ist das der neue Ausgangspunkt.
+- **SPIELT GERADE** (oben rechts): kleine Klaviatur, die zeigt, welche Töne FractalKeys gerade spielt.
+- **LIVE-MEMORY**: FractalKeys merkt sich alles, was es spielt. Länge wählen (2 bis 32 Takte) und das Feld in die DAW ziehen = die letzten Takte als MIDI-Clip, immer auf der Eins. Zehn Minuten spielen ergibt trotzdem nur den gewählten Ausschnitt.
+
+### Neue Skins und neues Zeichen
+
+EINSTELLUNGEN → Skin: **Blackwork** (Schwarz-Weiß mit Punktarbeit), **Heilige Geometrie** (Indigo und Gold, Blume des Lebens), **Labyrinth** (verschlungene Linienwege; angeregt von der Linienkunst der Shipibo, die Muster selbst sind eigene Zeichnungen), **Schamane** (Erdfarben, Zickzack und Rauten). Oben links sitzt das neue Fractaluc-Zeichen: eine Koch-Schneeflocke mit der Saat des Lebens in der Mitte.
 
 ## Tonnetz-Würfel auf der Akkordseite (18.12.)
 

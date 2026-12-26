@@ -331,7 +331,22 @@ public:
         easy.onDice = [this] (int what)
         {
             if (what == 2) { proc.apvts.state.setProperty ("chordStyle", -1, nullptr); rollEverything(); return; }
-            if (what == 1) { rollMotion(); return; }
+            if (what == 1)
+            {
+                // Stil gewählt: die neue Spielweise bleibt in der Familie des Stils (z. B. PSY GATE -> „Treibend“), sonst aus allem
+                const int st = (int) proc.apvts.state.getProperty ("chordStyle", -1);
+                const auto& sts = chordeasy::styles();
+                if (st >= 0 && st < (int) sts.size())
+                {
+                    const bool wasScope = motionScopeBtn.getToggleState();
+                    motionBrowser.cat = sts[(size_t) st].motionCat;
+                    motionScopeBtn.setToggleState (true, juce::dontSendNotification);
+                    rollMotion (true, sts[(size_t) st].motionCat == 9);
+                    motionScopeBtn.setToggleState (wasScope, juce::dontSendNotification);
+                }
+                else rollMotion();
+                return;
+            }
             pushUndo(); proc.cGenerate(); proc.cSelect (juce::Random::getSystemRandom().nextInt (4), false); proc.cApply();
             const auto pr = proc.getProgression();
             proc.auditionChords (pr, pr.size() > 4 ? 2.0 : 4.0);

@@ -3954,9 +3954,47 @@ static int runNightShots (const juce::File& outDir, int skin)
     return 0;
 }
 
+// 26.12.: Messung – wie lange dauert es, das XYZ-Pad einmal zu zeichnen (Punkt in Bewegung, STERNE-Bahn bzw. Kreis)?
+static int runPadBench()
+{
+    for (int variant = 0; variant < 2; ++variant)
+    {
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", 0);
+        proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+        setFloat (proc, "xyzOn", 1.0f);
+        proc.setParamIndex ("xyzMode", variant == 0 ? psy::xyz::Kreis : psy::xyz::Lissajous);
+        setFloat (proc, "xyzSize", 0.9f);
+        proc.setParamIndex ("xyzRate", 2);
+        TestPlayHead ph; ph.bpm = 145.0; proc.setPlayHead (&ph);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true);
+        ed->resized();
+        auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad"));
+        if (view == nullptr) { std::printf ("kein Pad\n"); return 1; }
+        auto step = [&]
+        {
+            juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+            for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+            view->advance (0.032f);
+        };
+        for (int t = 0; t < 80; ++t) step();   // Schweif aufbauen
+        const int frames = 200;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int t = 0; t < frames; ++t) { step(); auto img = view->createComponentSnapshot (view->getLocalBounds(), true, 1.0f); (void) img; }
+        const double ms = (juce::Time::getMillisecondCounterHiRes() - t0) / frames;
+        std::printf ("PADBENCH %s: %.2f ms pro Bild (ganze Seite XYZ-PAD, %d Bilder)\n", variant == 0 ? "Kreis" : "Lissajous", ms, frames);
+        proc.setPlayHead (nullptr);
+        ed.reset();
+    }
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 1 && juce::String (argv[1]) == "--padbench") return runPadBench();
     if (argc > 2 && juce::String (argv[1]) == "--nacht") return runNightShots (juce::File { juce::String (argv[2]) }, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (argc > 2 && juce::String (argv[1]) == "--skins")
     {

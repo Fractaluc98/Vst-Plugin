@@ -45,6 +45,10 @@ public:
         modeBtn[7].setTooltip (U ("STERN: Pentagramm, Dreieck, Quadrat, Sieben-, Acht- und Zwölfstern. Gerade Kanten, Z pulst an jeder Ecke."));
         modeBtn[8].setTooltip (U ("SPIRALE: aus der Mitte hinaus und wieder hinein. „Form“ wählt die Zahl der Windungen."));
         modeBtn[9].setTooltip (U ("AUFNAHME: spielt deine eigene Bewegung als Loop. Erst unten AUFNEHMEN drücken und im Pad ziehen."));
+        // 26.12. (3): ARCADE – drei Spiele, die von selbst im Songtempo laufen
+        modeBtn[10].setTooltip (U ("PONG: der Ball prallt zwischen zwei Schlägern. X und Y sind der Ball, Z springt bei jedem Treffer nach oben (Akzent). „Form“ wählt den Winkel."));
+        modeBtn[11].setTooltip (U ("ASTEROIDS: das Schiff fliegt durchs Feld und kommt am Rand gegenüber wieder heraus (X und Y springen dort). Z = Gefahr: je näher ein Brocken, desto höher. „Form“ wählt den Kurs."));
+        modeBtn[12].setTooltip (U ("SNAKE: die Schlange läuft im Raster von Futter zu Futter. X und Y sind der Kopf, Z ist die Länge – mit jedem Futter eine Stufe höher. „Form“ wählt das Feld."));
 
         addKnob ("xyzSize", U ("Größe"));
         addKnob ("xyzShape", U ("Form"));
@@ -190,7 +194,7 @@ public:
 
         onSwitch.setBounds (padPanel.getRight() - 150, padPanel.getY() + 3, 138, 24);
 
-        movePanel = r.removeFromTop (30 + 8 + 28 + 4 + 28 + 8 + 80 + 6 + 42 + 8);
+        movePanel = r.removeFromTop (30 + 8 + 28 + 4 + 28 + 4 + 28 + 8 + 80 + 6 + 42 + 8);   // 26.12. (3): dritte Zeile für die Spiele
         r.removeFromTop (8);
         axisPanel = r.removeFromTop (30 + 8 + 3 * 56 - 2);
         r.removeFromTop (8);
@@ -204,7 +208,14 @@ public:
                 auto row = c.removeFromTop (28);
                 const int w = (row.getWidth() - 4 * 4) / 5;
                 for (int i = 0; i < 5; ++i) { modeBtn[(size_t) (rowNo * 5 + i)].setBounds (i == 4 ? row : row.removeFromLeft (w)); row.removeFromLeft (4); }
-                c.removeFromTop (rowNo == 0 ? 4 : 8);
+                c.removeFromTop (4);
+            }
+            {   // 26.12. (3): dritte Zeile – ARCADE (Pong, Asteroids, Snake)
+                auto row = c.removeFromTop (28);
+                arcadeLabel = row.removeFromLeft (70);
+                const int w = (row.getWidth() - 2 * 4) / 3;
+                for (int i = 0; i < 3; ++i) { modeBtn[(size_t) (psy::xyz::Pong + i)].setBounds (i == 2 ? row : row.removeFromLeft (w)); row.removeFromLeft (4); }
+                c.removeFromTop (8);
             }
             auto krow = c.removeFromTop (80);
             auto rate = krow.removeFromLeft (118);
@@ -293,6 +304,9 @@ public:
         g.setFont (T::font (T::caption));
         g.drawFittedText (padHint(), padPanel.withTop (padPanel.getBottom() - 22).reduced (12, 0), juce::Justification::centred, 1);
 
+        g.setColour (C::play.withAlpha (0.9f));
+        g.setFont (T::font (11.0f, true).withExtraKerningFactor (0.14f));
+        g.drawText (U ("ARCADE"), arcadeLabel, juce::Justification::centredLeft);
         static const char* ml[5] = { "Kippen", "Drehen", "Form 2", "Überblenden", "im Takt" };
         g.setColour (C::textDim);
         g.setFont (T::font (T::label));
@@ -400,6 +414,7 @@ private:
     juce::Rectangle<int> padPanel, movePanel, axisPanel, starPanel, helpPanel, starText;
     juce::Rectangle<float> pad, zBar;
     juce::Image bgImage, pathImage;
+    juce::Rectangle<int> arcadeLabel;
     int bgSkinHash = 0, bgWorld = -1;
     int world = 0;                          // 0 = Galaxie, 1 = Zen-Garten (nur das Bild)
     bool helpOpen = false;
@@ -464,6 +479,11 @@ private:
         for (auto* id : { "xyzX", "xyzY", "xyzZ" }) if (auto* p = proc.apvts.getParameter (id)) p->endChangeGesture();
     }
     juce::Point<float> toPad (float x, float y) const { return { pad.getX() + x * pad.getWidth(), pad.getBottom() - y * pad.getHeight() }; }
+    bool trailJump (int a, int b) const
+    {
+        if (a < 0 || b < 0 || a >= trailN || b >= trailN) return false;
+        return std::abs (trail[(size_t) a].x - trail[(size_t) b].x) > 0.3f || std::abs (trail[(size_t) a].y - trail[(size_t) b].y) > 0.3f;
+    }
     psy::xyz::Pt toNorm (juce::Point<float> p) const
     {
         return { juce::jlimit (0.0f, 1.0f, (p.x - pad.getX()) / std::max (1.0f, pad.getWidth())),
@@ -494,6 +514,9 @@ private:
                 return q.b == 1 ? (q.a == 3 ? U ("Dreieck") : q.a == 4 ? U ("Quadrat") : U ("Sechseck")) : q.a == 5 ? U ("Pentagramm") : juce::String (q.a) + U ("-Stern");
             }
             case psy::xyz::Spirale:   return juce::String (psy::xyz::spiralTurns (v)) + U (" Windungen");
+            case psy::xyz::Pong:      return juce::String (psy::xyz::arcade::pongHitsPerRound (v)) + U (" Treffer");
+            case psy::xyz::Asteroids: { const auto q = psy::xyz::arcade::shipCourse (v); return U ("Kurs ") + juce::String (q.a) + " : " + juce::String (q.b); }
+            case psy::xyz::Snake:     return juce::String (psy::xyz::arcade::snakeFoodCount (v)) + U (" Futter");
             default:                  return U ("–");
         }
     }
@@ -509,7 +532,10 @@ private:
             "BLUME des Lebens: jedes Blatt führt durch die Mitte zurück – dort atmet Z auf. „Form“ = Zahl der Blätter.",
             "STERN: gerade Kanten von Ecke zu Ecke, Z pulst an jeder Ecke. „Form“ wählt Pentagramm, Dreieck, Sieben-Stern …",
             "SPIRALE: aus der Mitte hinaus und wieder hinein. „Form“ = Zahl der Windungen.",
-            "AUFNAHME: spielt deine eigene Bewegung als Loop. Noch keine? Unten AUFNEHMEN drücken und im Pad ziehen." };
+            "AUFNAHME: spielt deine eigene Bewegung als Loop. Noch keine? Unten AUFNEHMEN drücken und im Pad ziehen.",
+            "PONG: der Ball läuft von selbst im Songtempo. Jeder Schlägertreffer ist ein Akzent auf Z. „Form“ = Winkel, „Eine Runde dauert“ = Tempo.",
+            "ASTEROIDS: das Schiff fliegt von selbst. Am Rand springt es auf die andere Seite – X und Y springen mit. Z steigt, wenn ein Brocken nah kommt.",
+            "SNAKE: die Schlange frisst sich von selbst durchs Feld. Mit jedem Futter wird sie länger und Z steigt eine Stufe. „Form“ = anderes Feld." };
         info (U (t[(size_t) juce::jlimit (0, (int) psy::xyz::numModes - 1, m)]));
         for (auto& [id, k] : knobs) k.s->updateText();
         pathDirty = true;
@@ -520,6 +546,7 @@ private:
         if (recArmed) return U ("BEREIT: jetzt im Pad ziehen – die Bewegung wird aufgenommen und läuft danach als Loop");
         if (mode() == psy::xyz::Sterne) return U ("Ziehen und loslassen = Kugel schleudern  ·  Mausrad = Z  ·  jeder getroffene Stern kommt in die Bahn");
         if (mode() == psy::xyz::Hand) return U ("Ziehen = X und Y  ·  Mausrad = Z  ·  Doppelklick = Mitte");
+        if (mode() >= psy::xyz::Pong) return U ("Das Spiel läuft von selbst im Songtempo  ·  Ziehen = Spielfeld verschieben  ·  „Größe“ = Spielfeld  ·  „Form“ = anderes Spiel");
         return U ("Ziehen = Mittelpunkt verschieben  ·  Mausrad = Z  ·  Doppelklick = Mitte");
     }
     juce::String starLine() const
@@ -531,6 +558,9 @@ private:
         if (recording) s << U ("\nAufnahme läuft: ") << juce::String (recBeatsNow() / 4.0, 1) << U (" Takte – loslassen, dann läuft sie als Loop.");
         else if (mode() == psy::xyz::Aufnahme) s << (rec.n >= 2 ? U ("\nDeine Bewegung läuft als Loop. „Größe“ macht sie kleiner oder größer, Ziehen im Pad verschiebt sie.")
                                                                : U ("\nNoch keine Aufnahme: AUFNEHMEN drücken, dann im Pad ziehen (Mausrad = Z)."));
+        else if (mode() == psy::xyz::Pong) s << U ("\nPONG: X und Y = Ball, Z = Akzent bei jedem Schlägertreffer. Tipp: Z auf Filter oder Wavetable legen.");
+        else if (mode() == psy::xyz::Asteroids) s << U ("\nASTEROIDS: X und Y springen am Rand (wie ein Sägezahn), Z = Gefahr. „Glätten“ macht die Sprünge weich.");
+        else if (mode() == psy::xyz::Snake) s << U ("\nSNAKE: X und Y = Kopf der Schlange, Z = Länge – steigt mit jedem Futter eine Stufe.");
         else if (mode() != psy::xyz::Sterne) s << U ("\nBewegung „STERNE“ wählen, dann im Pad die Kugel schleudern.");
         else if (route.n < 2) s << U ("\nAb zwei Sternen läuft der Punkt deine Bahn ab – im Songtempo.");
         else if (route.n >= psy::xyz::maxRoute) s << U ("\nDie Bahn ist voll (12 Sterne). „BAHN LEEREN“ für eine neue.");
@@ -704,7 +734,7 @@ public:
         const int m = mode();
         for (int i = 0; i < psy::xyz::numModes; ++i) modeBtn[(size_t) i].setToggleState (i == m, juce::dontSendNotification);
         for (int i = 0; i < 3; ++i) axis[(size_t) i].learn.setToggleState (learnAxis == i, juce::dontSendNotification);
-        knobs["xyzShape"].s->setEnabled ((m >= psy::xyz::Kreis && m <= psy::xyz::Planet) || (m >= psy::xyz::Torus && m <= psy::xyz::Spirale));
+        knobs["xyzShape"].s->setEnabled ((m >= psy::xyz::Kreis && m <= psy::xyz::Planet) || (m >= psy::xyz::Torus && m <= psy::xyz::Spirale) || m >= psy::xyz::Pong);
         for (auto* c : std::initializer_list<juce::Component*> { &tiltBar, &turnBar, &morphBar, &mode2Box, &morphRateBox }) c->setEnabled (m != psy::xyz::Hand);
         if (recording) { pushRecSample(); if (recBeatsNow() >= 64.0) { dragging = false; endGesture(); finishRecording(); } }
         if (const int rv = proc.xyzRecVersion.load(); rv != recVersionSeen) { recVersionSeen = rv; rec = proc.xyzRecording(); pathDirty = true; }
@@ -1109,8 +1139,10 @@ private:
         const auto glow = world == 1 ? juce::Colours::white : C::accent.interpolatedWith (C::mod, 0.5f);
         const auto core = world == 1 ? juce::Colours::white : C::text;
         auto pt = [&] (const psy::xyz::P3& q) { return juce::Point<float> (q.x * (float) w, (1.0f - q.y) * (float) h); };
+        // 26.12. (3): Sprung (ASTEROIDS: über den Rand) = die Linie setzt neu an, statt quer durchs Pad zu laufen
+        auto jump = [] (const psy::xyz::P3& a, const psy::xyz::P3& b) { return std::abs (a.x - b.x) > 0.3f || std::abs (a.y - b.y) > 0.3f; };
         juce::Path whole;
-        for (size_t i = 0; i < pathPts.size(); ++i) { if (i == 0) whole.startNewSubPath (pt (pathPts[i])); else whole.lineTo (pt (pathPts[i])); }
+        for (size_t i = 0; i < pathPts.size(); ++i) { if (i == 0 || jump (pathPts[i - 1], pathPts[i])) whole.startNewSubPath (pt (pathPts[i])); else whole.lineTo (pt (pathPts[i])); }
         g.setColour (glow.withAlpha (starsMode ? 0.10f : 0.07f));
         g.strokePath (whole, juce::PathStrokeType ((starsMode ? 26.0f : 14.0f) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         // in 28 Stücken: vorn (Z groß) hell und kräftig, hinten dünn und blass
@@ -1120,9 +1152,10 @@ private:
             juce::Path part; float zsum = 0.0f;
             for (int k = 0; k <= per; ++k)
             {
-                const auto& q = pathPts[(size_t) std::min (n, c * per + k)];
+                const int qi = std::min (n, c * per + k);
+                const auto& q = pathPts[(size_t) qi];
                 zsum += q.z;
-                if (k == 0) part.startNewSubPath (pt (q)); else part.lineTo (pt (q));
+                if (k == 0 || jump (pathPts[(size_t) (qi - 1)], q)) part.startNewSubPath (pt (q)); else part.lineTo (pt (q));
             }
             const float z = zsum / (float) (per + 1);
             g.setColour ((world == 1 ? juce::Colours::white : C::accent).withAlpha (0.06f + 0.16f * z));
@@ -1178,6 +1211,10 @@ private:
             }
         }
 
+        // 26.12. (3): ARCADE – Spielfeld, Schläger, Brocken, Schlange (nur wenn die Form nicht gekippt, gedreht oder überblendet ist)
+        if (s.mode >= psy::xyz::Pong && s.mode <= psy::xyz::Snake && s.tilt == 0.0f && s.turn == 0.0f && psy::xyz::morphAt (s, shownBeat) <= 0.0f)
+            drawArcade (g, s, u, dim, zen);
+
         const auto pc = toPad (shown.x, shown.y);
         if (zen)
         {
@@ -1193,7 +1230,7 @@ private:
             if (trailN > 2)
             {
                 juce::Path wake;
-                for (int i = std::max (0, trailN - 14); i < trailN; ++i) { const auto q = toPad (trail[(size_t) i].x, trail[(size_t) i].y); if (wake.isEmpty()) wake.startNewSubPath (q); else wake.lineTo (q); }
+                for (int i = std::max (0, trailN - 14); i < trailN; ++i) { const auto q = toPad (trail[(size_t) i].x, trail[(size_t) i].y); if (wake.isEmpty() || trailJump (i - 1, i)) wake.startNewSubPath (q); else wake.lineTo (q); }
                 g.setColour (juce::Colours::white.withAlpha (0.14f * dim));
                 g.strokePath (wake, juce::PathStrokeType (5.0f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
@@ -1217,12 +1254,14 @@ private:
             auto seg = [&] (int a, int b) { juce::Path p; p.startNewSubPath (toPad (trail[(size_t) a].x, trail[(size_t) a].y)); p.lineTo (toPad (trail[(size_t) b].x, trail[(size_t) b].y)); return p; };
             for (int i = 2; i < trailN; i += 2)   // 1. weiches Band
             {
+                if (trailJump (i - 2, i - 1) || trailJump (i - 1, i)) continue;   // 26.12. (3): kein Band quer durchs Pad, wenn der Punkt springt
                 const float fresh = (float) i / (float) (trailN - 1), age = 1.0f - fresh;
                 g.setColour (C::mod.interpolatedWith (C::accent, fresh).withAlpha (0.07f * (0.25f + fresh) * dim));
                 g.strokePath (seg (i - 2, i), juce::PathStrokeType ((9.0f + 30.0f * age) * u, juce::PathStrokeType::curved, round));
             }
             for (int i = 1; i < trailN; ++i)   // 2. Sternenstaub
             {
+                if (trailJump (i - 1, i)) continue;
                 const float fresh = (float) i / (float) (trailN - 1), age = 1.0f - fresh;
                 const auto a = toPad (trail[(size_t) (i - 1)].x, trail[(size_t) (i - 1)].y), b = toPad (trail[(size_t) i].x, trail[(size_t) i].y);
                 const auto d = b - a;
@@ -1251,6 +1290,7 @@ private:
             }
             for (int i = std::max (1, trailN - trailN / 3); i < trailN; ++i)   // 3. heller Kern, nur das vorderste Drittel
             {
+                if (trailJump (i - 1, i)) continue;
                 const float f = (float) (i - (trailN - trailN / 3)) / (float) std::max (1, trailN / 3);
                 g.setColour (C::accent.interpolatedWith (juce::Colours::white, 0.5f).withAlpha (0.22f * f * dim));
                 g.strokePath (seg (i - 1, i), juce::PathStrokeType ((2.0f + 5.0f * f) * u, juce::PathStrokeType::curved, round));
@@ -1394,6 +1434,135 @@ private:
         }
         g.setColour (C::borderStrong);
         g.drawRoundedRectangle (pad.reduced (0.5f), 10.0f, 1.0f);
+    }
+
+    // 26.12. (3): die drei Spiele zeichnen. Alles hängt nur an der Stelle im Song (shownBeat) – wie die Position selbst.
+    void drawArcade (juce::Graphics& g, const psy::xyz::Settings& s, float u, float dim, bool zen)
+    {
+        using namespace Design;
+        namespace arc = psy::xyz::arcade;
+        const double ph = psy::xyz::frac (shownBeat / std::max (0.25, s.beats));
+        const float r = 0.5f * psy::xyz::clamp01 (s.size);
+        const float cx = psy::xyz::clamp01 (s.x), cy = psy::xyz::clamp01 (s.y);
+        auto unit = [&] (float ux, float uy) { return toPad (cx + r * ux, cy + r * uy); };
+        const float fieldPx = 2.0f * r * pad.getWidth();   // Kantenlänge des Spielfelds in Pixeln
+        const auto ink = zen ? juce::Colours::white : C::text;
+        if (fieldPx < 24.0f) return;
+
+        if (s.mode == psy::xyz::Pong)
+        {
+            const auto tl = unit (-1.0f, 1.0f), br = unit (1.0f, -1.0f);
+            g.setColour (ink.withAlpha (0.30f * dim));
+            g.fillRect (tl.x, tl.y - 1.0f, br.x - tl.x, 2.0f);
+            g.fillRect (tl.x, br.y - 1.0f, br.x - tl.x, 2.0f);
+            const float midX = (tl.x + br.x) * 0.5f, dash = fieldPx / 23.0f;
+            for (int i = 0; i < 12; ++i) g.fillRect (midX - 1.0f, tl.y + dash * (float) (i * 2) , 2.0f, dash);
+            const int hits = arc::pongHitsSoFar (s.shape, ph);
+            const float flash = (float) std::exp (-6.0 * psy::xyz::frac ((double) arc::pongHitsPerRound (s.shape) * ph));
+            const int lastSide = (hits - 1) % 2;
+            for (int side = 0; side < 2; ++side)
+            {
+                const float py = juce::jlimit (-0.84f, 0.84f, arc::pongPaddleY (s.shape, ph, side));
+                const auto c = unit (side == 0 ? -1.0f : 1.0f, py);
+                const float pw = std::max (4.0f, 7.0f * u), phh = fieldPx * 0.16f;
+                const auto pr = juce::Rectangle<float> (pw, phh).withCentre ({ c.x + (side == 0 ? -1.0f : 1.0f) * (pw * 0.5f + 5.0f * u), c.y });
+                const float f = side == lastSide ? flash : 0.0f;
+                g.setColour (ink.interpolatedWith (C::play, f).withAlpha ((0.75f + 0.25f * f) * dim));
+                g.fillRoundedRectangle (pr, 1.5f);
+                if (f > 0.05f) { g.setColour (C::play.withAlpha (0.35f * f * dim)); g.fillRoundedRectangle (pr.expanded (4.0f * u * f), 3.0f); }
+            }
+            g.setColour (ink.withAlpha (0.38f * dim));
+            g.setFont (T::font (std::max (12.0f, fieldPx * 0.085f), true));
+            const float sw = fieldPx * 0.22f, sy = tl.y + fieldPx * 0.035f, sh = fieldPx * 0.10f;
+            g.drawText (juce::String ((hits + 1) / 2).paddedLeft ('0', 2), juce::Rectangle<float> (midX - sw - fieldPx * 0.04f, sy, sw, sh), juce::Justification::centredRight);
+            g.drawText (juce::String (hits / 2).paddedLeft ('0', 2), juce::Rectangle<float> (midX + fieldPx * 0.04f, sy, sw, sh), juce::Justification::centredLeft);
+        }
+        else if (s.mode == psy::xyz::Asteroids)
+        {
+            int nearest = -1;
+            const float danger = arc::danger (s.shape, ph, &nearest);
+            const auto ship = unit (2.0f * arc::shipPos (s.shape, ph).x - 1.0f, 2.0f * arc::shipPos (s.shape, ph).y - 1.0f);
+            for (int i = 0; i < arc::numRocks; ++i)
+            {
+                const auto rk = arc::rock (s.shape, i, ph);
+                const auto c = unit (2.0f * rk.p.x - 1.0f, 2.0f * rk.p.y - 1.0f);
+                const float rad = rk.radius * fieldPx;
+                const float spin = twinkle * (0.25f + 0.1f * (float) (i % 3)) * (i % 2 == 0 ? 1.0f : -1.0f);
+                juce::Path rockPath;
+                for (uint32_t k = 0; k < 9; ++k)
+                {
+                    const float a = spin + 6.2831853f * (float) k / 9.0f, rr = rad * (0.68f + 0.32f * arc::rnd (900u + (uint32_t) i, k));
+                    const juce::Point<float> q (c.x + std::cos (a) * rr, c.y + std::sin (a) * rr);
+                    if (k == 0) rockPath.startNewSubPath (q); else rockPath.lineTo (q);
+                }
+                rockPath.closeSubPath();
+                const bool hot = i == nearest && danger > 0.45f;
+                const float hf = hot ? (danger - 0.45f) / 0.55f : 0.0f;
+                g.setColour (ink.withAlpha (0.07f * dim)); g.fillPath (rockPath);
+                g.setColour (ink.interpolatedWith (C::danger, hf).withAlpha ((0.70f + 0.3f * hf) * dim));
+                g.strokePath (rockPath, juce::PathStrokeType (1.4f + 1.2f * hf));
+                // Schuss: wenn es eng wird, feuert das Schiff auf den nächsten Brocken (nur wenn er nicht über den Rand hinweg liegt)
+                if (hot && c.getDistanceFrom (ship) < fieldPx * 0.5f && std::fmod (twinkle * 8.0f, 1.0f) < 0.6f)
+                {
+                    g.setColour (C::danger.interpolatedWith (juce::Colours::white, 0.3f).withAlpha (0.85f * hf * dim));
+                    g.drawLine ({ ship, c }, 1.2f + 1.2f * hf);
+                }
+            }
+            // Schiff: Dreieck in Flugrichtung
+            const float hd = arc::shipHeading (s.shape, ph), len = std::max (9.0f, 15.0f * u);
+            const juce::Point<float> dir (std::cos (hd), -std::sin (hd)), nrm (-dir.y, dir.x);
+            juce::Path shipPath;
+            shipPath.startNewSubPath (ship + dir * len);
+            shipPath.lineTo (ship - dir * (len * 0.75f) + nrm * (len * 0.62f));
+            shipPath.lineTo (ship - dir * (len * 0.40f));
+            shipPath.lineTo (ship - dir * (len * 0.75f) - nrm * (len * 0.62f));
+            shipPath.closeSubPath();
+            g.setColour (juce::Colours::black.withAlpha (0.45f * dim)); g.fillPath (shipPath);
+            g.setColour (ink.withAlpha (0.95f * dim)); g.strokePath (shipPath, juce::PathStrokeType (1.6f));
+            if (std::fmod (twinkle * 11.0f, 1.0f) < 0.6f)
+            {
+                g.setColour (C::play.withAlpha (0.9f * dim));
+                g.drawLine ({ ship - dir * (len * 0.5f), ship - dir * (len * 1.25f) }, 2.0f);
+            }
+        }
+        else if (s.mode == psy::xyz::Snake)
+        {
+            const auto& rt = arc::snakeRoute (s.shape);
+            const float cell = fieldPx / (float) arc::grid;
+            const auto tl = unit (-1.0f, 1.0f);
+            g.setColour (ink.withAlpha (0.08f * dim));
+            for (int i = 0; i <= arc::grid; ++i)
+            {
+                g.fillRect (tl.x + cell * (float) i - 0.5f, tl.y, 1.0f, fieldPx);
+                g.fillRect (tl.x, tl.y + cell * (float) i - 0.5f, fieldPx, 1.0f);
+            }
+            auto cellPt = [&] (arc::V2 c) { return unit (arc::cellToUnit (c.x), arc::cellToUnit (c.y)); };
+            const int eaten = arc::snakeEaten (rt, ph);
+            for (int k = eaten; k < rt.foods; ++k)
+            {
+                const float pulse = 0.8f + 0.2f * std::sin (twinkle * 5.0f + (float) k);
+                const float sz = cell * (k == eaten ? 0.52f : 0.36f) * pulse;
+                g.setColour (C::play.withAlpha ((k == eaten ? 1.0f : 0.6f) * dim));
+                g.fillRoundedRectangle (juce::Rectangle<float> (sz, sz).withCentre (cellPt (rt.food[(size_t) k])), sz * 0.2f);
+            }
+            const float head = (float) (ph * (double) rt.total), len = arc::snakeLength (rt, ph);
+            juce::Path body;
+            bool bodyStarted = false;
+            for (float d = len; d >= 0.0f; d -= 0.125f)
+            {
+                const auto q = cellPt (arc::snakeAt (rt, head - d));
+                if (! bodyStarted) { body.startNewSubPath (q); bodyStarted = true; } else body.lineTo (q);
+            }
+            body.lineTo (cellPt (arc::snakeAt (rt, head)));
+            const auto skin = zen ? juce::Colour (0xffe9f2e4) : juce::Colour (0xff5be39b).interpolatedWith (C::accent, 0.25f);
+            g.setColour (juce::Colours::black.withAlpha (0.5f * dim));
+            g.strokePath (body, juce::PathStrokeType (cell * 0.74f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
+            g.setColour (skin.withAlpha (0.92f * dim));
+            g.strokePath (body, juce::PathStrokeType (cell * 0.58f, juce::PathStrokeType::mitered, juce::PathStrokeType::square));
+            const auto hp = cellPt (arc::snakeAt (rt, head));
+            g.setColour (skin.brighter (0.5f).withAlpha (dim));
+            g.fillRoundedRectangle (juce::Rectangle<float> (cell * 0.74f, cell * 0.74f).withCentre (hp), cell * 0.12f);
+        }
     }
 
     void drawZBar (juce::Graphics& g)

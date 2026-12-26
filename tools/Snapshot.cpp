@@ -3957,7 +3957,12 @@ static int runNightShots (const juce::File& outDir, int skin)
                            { "stern", psy::xyz::Stern, 4.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.2f },
                            { "morph", psy::xyz::Torus, 1.0f / 7.0f, 0.0f, 0.0f, 0.5f, psy::xyz::Blume, 0, 0.5f },
                            { "zen_blume", psy::xyz::Blume, 0.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.6f },
-                           { "zen_spirale", psy::xyz::Spirale, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.9f } };
+                           { "zen_spirale", psy::xyz::Spirale, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.9f },
+                           // 26.12. (3): ARCADE
+                           { "pong", psy::xyz::Pong, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "asteroids", psy::xyz::Asteroids, 1.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "snake", psy::xyz::Snake, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "zen_snake", psy::xyz::Snake, 4.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 1, 0.5f } };
     for (const auto& x : xs)
     {
         auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;

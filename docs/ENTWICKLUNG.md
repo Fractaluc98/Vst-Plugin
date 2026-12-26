@@ -426,3 +426,13 @@ Rückmeldung von Lucas zur Nacht-Version: die Tonhöhen-Kurve über der Pianorol
 - **Geändert gegenüber der Nacht-Version**: in der Pianoroll wird die Linie nur noch angezeigt, nicht mehr gezogen (Punkte und Rechtsklick-Menü dort entfernt: `curveDragTo`, `showCurveMenu`). Die Pianoroll lässt sich bei eingeschaltetem Noten-LFO wieder normal bedienen (auswählen, sperren, Länge, Velocity).
 - Nicht geändert: Lead-Block-Logik, Kreis, Würfel, Bassline-Presets, Ton-Würfel, Zauberwürfel, LFO-Matrix.
 
+## 26.12.2026 (3) – ARCADE im XYZ-Pad: Pong, Asteroids, Snake (Zweig `dev/xyz-pad`)
+Auftrag von Lucas (im Gespräch, Freigabe zum Bauen): klassische Arcade-Spiele ins XYZ-Pad, alle drei gleich, Test unter Windows.
+- **Kern** `src/core/XyzArcade.h` (reines C++, Test `tests/xyzarcade_test.cpp`), eingebunden über `unitPoint` in `XyzPad.h`. Drei neue Bewegungen hinten angehängt: `Pong`, `Asteroids`, `Snake` (`xyzMode` und `xyzMode2` haben drei neue Einträge am Ende). Alle drei sind reine Funktionen der Runde, kein Zustand, kein Zufall zur Laufzeit – gleich im Loop und beim Export.
+  - PONG: `tri (a·ph)` / `tri (b·ph + ¼)` (8 Verhältnisse), Z = `2·exp (−5·seit dem Treffer) − 1`; `pongPaddleY` (Schläger steht beim Treffer genau am Ball).
+  - ASTEROIDS: Schiff mit Rand-Umlauf und leichten Bögen, 6 Brocken mit ganzen Umläufen pro Runde (Seed je Form), Z = Nähe zum nächsten Brocken mit Umlauf-Abstand (stetig).
+  - SNAKE: Raster 8 × 8, 4–8 Futter je Form (Feld wird so gewählt, dass es mindestens 7 Spalten und Zeilen nutzt), Weg waagrecht-dann-senkrecht, gleichmäßiges Tempo, Z = gefressen / Anzahl.
+- **Oberfläche** (`XyzPadView.h`): dritte Zeile ARCADE mit drei Knöpfen (Bereich BEWEGUNG 32 px höher, der Bereich unten entsprechend kleiner), `drawArcade` (Spielfeld, Schläger mit Trefferzähler, Brocken, Schiff, Schuss, Raster, Futter, Schlange). Bahn-Linie und Schweif setzen bei Sprüngen neu an (`jump`, `trailJump`) statt quer durchs Pad zu laufen.
+- Nicht geändert: die zehn bisherigen Bewegungen, Sternenspiel, Aufnahme, Ziele/CC, Engine (`runXyz`).
+- Offen / nicht geprüft: Hörtest mit Serum; die Spiele sind nicht mit Maus oder Tasten steuerbar (sie laufen im Takt) – wäre ein eigener Schritt, weil eine Steuerung von Hand nicht mehr zur Regel „gleiche Stelle im Song = gleiche Stellung“ passt.
+

@@ -369,6 +369,13 @@ Die bisherigen Seiten heißen jetzt **② FOLGE (bauen)** und **③ SPIELEN (Mot
 - **? SERUM** – die Schritte fürs MIDI-Learn als Einblendung über dem Pad.
 - Das Pad zeichnet sparsamer: Hintergrund und Bahn liegen als Bild vor, neu gezeichnet wird nur das Pad und nur, wenn sich etwas bewegt.
 
+### XYZ-PAD – ARCADE: Pong, Asteroids, Snake (26.12.)
+Dritte Zeile bei den Bewegungen. Die drei Spiele laufen **von selbst im Songtempo** – wie alle Bewegungen des Pads steht an derselben Stelle im Song immer dasselbe Bild (auch im Cubase-Loop). „Eine Runde dauert“ = Tempo, „Größe“ = Spielfeld, Ziehen im Pad = Spielfeld verschieben, „Form“ = Variante des Spiels.
+- **PONG**: X und Y sind der Ball, er prallt an den Wänden und an zwei Schlägern ab. **Z springt bei jedem Schlägertreffer nach oben und klingt ab** – ein Akzent im Takt. „Form“ = Winkel (2 bis 10 Treffer pro Runde).
+- **ASTEROIDS**: X und Y sind das Schiff. Am Rand kommt es auf der anderen Seite wieder heraus – dort **springen X und Y** wie ein Sägezahn („Glätten“ macht den Sprung weich). **Z ist die Gefahr**: je näher ein Brocken, desto höher. „Form“ = Kurs.
+- **SNAKE**: X und Y sind der Kopf der Schlange, sie läuft im Raster mit rechten Winkeln von Futter zu Futter. **Z ist die Länge**: mit jedem Futter eine Stufe höher, am Anfang der Runde wieder unten. „Form“ = anderes Feld (4 bis 8 Futter).
+- Kippen, Drehen und Überblenden wirken auch auf die Spiele; das Spielfeld (Schläger, Brocken, Schlange) wird dann nicht gezeichnet, nur die Bahn.
+
 ### GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Klaviatur, Live-Memory
 
 - **NOTEN-LFO** (Feld unten rechts, direkt neben dem Kreis; in allen drei Kategorien): hier zeichnest du eine Form wie in einem LFO, und daraus entstehen die Töne. **Unten = tiefster Ton, oben = höchster Ton der Skala.** Der Rhythmus kommt wie immer von Würfel, Blöcken und Kreis – der Würfel macht den Rhythmus, die Form die Melodie; nach jedem Wurf gilt die Form weiter. Die kleinen Balken im Feld sind die Noten, die entstehen; der Strich zeigt, wo das Pattern gerade spielt. Bereich = „Tiefste Okt.“ bis „Umfang Okt.“.

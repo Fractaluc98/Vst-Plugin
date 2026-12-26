@@ -15,7 +15,9 @@
 //              STERN     – Dreieck, Quadrat, Pentagramm, Sieben-, Acht- und Zwölfstern: gerade Kanten, Z pulst an den Ecken
 //              SPIRALE   – aus der Mitte hinaus und wieder hinein
 //              AUFNAHME  – deine eigene Mausbewegung als Loop im Takt
+// 26.12.2026 (3): ARCADE – PONG, ASTEROIDS, SNAKE: drei Spiele, die von selbst im Songtempo laufen (core/XyzArcade.h)
 // Dazu für alle Bewegungen: die Form im Raum kippen und drehen (tilt, turn) und zwischen zwei Formen überblenden (morph).
+#include "XyzArcade.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,7 +30,7 @@ constexpr int maxRoute = 12;     // so viele Sterne kann eine Bahn haben
 constexpr int maxStars = 14;     // so viele Sterne liegen höchstens im Feld
 constexpr int segSamples = 16;   // Stützpunkte pro Bahn-Abschnitt (für gleichmäßiges Tempo)
 
-enum Mode { Hand = 0, Kreis, Lissajous, Planet, Sterne, Torus, Blume, Stern, Spirale, Aufnahme, numModes };   // neue Bewegungen nur hinten anhängen
+enum Mode { Hand = 0, Kreis, Lissajous, Planet, Sterne, Torus, Blume, Stern, Spirale, Aufnahme, Pong, Asteroids, Snake, numModes };   // neue Bewegungen nur hinten anhängen
 constexpr int maxRec = 256;      // Stützpunkte einer Aufnahme (gleichmäßig über die Runde verteilt)
 
 struct Pt { float x = 0.5f, y = 0.5f; };
@@ -317,6 +319,9 @@ inline UnitPoint unitPoint (const Settings& s, int mode, float shape, const Rout
             u.ux = (p.x - rec->centre.x) * 2.5f; u.uy = (p.y - rec->centre.y) * 2.5f; u.uz = (p.z - rec->centre.z) * 5.0f;
             break;
         }
+        case Pong:      { const auto g = arcade::pong (shape, ph);      u.ux = g.x; u.uy = g.y; u.uz = g.z; break; }
+        case Asteroids: { const auto g = arcade::asteroids (shape, ph); u.ux = g.x; u.uy = g.y; u.uz = g.z; break; }
+        case Snake:     { const auto g = arcade::snake (shape, ph);     u.ux = g.x; u.uy = g.y; u.uz = g.z; break; }
         default:
             u.fixed = true;
             break;
@@ -374,7 +379,7 @@ inline double beatsForRate (int index)   // Auswahl „Tempo“: ¼ Takt … 16 
 
 inline const char* modeName (int m)
 {
-    static const char* n[] = { "HAND", "KREIS", "LISSAJOUS", "PLANET", "STERNE", "TORUS", "BLUME", "STERN", "SPIRALE", "AUFNAHME" };
+    static const char* n[] = { "HAND", "KREIS", "LISSAJOUS", "PLANET", "STERNE", "TORUS", "BLUME", "STERN", "SPIRALE", "AUFNAHME", "PONG", "ASTEROIDS", "SNAKE" };
     return n[(size_t) std::clamp (m, 0, (int) numModes - 1)];
 }
 

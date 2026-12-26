@@ -13,6 +13,7 @@
 #include "Design.h"
 #include "ParamTag.h"
 #include "Tooltips.h"
+#include "XyzArcadeView.h"
 
 class XyzPadView : public juce::Component, private juce::Timer
 {
@@ -50,7 +51,7 @@ public:
         modeBtn[10].setTooltip (U ("PONG: der Ball prallt zwischen zwei Schlägern. X und Y sind der Ball, Z springt bei jedem Treffer nach oben (Akzent). „Form“ wählt den Winkel."));
         modeBtn[11].setTooltip (U ("ASTEROIDS: das Schiff fliegt durchs Feld und kommt am Rand gegenüber wieder heraus (X und Y springen dort). Z = Gefahr: je näher ein Brocken, desto höher. „Form“ wählt den Kurs."));
         modeBtn[12].setTooltip (U ("SNAKE: die Schlange läuft im Raster von Futter zu Futter. X und Y sind der Kopf, Z ist die Länge – mit jedem Futter eine Stufe höher. „Form“ wählt das Feld."));
-        modeBtn[13].setTooltip (U ("MAZE: ein Alien frisst die Punkte im Labyrinth, zwei UFOs jagen es. X und Y sind das Alien, Z steigt, wenn ein UFO näher kommt."));
+        modeBtn[13].setTooltip (U ("MAZE: ein Alien frisst die Punkte im Labyrinth, drei Jäger sind hinter ihm her. X und Y sind das Alien, Z steigt, wenn ein Jäger näher kommt."));
         // 26.12. (abends): selber spielen (Maus) oder Automatik (läuft im Songtempo, im Loop und beim Export immer gleich)
         selfPlay = (bool) proc.apvts.state.getProperty ("xyzSelfPlay", true);
         playBtn.setClickingTogglesState (false);
@@ -59,9 +60,9 @@ public:
         {
             selfPlay = ! selfPlay;
             proc.apvts.state.setProperty ("xyzSelfPlay", selfPlay, nullptr);
-            gameSeen = -1;
+            arcade.toReady();
             refreshPlayButton();
-            info (selfPlay ? U ("SELBER SPIELEN: Maus ins Pad – du steuerst. Was du spielst, geht als X, Y, Z an den Synth.")
+            info (selfPlay ? U ("SELBER SPIELEN: ins Feld klicken und los. Was du spielst, geht als X, Y, Z an den Synth.")
                            : U ("AUTOMATIK: das Spiel läuft von selbst im Songtempo – im Loop und beim Export jedes Mal gleich."));
         };
         addChildComponent (playBtn);
@@ -208,6 +209,7 @@ public:
         pad = inner.withSizeKeepingCentre (d, d).toFloat();
         zBar = zBar.withY (pad.getY()).withHeight (pad.getHeight()).withX (pad.getRight() + 10.0f);
         bgImage = {};
+        arcade.layout (padPanel.toFloat().withTrimmedTop (36.0f).withTrimmedBottom (22.0f).reduced (10.0f, 0.0f));   // 26.12. (nachts): die Spiele haben ihren eigenen, größeren Bildschirm
 
         onSwitch.setBounds (padPanel.getRight() - 150, padPanel.getY() + 3, 138, 24);
         playBtn.setBounds (padPanel.getRight() - 150 - 8 - 168, padPanel.getY() + 3, 168, 24);
@@ -309,13 +311,13 @@ public:
     {
         using namespace Design;
         g.fillAll (C::bg);
-        section (g, padPanel, mode() >= psy::xyz::Pong ? U ("XYZ-PAD  ·  ARCADE") : U ("XYZ-PAD  ·  DREI ACHSEN FÜR DEINEN SYNTH"));   // 26.12.: kurzer Titel, daneben sitzt der Schalter SELBER SPIELEN / AUTOMATIK
+        section (g, padPanel, arcadeView() ? U ("XYZ-PAD  ·  ARCADE") : U ("XYZ-PAD  ·  DREI ACHSEN FÜR DEINEN SYNTH"));   // 26.12.: kurzer Titel, daneben sitzt der Schalter SELBER SPIELEN / AUTOMATIK
         section (g, movePanel, U ("BEWEGUNG  ·  FORM IM RAUM"));
         section (g, axisPanel, U ("ACHSEN  →  MIDI-CC  (BIS ZU DREI ZIELE JE ACHSE)"));
         section (g, starPanel, U ("STERNE · AUFNAHME · WELT"));
 
         drawPad (g);
-        drawZBar (g);
+        if (! arcadeView()) drawZBar (g);
         drawAxisRows (g);
 
         g.setColour (C::textMute);
@@ -339,13 +341,15 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (helpOpen) { helpOpen = false; repaint(); return; }
-        if (! pad.contains (e.position)) return;
-        if (playing() && ! recArmed)   // 26.12.: im Spiel gehört die Maus dem Spiel
+        if (arcadeView())   // 26.12.: hier gehört die Maus dem Spiel
         {
-            setGameMouse (e.position);
-            if (mode() == psy::xyz::Asteroids && astGame.fire()) shotFlash = 1.0f;
+            if (! arcade.fieldBounds().contains (e.position)) return;
+            if (! selfPlay) { playBtn.triggerClick(); return; }
+            arcade.setMouse (e.position);
+            if (! arcade.click()) arcade.setTrigger (true);
             return;
         }
+        if (! pad.contains (e.position)) return;
         dragging = true;
         if (recArmed) { startRecording (e.position); return; }
         if (mode() == psy::xyz::Sterne)
@@ -360,11 +364,12 @@ public:
             movePointTo (e.position);
         }
     }
-    void mouseMove (const juce::MouseEvent& e) override { if (playing()) setGameMouse (e.position); }
-    void mouseExit (const juce::MouseEvent&) override { mouseInPad = false; }
+    void mouseMove (const juce::MouseEvent& e) override { if (playing()) arcade.setMouse (e.position); }
+    void mouseExit (const juce::MouseEvent& e) override { if (playing()) arcade.setMouse (e.position); }
+    juce::MouseCursor getMouseCursor() override { return playing() && arcade.running() && arcade.fieldBounds().contains (getMouseXYRelative().toFloat()) ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor; }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (playing() && ! dragging) { setGameMouse (e.position); return; }
+        if (playing() && ! dragging) { arcade.setMouse (e.position); return; }
         if (! dragging) return;
         if (aiming) { aimTo = toNorm (e.position); repaintPad(); }
         else movePointTo (e.position);
@@ -372,6 +377,8 @@ public:
     }
     void mouseUp (const juce::MouseEvent&) override
     {
+        arcade.setTrigger (false);
+        if (arcadeView() && ! dragging) return;
         if (recording) { dragging = false; endGesture(); finishRecording(); return; }
         if (aiming)
         {
@@ -391,7 +398,7 @@ public:
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (! pad.contains (e.position) || mode() == psy::xyz::Sterne || playing()) return;
+        if (! pad.contains (e.position) || mode() == psy::xyz::Sterne || arcadeView()) return;
         beginGesture();
         setRaw ("xyzX", 0.5f); setRaw ("xyzY", 0.5f); setRaw ("xyzZ", 0.5f);
         endGesture();
@@ -400,7 +407,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
         if (! pad.contains (e.position) && ! zBar.expanded (8.0f).contains (e.position)) { Component::mouseWheelMove (e, w); return; }
-        if (std::abs (w.deltaY) < 1.0e-6f) return;
+        if (std::abs (w.deltaY) < 1.0e-6f || arcadeView()) return;   // im Spiel verstellt das Mausrad nichts
         const float step = (w.deltaY > 0 ? 1.0f : -1.0f) * (e.mods.isShiftDown() ? 0.01f : 0.04f);
         const float z = juce::jlimit (0.0f, 1.0f, proc.apvts.getRawParameterValue ("xyzZ")->load() + step);
         setParam ("xyzZ", z);
@@ -442,16 +449,10 @@ private:
     juce::Rectangle<float> pad, zBar;
     juce::Image bgImage, pathImage;
     juce::Rectangle<int> arcadeLabel;
-    // 26.12. (abends): ARCADE selber spielen (Kern: core/XyzPlay.h). Die Spiele gehören diesem Fenster.
+    // ARCADE (26.12.): die Spiele laufen in diesem Fenster (Kern: core/XyzPlay.h, Bildschirm: XyzArcadeView.h)
     juce::TextButton playBtn;
-    bool selfPlay = true, mouseInPad = false;
-    int gameSeen = -1;                         // welches Spiel zuletzt gestartet wurde (-1 = keins)
-    juce::Point<float> gameMouse { 0.0f, 0.0f };   // Maus im Spielfeld, Einheiten -1..1 (Y nach oben)
-    float shotFlash = 0.0f, hitFlash = 0.0f;
-    psy::xyz::play::PongGame pongGame;
-    psy::xyz::play::AsteroidsGame astGame;
-    psy::xyz::play::SnakeGame snakeGame;
-    psy::xyz::play::MazeGame mazeGame;
+    bool selfPlay = true;
+    ArcadeScreen arcade;
     int bgSkinHash = 0, bgWorld = -1;
     int world = 0;                          // 0 = Galaxie, 1 = Zen-Garten (nur das Bild)
     bool helpOpen = false;
@@ -466,7 +467,7 @@ private:
 
     // sparsames Neuzeichnen
     psy::xyz::P3 lastDrawn { -1.0f, -1.0f, -1.0f };
-    int quietTicks = 0, slowTick = 0;
+    int quietTicks = 0, slowTick = 0, timerHz = 30;
     std::array<int, 9> lastCcShown { { -2, -2, -2, -2, -2, -2, -2, -2, -2 } };
 
     // Zustand der Anzeige
@@ -474,6 +475,7 @@ private:
     psy::xyz::RouteCurve curve;
     psy::xyz::Game game;
     uint32_t seed = 7;
+    psy::xyz::arcade::V3 gameMarks;         // ARCADE: Stellung der Figur in -1..1 (für die Lineale)
     psy::xyz::P3 shown;                     // wo der Punkt gerade gezeichnet wird
     double previewBeat = 0.0, lastTick = 0.0, shownBeat = 0.0;
     float twinkle = 0.0f;
@@ -518,71 +520,25 @@ private:
     juce::Point<float> toPad (float x, float y) const { return { pad.getX() + x * pad.getWidth(), pad.getBottom() - y * pad.getHeight() }; }
     // ---- ARCADE selber spielen ----
     bool arcadeMode() const { return mode() >= psy::xyz::Pong; }
-    bool playing() const { return arcadeMode() && selfPlay; }
+    bool arcadeView() const { return arcadeMode() && ! recArmed && ! recording; }   // beim Aufnehmen der eigenen Bewegung gilt das normale Pad
+    bool playing() const { return arcadeView() && selfPlay; }
     void refreshPlayButton()
     {
         playBtn.setButtonText (selfPlay ? U ("● SELBER SPIELEN") : U ("AUTOMATIK"));
         playBtn.setColour (juce::TextButton::buttonColourId, selfPlay ? Design::C::play.withAlpha (0.35f) : Design::C::raised);
     }
-    // Spielfeld = Mittelpunkt ± halbe Größe (wie bei allen Bewegungen); Maus -> Einheiten -1..1
-    void setGameMouse (juce::Point<float> pos)
-    {
-        const auto s = proc.xyzSettings();
-        const float r = std::max (0.05f, 0.5f * psy::xyz::clamp01 (s.size));
-        const auto n = toNorm (pos);
-        gameMouse = { juce::jlimit (-1.0f, 1.0f, (n.x - psy::xyz::clamp01 (s.x)) / r), juce::jlimit (-1.0f, 1.0f, (n.y - psy::xyz::clamp01 (s.y)) / r) };
-        mouseInPad = pad.contains (pos);
-    }
-    // Ein Zeitschritt des laufenden Spiels; legt die Stellung für den Synth ab
+    // Ein Zeitschritt des laufenden Spiels; legt die Stellung für den Synth ab. Das Bild füllt immer den ganzen Bildschirm,
+    // Mittelpunkt und „Größe“ bestimmen nur den Bereich der CC-Werte (immer ganz innerhalb 0..127, nichts wird abgeschnitten).
     void stepGame (const psy::xyz::Settings& s, float dt)
     {
-        namespace pl = psy::xyz::play;
-        const int m = mode();
-        if (m != gameSeen)
-        {
-            gameSeen = m;
-            const auto seed = (uint32_t) juce::Random::getSystemRandom().nextInt();
-            if (m == psy::xyz::Pong) pongGame.reset (seed);
-            else if (m == psy::xyz::Asteroids) astGame.reset (seed);
-            else if (m == psy::xyz::Snake) snakeGame.reset (seed);
-            else mazeGame.reset (seed);
-        }
-        const float beats = dt * (float) juce::jlimit (60.0, 220.0, proc.tempoForUi()) / 60.0f;
-        psy::xyz::arcade::V3 out;
-        int event = 0;
-        if (m == psy::xyz::Pong)
-        {
-            event = pongGame.step (beats, dt, gameMouse.y);
-            out = pongGame.out();
-            if (event == 2) info (U ("PONG: Punkt für dich!  ") + juce::String (pongGame.scoreL) + " : " + juce::String (pongGame.scoreR));
-            if (event == 3) info (U ("PONG: Punkt für den Computer.  ") + juce::String (pongGame.scoreL) + " : " + juce::String (pongGame.scoreR));
-        }
-        else if (m == psy::xyz::Asteroids)
-        {
-            event = astGame.step (dt, { (gameMouse.x + 1.0f) * 0.5f, (gameMouse.y + 1.0f) * 0.5f }, mouseInPad);
-            out = astGame.out();
-            if (event == 2) info (U ("ASTEROIDS: getroffen! Das Schiff kommt gleich wieder.  Punkte: ") + juce::String (astGame.score));
-            if (event == 3) info (U ("ASTEROIDS: Welle ") + juce::String (astGame.wave) + U (" – mehr Brocken, etwas schneller."));
-        }
-        else if (m == psy::xyz::Snake)
-        {
-            const int n = pl::SnakeGame::N;
-            event = snakeGame.step (beats, dt, juce::jlimit (0, n - 1, (int) ((gameMouse.x + 1.0f) * 0.5f * (float) n)), juce::jlimit (0, n - 1, (int) ((gameMouse.y + 1.0f) * 0.5f * (float) n)), mouseInPad);
-            out = snakeGame.out();
-            if (event == 3) info (U ("SNAKE: aus! Länge ") + juce::String (snakeGame.len) + U (" – gleich geht es neu los."));
-        }
-        else
-        {
-            const int n = psy::xyz::arcade::mazeN;
-            const int col = juce::jlimit (0, n - 1, (int) ((gameMouse.x + 1.0f) * 0.5f * (float) n)), row = juce::jlimit (0, n - 1, (int) ((1.0f - gameMouse.y) * 0.5f * (float) n));
-            event = mazeGame.step (beats, dt, mouseInPad ? col : mazeGame.player.x, mouseInPad ? row : mazeGame.player.y, true);
-            out = mazeGame.out();
-            if (event == 2) info (U ("MAZE: erwischt! Punkte: ") + juce::String (mazeGame.score));
-            if (event == 3) info (U ("MAZE: Labyrinth leer – Level ") + juce::String (mazeGame.level) + U (", die UFOs werden schneller."));
-        }
-        if (event >= 2 || (event == 1 && m != psy::xyz::Snake)) hitFlash = 1.0f;
-        const float r = 0.5f * psy::xyz::clamp01 (s.size), zr = r * psy::xyz::clamp01 (s.zMove);
-        shown = { psy::xyz::clamp01 (psy::xyz::clamp01 (s.x) + r * out.x), psy::xyz::clamp01 (psy::xyz::clamp01 (s.y) + r * out.y), psy::xyz::clamp01 (psy::xyz::clamp01 (s.z) + zr * out.z) };
+        namespace x = psy::xyz;
+        const auto before = arcade.state();
+        const auto out = arcade.advance (dt, (float) juce::jlimit (60.0, 220.0, proc.tempoForUi()) / 60.0f);
+        if (before == ArcadeScreen::Playing && arcade.state() == ArcadeScreen::Over)
+            info (mode() == x::Pong ? U ("PONG: fertig – Klick ins Feld für die nächste Partie.") : U ("Spiel vorbei – ") + juce::String (arcade.score()) + U (" Punkte. Klick ins Feld = nochmal."));
+        const float r = 0.5f * x::clamp01 (s.size), zr = r * x::clamp01 (s.zMove);
+        shown = { x::fitCentre (s.x, r) + r * out.x, x::fitCentre (s.y, r) + r * out.y, x::fitCentre (s.z, zr) + zr * out.z };
+        gameMarks = out;
         proc.xyzGameX = shown.x; proc.xyzGameY = shown.y; proc.xyzGameZ = shown.z;
         proc.xyzGameLive = true;
     }
@@ -644,12 +600,12 @@ private:
             "PONG: der Ball läuft von selbst im Songtempo. Jeder Schlägertreffer ist ein Akzent auf Z. „Form“ = Winkel, „Eine Runde dauert“ = Tempo.",
             "ASTEROIDS: das Schiff fliegt von selbst. Am Rand springt es auf die andere Seite – X und Y springen mit. Z steigt, wenn ein Brocken nah kommt.",
             "SNAKE: die Schlange frisst sich von selbst durchs Feld. Mit jedem Futter wird sie länger und Z steigt eine Stufe. „Form“ = anderes Feld.",
-            "MAZE: das Alien frisst die Punkte im Labyrinth, zwei UFOs sind hinter ihm her. Je näher ein UFO, desto höher Z." };
+            "MAZE: das Alien läuft von selbst seine Runde durchs Labyrinth. Z steigt über die Runde. „Form“ = Startpunkt und Richtung." };
         static const char* playText[] = {
-            "PONG: Maus rauf und runter = dein Schläger (links). Jeder Treffer ist ein Akzent auf Z. Oben am Pad: SELBER SPIELEN / AUTOMATIK.",
-            "ASTEROIDS: das Schiff fliegt der Maus nach, Klick = Schuss. Z steigt, wenn ein Brocken nah kommt oder zerplatzt.",
-            "SNAKE: die Schlange biegt zur Maus ab. Futter = länger und Z eine Stufe höher. Wand oder eigener Schwanz = neuer Anfang.",
-            "MAZE: das Alien läuft durch die Gänge zur Maus und frisst die Punkte. Zwei UFOs jagen es – je näher, desto höher Z." };
+            "PONG: ins Feld klicken. Maus rauf und runter = dein Schläger (links), wer zuerst 7 hat, gewinnt. Jeder Treffer ist ein Akzent auf Z.",
+            "ASTEROIDS: ins Feld klicken. Das Schiff fliegt zur Maus, Maustaste halten = Feuer. Z steigt, wenn ein Brocken nah kommt oder zerplatzt.",
+            "SNAKE: ins Feld klicken. Die Schlange biegt zur Maus ab. Jeder Kristall macht sie länger und Z höher. Drei Leben.",
+            "MAZE: ins Feld klicken. Das Alien läuft durch die Gänge zur Maus. Je näher ein Jäger, desto höher Z – mit der lila Kugel jagst du sie." };
         if (m >= psy::xyz::Pong && selfPlay) info (U (playText[(size_t) juce::jlimit (0, 3, m - (int) psy::xyz::Pong)]));
         else info (U (t[(size_t) juce::jlimit (0, (int) psy::xyz::numModes - 1, m)]));
         for (auto& [id, k] : knobs) k.s->updateText();
@@ -657,19 +613,20 @@ private:
     }
     juce::String padHint() const
     {
+        if (arcadeView() && ! proc.flag ("xyzOn") && learnAxis < 0) return U ("XYZ-PAD IST AUS – es wird nichts an den Synth gesendet. Oben rechts einschalten.");
         if (recording) return U ("AUFNAHME LÄUFT  ·  ziehen = X und Y  ·  Mausrad = Z  ·  loslassen = fertig");
         if (recArmed) return U ("BEREIT: jetzt im Pad ziehen – die Bewegung wird aufgenommen und läuft danach als Loop");
         if (mode() == psy::xyz::Sterne) return U ("Ziehen und loslassen = Kugel schleudern  ·  Mausrad = Z  ·  jeder getroffene Stern kommt in die Bahn");
         if (mode() == psy::xyz::Hand) return U ("Ziehen = X und Y  ·  Mausrad = Z  ·  Doppelklick = Mitte");
         if (mode() >= psy::xyz::Pong && selfPlay)
         {
-            static const char* h[] = { "Maus rauf/runter = dein Schläger (links)  ·  Treffer = Akzent auf Z",
-                                       "Das Schiff fliegt der Maus nach  ·  Klick = Schuss  ·  Z = Gefahr und Treffer",
-                                       "Die Schlange biegt zur Maus ab  ·  Futter = länger, Z steigt  ·  Wand = neuer Anfang",
-                                       "Das Alien läuft zur Maus  ·  Punkte fressen  ·  UFOs ausweichen – je näher, desto höher Z" };
+            static const char* h[] = { "Maus rauf/runter = Schläger  ·  Treffer = Akzent auf Z  ·  Maus aus dem Feld = Pause",
+                                       "Schiff fliegt zur Maus  ·  Taste halten = Feuer  ·  Z = Gefahr und Treffer  ·  Maus aus dem Feld = Pause",
+                                       "Schlange biegt zur Maus ab  ·  Z = Länge  ·  Maus aus dem Feld = Pause",
+                                       "Alien läuft zur Maus  ·  Z = Gefahr, in der Power-Phase ganz oben  ·  Maus aus dem Feld = Pause" };
             return U (h[(size_t) juce::jlimit (0, 3, mode() - (int) psy::xyz::Pong)]);
         }
-        if (mode() >= psy::xyz::Pong) return U ("AUTOMATIK: das Spiel läuft von selbst im Songtempo  ·  Ziehen = Spielfeld verschieben  ·  „Form“ = Variante  ·  oben: SELBER SPIELEN");
+        if (mode() >= psy::xyz::Pong) return U ("AUTOMATIK: das Spiel läuft von selbst im Songtempo  ·  „Form“ = Variante  ·  Klick ins Feld = selber spielen");
         return U ("Ziehen = Mittelpunkt verschieben  ·  Mausrad = Z  ·  Doppelklick = Mitte");
     }
     juce::String starLine() const
@@ -681,9 +638,9 @@ private:
         if (recording) s << U ("\nAufnahme läuft: ") << juce::String (recBeatsNow() / 4.0, 1) << U (" Takte – loslassen, dann läuft sie als Loop.");
         else if (mode() == psy::xyz::Aufnahme) s << (rec.n >= 2 ? U ("\nDeine Bewegung läuft als Loop. „Größe“ macht sie kleiner oder größer, Ziehen im Pad verschiebt sie.")
                                                                : U ("\nNoch keine Aufnahme: AUFNEHMEN drücken, dann im Pad ziehen (Mausrad = Z)."));
-        else if (mode() == psy::xyz::Maze) s << U ("\nMAZE: X und Y = das Alien, Z = Gefahr (je näher ein UFO, desto höher).");
+        else if (mode() == psy::xyz::Maze) s << (selfPlay ? U ("\nMAZE: X und Y = das Alien, Z = Gefahr (je näher ein Jäger, desto höher).") : U ("\nMAZE: X und Y = das Alien, Z steigt über die Runde."));
         else if (mode() == psy::xyz::Pong) s << U ("\nPONG: X und Y = Ball, Z = Akzent bei jedem Schlägertreffer. Tipp: Z auf Filter oder Wavetable legen.");
-        else if (mode() == psy::xyz::Asteroids) s << (selfPlay ? U ("\nASTEROIDS: X und Y = dein Schiff, Z = Gefahr und Treffer. Klick = Schuss.")
+        else if (mode() == psy::xyz::Asteroids) s << (selfPlay ? U ("\nASTEROIDS: X und Y = dein Schiff, Z = Gefahr und Treffer. Maustaste halten = Feuer.")
                                                                 : U ("\nASTEROIDS: X und Y springen am Rand (wie ein Sägezahn), Z = Gefahr. „Glätten“ macht die Sprünge weich."));
         else if (mode() == psy::xyz::Snake) s << U ("\nSNAKE: X und Y = Kopf der Schlange, Z = Länge – steigt mit jedem Futter eine Stufe.");
         else if (mode() != psy::xyz::Sterne) s << U ("\nBewegung „STERNE“ wählen, dann im Pad die Kugel schleudern.");
@@ -820,7 +777,7 @@ private:
                          : U ("Welt Zen-Garten: der Punkt ist ein Koi im Teich – je größer Z, desto näher an der Oberfläche."));
         repaint();
     }
-    void repaintPad() { repaint (pad.getUnion (zBar.expanded (8.0f, 18.0f)).expanded (2.0f).getSmallestIntegerContainer()); }
+    void repaintPad() { if (arcadeView()) repaint (arcade.bounds().expanded (2.0f).getSmallestIntegerContainer()); else repaint (pad.getUnion (zBar.expanded (8.0f, 18.0f)).expanded (2.0f).getSmallestIntegerContainer()); }
 
     void surpriseMe()
     {
@@ -846,6 +803,9 @@ private:
         const double now = juce::Time::getMillisecondCounterHiRes();
         const float dt = (float) juce::jlimit (0.0, 0.1, (now - lastTick) / 1000.0);
         lastTick = now;
+        const int want = isShowing() && arcadeView() ? arcade.framesPerSecond() : 30;      // Spiele laufen mit 60 Bildern pro Sekunde
+        if (want != timerHz) { timerHz = want; startTimerHz (want); }
+        if (isShowing() && playing()) { arcade.setMouse (getMouseXYRelative().toFloat()); updateMouseCursor(); }   // Maus direkt abfragen: auch über Knöpfen und neben dem Fenster richtig
         if (isShowing()) advance (dt);
         else proc.xyzGameLive = false;   // 26.12.: Seite nicht sichtbar = das Spiel ruht, es gilt die Automatik
     }
@@ -860,14 +820,14 @@ public:
         const int m = mode();
         for (int i = 0; i < psy::xyz::numModes; ++i) modeBtn[(size_t) i].setToggleState (i == m, juce::dontSendNotification);
         for (int i = 0; i < 3; ++i) axis[(size_t) i].learn.setToggleState (learnAxis == i, juce::dontSendNotification);
-        knobs["xyzShape"].s->setEnabled ((m >= psy::xyz::Kreis && m <= psy::xyz::Planet) || (m >= psy::xyz::Torus && m <= psy::xyz::Spirale) || m >= psy::xyz::Pong);
-        for (auto* c : std::initializer_list<juce::Component*> { &tiltBar, &turnBar, &morphBar, &mode2Box, &morphRateBox }) c->setEnabled (m != psy::xyz::Hand);
+        knobs["xyzShape"].s->setEnabled ((m >= psy::xyz::Kreis && m <= psy::xyz::Planet) || (m >= psy::xyz::Torus && m <= psy::xyz::Spirale) || (m >= psy::xyz::Pong && ! selfPlay));   // beim Selberspielen wirken Form und Rundenlänge nicht
+        for (auto* c : std::initializer_list<juce::Component*> { &tiltBar, &turnBar, &morphBar, &mode2Box, &morphRateBox }) c->setEnabled (m != psy::xyz::Hand && ! playing());
         if (recording) { pushRecSample(); if (recBeatsNow() >= 64.0) { dragging = false; endGesture(); finishRecording(); } }
         if (const int rv = proc.xyzRecVersion.load(); rv != recVersionSeen) { recVersionSeen = rv; rec = proc.xyzRecording(); pathDirty = true; }
         if (const int w = juce::jlimit (0, 1, (int) proc.apvts.state.getProperty ("xyzWorld", world)); w != world) { world = w; refreshWorldButton(); bgImage = {}; pathImage = {}; }
         knobs["xyzSize"].s->setEnabled (m != psy::xyz::Hand);
         knobs["xyzZMove"].s->setEnabled (m != psy::xyz::Hand);
-        rateBox.setEnabled (m != psy::xyz::Hand);
+        rateBox.setEnabled (m != psy::xyz::Hand && ! playing());
         if (learnAxis >= 0 && now > learnUntil) { learnAxis = -1; proc.xyzLearnAxis = -1; info (U ("Lernen beendet – alle Achsen senden wieder.")); }
 
         // Bahn von außen geändert (Projekt geladen, Preset)
@@ -889,9 +849,18 @@ public:
         }
         // 26.12. (abends): ARCADE – selber spielen: das Spiel läuft hier im Fenster und gibt die Stellung vor
         playBtn.setVisible (m >= psy::xyz::Pong);
-        shotFlash = std::max (0.0f, shotFlash - dt * 6.0f); hitFlash = std::max (0.0f, hitFlash - dt * 4.0f);
-        if (playing() && ! recording) stepGame (s, dt);
-        else { proc.xyzGameLive = false; gameSeen = -1; }
+        if (arcadeMode()) arcade.select (m - (int) psy::xyz::Pong);
+        if (playing()) stepGame (s, dt);
+        else
+        {
+            proc.xyzGameLive = false;
+            if (arcadeView())
+            {
+                arcade.advance (dt, (float) proc.tempoForUi() / 60.0f);   // Automatik: nur die Uhr der Zeichnung
+                const float r = std::max (0.01f, 0.5f * psy::xyz::clamp01 (s.size));
+                gameMarks = { (shown.x - psy::xyz::fitCentre (s.x, r)) / r, (shown.y - psy::xyz::fitCentre (s.y, r)) / r, 0.0f };
+            }
+        }
         if (trailN < trailMax) trail[(size_t) trailN++] = shown;
         else { std::rotate (trail.begin(), trail.begin() + 1, trail.end()); trail[(size_t) (trailMax - 1)] = shown; ++trailSerial; }   // Staub wandert mit dem Schweif mit, statt zu flimmern
         if (! game.flying && ballTrailN > 0) { std::rotate (ballTrail.begin(), ballTrail.begin() + 1, ballTrail.begin() + ballTrailN); --ballTrailN; }   // Schweif der Kugel verglüht
@@ -947,11 +916,8 @@ public:
     // Für Tests: Pad-Fläche und Aufnahme-Knopf
     juce::Rectangle<float> padBounds() const { return pad; }
     void armRecordingForTest() { armRecording (true); }
-    // Für Tests und Screenshots: Maus im Spielfeld (Einheiten -1..1), Schuss, Automatik/Selber spielen
-    void gameMouseForTest (float ux, float uy, bool inside) { gameMouse = { ux, uy }; mouseInPad = inside; }
-    void setSelfPlayForTest (bool on) { selfPlay = on; gameSeen = -1; refreshPlayButton(); }
-    bool fireForTest() { return astGame.fire(); }
-    int gameScoreForTest() const { const int m = mode(); return m == psy::xyz::Pong ? pongGame.scoreL + pongGame.scoreR + pongGame.rally : m == psy::xyz::Asteroids ? astGame.score : m == psy::xyz::Snake ? snakeGame.score : mazeGame.score; }
+    void setSelfPlayForTest (bool on) { selfPlay = on; arcade.toReady(); refreshPlayButton(); }
+    ArcadeScreen& arcadeForTest() { return arcade; }
     // Für Tests und Screenshots: Kugel schleudern wie mit der Maus
     void shootForTest (psy::xyz::Pt from, psy::xyz::Pt velocity) { game.shoot (from, velocity); ballTrailN = 0; }
     int routeLength() const { return route.n; }
@@ -1314,12 +1280,16 @@ private:
         const float u = pad.getWidth() / 560.0f;   // Maßstab: alles wächst mit dem Pad
         const bool zen = world == 1;
 
+        // ARCADE = eigener Bildschirm (XyzArcadeView.h) – keine Galaxie, kein Schweif, kein Koi
+        const bool retro = arcadeView();
+        if (retro)
+        {
+            arcade.draw (g, ! selfPlay, s.shape, psy::xyz::frac (shownBeat / std::max (0.25, s.beats)), shownBeat, gameMarks, shown.z, live);
+            if (! helpOpen) return;
+        }
         juce::Graphics::ScopedSaveState save (g);
         juce::Path clip; clip.addRoundedRectangle (pad, 10.0f);
         g.reduceClipRegion (clip);
-        // 26.12. (abends): ARCADE = eigener Retro-Bildschirm – keine Galaxie, kein Schweif, kein Koi
-        const bool retro = s.mode >= psy::xyz::Pong;
-        if (retro) drawRetro (g, s, u, live);
         if (! retro)
         {
         g.drawImageAt (bgImage, (int) pad.getX(), (int) pad.getY());
@@ -1573,217 +1543,6 @@ private:
         }
         g.setColour (C::borderStrong);
         g.drawRoundedRectangle (pad.reduced (0.5f), 10.0f, 1.0f);
-    }
-
-    // 26.12. (abends): ARCADE im Retro-Look. Gezeichnet wird eine Szene (core/XyzPlay.h): beim Selberspielen aus dem laufenden
-    // Spiel, in der Automatik aus der Stelle im Song. Schwarzer Bildschirm, klare Kanten, Bildzeilen wie an einem alten Automaten.
-    static juce::Font retroFont (float size) { return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::bold)); }
-    // kleines Pixelbild (Zeilen aus 'X' und '.'), mittig auf c, ein Pixel = px
-    static void sprite (juce::Graphics& g, const char* const* rows, int numRows, juce::Point<float> c, float px)
-    {
-        const int cols = (int) std::strlen (rows[0]);
-        const float x0 = c.x - px * (float) cols * 0.5f, y0 = c.y - px * (float) numRows * 0.5f;
-        for (int r = 0; r < numRows; ++r)
-            for (int k = 0; k < cols; ++k)
-                if (rows[r][k] == 'X') g.fillRect (x0 + px * (float) k, y0 + px * (float) r, px + 0.3f, px + 0.3f);
-    }
-    void drawRetro (juce::Graphics& g, const psy::xyz::Settings& s, float u, bool live)
-    {
-        using namespace Design;
-        namespace arc = psy::xyz::arcade;
-        namespace pl = psy::xyz::play;
-        const bool self = playing();
-        const double ph = psy::xyz::frac (shownBeat / std::max (0.25, s.beats));
-        const float r = std::max (0.05f, 0.5f * psy::xyz::clamp01 (s.size));
-        const float cx = psy::xyz::clamp01 (s.x), cy = psy::xyz::clamp01 (s.y);
-        auto unit = [&] (float ux, float uy) { return toPad (cx + r * ux, cy + r * uy); };
-        const float fieldPx = 2.0f * r * pad.getWidth();
-        const auto tl = unit (-1.0f, 1.0f);
-        const juce::Rectangle<float> field (tl.x, tl.y, fieldPx, fieldPx);
-        const float dim = live ? 1.0f : 0.8f;
-        const auto white = juce::Colour (0xfff2f2ea), green = juce::Colour (0xff6cf25a), red = juce::Colour (0xffff4a3d), amber = juce::Colour (0xffffc23d), violet = juce::Colour (0xffb06cff);
-
-        g.setColour (juce::Colour (0xff040506)); g.fillRect (pad);
-        g.setColour (juce::Colour (0xff0a0d10)); g.fillRect (field);
-        g.setColour (white.withAlpha (0.22f * dim)); g.drawRect (field.expanded (1.0f), 1.0f);
-        int score = 0;
-        const char* title = "";
-
-        if (s.mode == psy::xyz::Pong)
-        {
-            title = "PONG";
-            const auto sc = self ? pongGame.scene() : pl::autoPong (s.shape, ph);
-            g.setColour (white.withAlpha (0.55f * dim));
-            g.fillRect (field.getX(), field.getY(), fieldPx, 3.0f);
-            g.fillRect (field.getX(), field.getBottom() - 3.0f, fieldPx, 3.0f);
-            const float dash = fieldPx / 31.0f;
-            for (int i = 0; i < 16; ++i) g.fillRect (field.getCentreX() - 1.5f, field.getY() + dash * (float) (i * 2), 3.0f, dash);
-            const float pw = std::max (5.0f, fieldPx * 0.018f), phh = fieldPx * pl::PongGame::half;
-            for (int side = 0; side < 2; ++side)
-            {
-                const auto c = unit (side == 0 ? -1.0f : 1.0f, side == 0 ? sc.padL : sc.padR);
-                const float f = side == 0 ? sc.flashL : sc.flashR;
-                g.setColour ((side == 0 && self ? green : white).interpolatedWith (amber, f).withAlpha (dim));
-                g.fillRect (juce::Rectangle<float> (pw, phh).withCentre ({ c.x + (side == 0 ? -1.0f : 1.0f) * (pw * 0.5f + 2.0f), c.y }));
-            }
-            if (sc.ballVisible)
-            {
-                const float bs = std::max (6.0f, fieldPx * 0.022f);
-                g.setColour (white.withAlpha (dim));
-                g.fillRect (juce::Rectangle<float> (bs, bs).withCentre (unit (sc.ball.x, sc.ball.y)));
-            }
-            g.setColour (white.withAlpha (0.55f * dim));
-            g.setFont (retroFont (std::max (16.0f, fieldPx * 0.11f)));
-            const float sw = fieldPx * 0.2f, sy = field.getY() + fieldPx * 0.04f, sh = fieldPx * 0.12f;
-            g.drawText (juce::String (sc.scoreL), juce::Rectangle<float> (field.getCentreX() - sw - fieldPx * 0.06f, sy, sw, sh), juce::Justification::centredRight);
-            g.drawText (juce::String (sc.scoreR), juce::Rectangle<float> (field.getCentreX() + fieldPx * 0.06f, sy, sw, sh), juce::Justification::centredLeft);
-            score = -1;
-        }
-        else if (s.mode == psy::xyz::Asteroids)
-        {
-            title = "ASTEROIDS";
-            const auto sc = self ? astGame.scene() : pl::autoAsteroids (s.shape, ph);
-            score = self ? sc.score : -1;
-            auto fieldPt = [&] (arc::V2 p) { return unit (2.0f * p.x - 1.0f, 2.0f * p.y - 1.0f); };
-            juce::Graphics::ScopedSaveState st (g);
-            g.reduceClipRegion (field.toNearestInt());
-            for (int i = 0; i < sc.numRocks; ++i)
-            {
-                const auto& rk = sc.rocks[(size_t) i];
-                const float rad = rk.radius * fieldPx;
-                const float spin = twinkle * (0.2f + 0.1f * (float) (rk.id % 3u)) * (rk.id % 2u == 0 ? 1.0f : -1.0f);
-                // am Rand auch die Kopie gegenüber zeichnen, damit der Brocken nicht plötzlich auftaucht
-                for (int ox = -1; ox <= 1; ++ox) for (int oy = -1; oy <= 1; ++oy)
-                {
-                    const arc::V2 p { rk.p.x + (float) ox, rk.p.y + (float) oy };
-                    if (p.x < -rk.radius || p.x > 1.0f + rk.radius || p.y < -rk.radius || p.y > 1.0f + rk.radius) continue;
-                    const auto c = fieldPt (p);
-                    juce::Path rock;
-                    for (uint32_t k = 0; k < 10; ++k)
-                    {
-                        const float a = spin + 6.2831853f * (float) k / 10.0f, rr = rad * (0.66f + 0.34f * arc::rnd (rk.id * 31u + 7u, k));
-                        const juce::Point<float> q (c.x + std::cos (a) * rr, c.y + std::sin (a) * rr);
-                        if (k == 0) rock.startNewSubPath (q); else rock.lineTo (q);
-                    }
-                    rock.closeSubPath();
-                    g.setColour (white.withAlpha (0.9f * dim)); g.strokePath (rock, juce::PathStrokeType (1.6f));
-                }
-            }
-            g.setColour (white.withAlpha (dim));
-            for (int i = 0; i < sc.numShots; ++i) g.fillRect (juce::Rectangle<float> (3.5f, 3.5f).withCentre (fieldPt (sc.shots[(size_t) i])));
-            const auto ship = fieldPt (sc.ship);
-            if (sc.shipVisible && (! sc.shipSafe || std::fmod (twinkle * 8.0f, 1.0f) < 0.6f))
-            {
-                const float len = std::max (9.0f, fieldPx * 0.032f);
-                const juce::Point<float> dir (std::cos (sc.heading), -std::sin (sc.heading)), nrm (-dir.y, dir.x);
-                juce::Path p;
-                p.startNewSubPath (ship + dir * len);
-                p.lineTo (ship - dir * (len * 0.8f) + nrm * (len * 0.65f));
-                p.lineTo (ship - dir * (len * 0.45f));
-                p.lineTo (ship - dir * (len * 0.8f) - nrm * (len * 0.65f));
-                p.closeSubPath();
-                g.setColour (juce::Colour (0xff0a0d10)); g.fillPath (p);
-                g.setColour ((self ? green : white).withAlpha (dim)); g.strokePath (p, juce::PathStrokeType (1.8f));
-                if (std::fmod (twinkle * 11.0f, 1.0f) < 0.55f) { g.setColour (amber.withAlpha (dim)); g.drawLine ({ ship - dir * (len * 0.6f), ship - dir * (len * 1.35f) }, 2.0f); }
-            }
-            if (sc.boom > 0.05f)
-            {
-                const auto c = fieldPt (sc.boomAt);
-                const float t = 1.0f - sc.boom;
-                g.setColour (amber.withAlpha (sc.boom * dim));
-                for (uint32_t k = 0; k < 10; ++k)
-                {
-                    const float a = 6.2831853f * arc::rnd (55u, k), rr = fieldPx * (0.02f + 0.10f * t) * (0.5f + arc::rnd (56u, k));
-                    g.fillRect (juce::Rectangle<float> (3.0f, 3.0f).withCentre ({ c.x + std::cos (a) * rr, c.y + std::sin (a) * rr }));
-                }
-            }
-        }
-        else if (s.mode == psy::xyz::Snake)
-        {
-            title = "SNAKE";
-            const auto sc = self ? snakeGame.scene() : pl::autoSnake (s.shape, ph);
-            score = sc.score;
-            const float cell = fieldPx / (float) sc.grid;
-            auto cellRect = [&] (arc::V2 c, float fill) { return juce::Rectangle<float> (cell * fill, cell * fill).withCentre ({ field.getX() + (c.x + 0.5f) * cell, field.getBottom() - (c.y + 0.5f) * cell }); };
-            g.setColour (green.withAlpha (0.06f * dim));
-            for (int i = 1; i < sc.grid; ++i) { g.fillRect (field.getX() + cell * (float) i, field.getY(), 1.0f, fieldPx); g.fillRect (field.getX(), field.getY() + cell * (float) i, fieldPx, 1.0f); }
-            for (int k = 0; k < sc.numFood; ++k)
-            {
-                const bool blink = std::fmod (twinkle * 3.0f + (float) k * 0.3f, 1.0f) < 0.75f;
-                g.setColour (red.withAlpha ((k == 0 ? (blink ? 1.0f : 0.55f) : 0.5f) * dim));
-                g.fillRect (cellRect (sc.food[(size_t) k], k == 0 ? 0.62f : 0.42f));
-            }
-            const bool flashDead = sc.dead && std::fmod (twinkle * 8.0f, 1.0f) < 0.5f;
-            for (int i = sc.len - 1; i >= 0; --i)
-            {
-                g.setColour ((flashDead ? red : i == 0 ? green.brighter (0.6f) : green).withAlpha (dim));
-                g.fillRect (cellRect (sc.body[(size_t) i], i == 0 ? 0.92f : 0.80f));
-            }
-        }
-        else
-        {
-            title = "MAZE";
-            const auto sc = self ? mazeGame.scene() : pl::autoMaze (s.shape, ph);
-            score = sc.score;
-            const int n = arc::mazeN;
-            const float cell = fieldPx / (float) n;
-            auto cellPt = [&] (arc::V2 c) { return juce::Point<float> (field.getX() + (c.x + 0.5f) * cell, field.getY() + (c.y + 0.5f) * cell); };
-            for (int row = 0; row < n; ++row)
-                for (int col = 0; col < n; ++col)
-                {
-                    const auto cr = juce::Rectangle<float> (field.getX() + cell * (float) col, field.getY() + cell * (float) row, cell, cell);
-                    if (! arc::mazeOpen (col, row))
-                    {
-                        g.setColour (violet.withAlpha (0.20f * dim)); g.fillRect (cr.reduced (cell * 0.10f));
-                        g.setColour (violet.withAlpha (0.95f * dim)); g.drawRect (cr.reduced (cell * 0.10f), std::max (1.5f, cell * 0.06f));
-                    }
-                    else if (sc.dot[(size_t) (row * n + col)])
-                    {
-                        g.setColour (amber.withAlpha (0.9f * dim));
-                        g.fillRect (juce::Rectangle<float> (cell * 0.16f, cell * 0.16f).withCentre (cr.getCentre()));
-                    }
-                }
-            // UFOs (Jäger) und das Alien: eigene Pixelfiguren
-            static const char* ufo[] = { "...XXX...", "..X...X..", ".XXXXXXX.", "XX.X.X.XX", ".XXXXXXX.", "..X...X.." };
-            static const char* alienA[] = { "...XXX...", "..XXXXX..", ".XXXXXXX.", ".XX...XX.", ".XX.X.XX.", ".XXXXXXX.", "..X.X.X..", ".X..X..X." };
-            static const char* alienB[] = { "...XXX...", "..XXXXX..", ".XXXXXXX.", ".XX...XX.", ".XX.X.XX.", ".XXXXXXX.", "..X.X.X..", "..X.X.X.." };
-            const float px = cell * 0.085f;
-            for (int i = 0; i < sc.numHunters; ++i)
-            {
-                g.setColour ((i == 0 ? red : juce::Colour (0xffff8a2a)).withAlpha (dim));
-                sprite (g, ufo, 6, cellPt (sc.hunter[(size_t) i]).translated (0.0f, std::sin (twinkle * 6.0f + (float) i) * cell * 0.04f), px);
-            }
-            if (! sc.dead || std::fmod (twinkle * 8.0f, 1.0f) < 0.5f)
-            {
-                g.setColour ((sc.dead ? red : green).withAlpha (dim));
-                sprite (g, std::fmod (twinkle * 5.0f, 1.0f) < 0.5f ? alienA : alienB, 8, cellPt (sc.player), px);
-            }
-        }
-
-        // Kopfzeile: Name, Punkte, wer spielt
-        g.setFont (retroFont (std::max (11.0f, 13.0f * u)));
-        g.setColour (white.withAlpha (0.75f * dim));
-        const auto top = pad.withHeight (22.0f * u + 6.0f).reduced (12.0f * u, 0.0f).translated (0.0f, pad.getHeight() - 26.0f * u - 6.0f);
-        g.drawText (juce::String (title) + (score >= 0 ? "   " + juce::String (score).paddedLeft ('0', 5) : juce::String()), top, juce::Justification::centredLeft);
-        g.setColour ((self ? green : amber).withAlpha (0.9f * dim));
-        g.drawText (self ? U ("1 SPIELER") : U ("AUTOMATIK"), top, juce::Justification::centredRight);
-        if (self && ! mouseInPad && std::fmod (twinkle * 1.5f, 1.0f) < 0.6f)
-        {
-            g.setColour (white.withAlpha (0.9f)); g.setFont (retroFont (std::max (12.0f, 15.0f * u)));
-            g.drawText (U ("MAUS INS FELD = SPIELEN"), field.withSizeKeepingCentre (fieldPx, 24.0f), juce::Justification::centred);
-        }
-        // Treffer: der Rand blitzt kurz
-        if (hitFlash > 0.02f) { g.setColour (amber.withAlpha (0.8f * hitFlash)); g.drawRect (field.expanded (1.0f), 2.0f + 3.0f * hitFlash); }
-        // Bildzeilen wie auf einer Röhre
-        g.setColour (juce::Colours::black.withAlpha (0.22f));
-        for (float y = pad.getY(); y < pad.getBottom(); y += 3.0f) g.fillRect (pad.getX(), y, pad.getWidth(), 1.0f);
-        // die gesendete Stellung als kleines Kreuz, wenn sie nicht auf der Spielfigur liegt (Kippen, Drehen, Überblenden)
-        if (! self && (s.tilt != 0.0f || s.turn != 0.0f || psy::xyz::morphAt (s, shownBeat) > 0.0f))
-        {
-            const auto pc = toPad (shown.x, shown.y);
-            g.setColour (amber.withAlpha (0.9f));
-            g.fillRect (pc.x - 6.0f, pc.y - 0.75f, 12.0f, 1.5f); g.fillRect (pc.x - 0.75f, pc.y - 6.0f, 1.5f, 12.0f);
-        }
     }
 
     void drawZBar (juce::Graphics& g)

@@ -3964,6 +3964,10 @@ static int runNightShots (const juce::File& outDir, int skin)
                            { "snake", psy::xyz::Snake, 2.0f / 7.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            // selbst gespielt (Name beginnt mit „spiel_“): die Maus wird nachgestellt
+                           { "start_maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "start_snake", psy::xyz::Snake, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "spiel_ende_maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
+                           { "spiel_pause_maze", psy::xyz::Maze, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "spiel_pong", psy::xyz::Pong, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "spiel_asteroids", psy::xyz::Asteroids, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
                            { "spiel_snake", psy::xyz::Snake, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0, 0.5f },
@@ -3989,17 +3993,18 @@ static int runNightShots (const juce::File& outDir, int skin)
         if (auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad")))
         {
             const bool self = juce::String (x.name).startsWith ("spiel_");
-            view->setSelfPlayForTest (self);
-            for (int t = 0; t < (self ? 420 : 110); ++t)
+            view->setSelfPlayForTest (self || juce::String (x.name).startsWith ("start_"));
+            auto& arc = view->arcadeForTest();
+            if (self) { view->advance (0.016f); arc.start (11); }
+            for (int t = 0; t < (self ? 2600 : 220); ++t)
             {
                 juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
-                for (int b = 0; b < 3; ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
-                if (self)   // Maus kreist im Feld, gelegentlich ein Schuss
-                {
-                    view->gameMouseForTest (0.7f * std::sin ((float) t * 0.021f), 0.7f * std::cos ((float) t * 0.033f), true);
-                    if (t % 9 == 0) view->fireForTest();
-                }
-                view->advance (0.032f);
+                for (int b = 0; b < (t % 2 ? 1 : 2); ++b) { midi.clear(); proc.processBlock (buf, midi); ph.samples += 512; }
+                const juce::String nm (x.name);
+                if (self && nm.contains ("ende_")) { if (t < 700) arc.autopilotForTest(); else arc.setMouseUnits (0.0f, 0.0f, true); }
+                else if (self && nm.contains ("pause_") && t > 900) { arc.setMouseUnits (0.0f, 0.0f, false); if (t > 980) break; }
+                else if (self) { arc.autopilotForTest(); if (t > 900 && arc.sparksForTest() > 14) break; }   // Bild mitten in der Aktion
+                view->advance (0.016f);
             }
         }
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
@@ -4031,6 +4036,50 @@ static int runClickTests()
 {
     int fails = 0;
     auto check = [&fails] (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "OK  " : "FAIL", what); if (! ok) ++fails; };
+    for (int m = psy::xyz::Pong; m <= psy::xyz::Maze; ++m)
+    {   // 26.12. (nachts): ARCADE mit echter Maus – auch wenn Mittelpunkt und Größe des Pads ganz woanders stehen
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+        setFloat (proc, "xyzOn", 1.0f);
+        setFloat (proc, "xyzX", 0.95f); setFloat (proc, "xyzY", 0.05f); setFloat (proc, "xyzSize", 1.0f); setFloat (proc, "xyzZMove", 1.0f); setFloat (proc, "xyzGlide", 0.0f);
+        proc.setParamIndex ("xyzMode", m);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true); ed->resized();
+        auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad"));
+        if (view == nullptr) { check (false, "ARCADE: Seite da"); continue; }
+        view->setSelfPlayForTest (true); view->advance (0.016f);
+        auto& arc = view->arcadeForTest(); const auto f = arc.fieldBounds();
+        check (view->getLocalBounds().toFloat().contains (f) && f.getWidth() > 480.0f, "ARCADE: das Spielfeld ist ganz zu sehen, egal wo der Mittelpunkt steht");
+        check (arc.state() == ArcadeScreen::Ready, "ARCADE: wartet auf den Klick");
+        clickAt (*view, f.getCentre());
+        check (arc.state() == ArcadeScreen::Playing, "ARCADE: Klick ins Feld startet");
+        std::array<int, 3> lo { { 127, 127, 127 } }, hi { { 0, 0, 0 } };
+        bool sawOver = false, restarted = false;
+        for (int t = 0; t < 60 * 90; ++t)
+        {
+            arc.autopilotForTest(); view->advance (0.016f);
+            if (arc.state() == ArcadeScreen::Over) { sawOver = true; for (int k = 0; k < 60; ++k) view->advance (0.016f); clickAt (*view, f.getCentre()); restarted = arc.state() == ArcadeScreen::Playing; }
+            juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; proc.processBlock (buf, midi);
+            for (const auto md : midi) { const auto msg = md.getMessage(); if (msg.isController()) for (int a = 0; a < 3; ++a) if (msg.getControllerNumber() == 20 + a) { lo[(size_t) a] = std::min (lo[(size_t) a], msg.getControllerValue()); hi[(size_t) a] = std::max (hi[(size_t) a], msg.getControllerValue()); } }
+        }
+        std::printf ("      Spiel %d: X %d..%d  Y %d..%d  Z %d..%d  Punkte %d  Ende gesehen %d\n", m - (int) psy::xyz::Pong, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], arc.score(), (int) sawOver);
+        check (hi[0] - lo[0] > 60 && hi[1] - lo[1] > 60 && hi[2] - lo[2] > 20, "ARCADE: X, Y und Z kommen als CC an und nutzen einen weiten Bereich");
+        check (! sawOver || restarted, "ARCADE: nach dem Ende startet ein Klick die naechste Partie");
+        if (arc.state() != ArcadeScreen::Playing) arc.start (3);
+        for (int k = 0; k < 60; ++k) { arc.autopilotForTest(); view->advance (0.016f); }
+        view->mouseMove (mouseAt (*view, { f.getRight() + 200.0f, f.getCentreY() }, {}));
+        for (int k = 0; k < 60; ++k) view->advance (0.016f);
+        check (arc.isPaused(), "ARCADE: Maus aus dem Feld = Pause");
+        view->mouseMove (mouseAt (*view, f.getCentre(), {}));
+        for (int k = 0; k < 3; ++k) view->advance (0.016f);
+        check (arc.running(), "ARCADE: Maus zurueck = weiter");
+        view->setSelfPlayForTest (false); view->advance (0.016f);
+        check (! proc.xyzGameLive.load(), "ARCADE: Automatik uebernimmt wieder");
+        proc.setParamIndex ("xyzMode", psy::xyz::Kreis); view->advance (0.016f);
+        auto img = view->createComponentSnapshot (view->getLocalBounds(), true, 1.0f); (void) img;
+        ed.reset();
+    }
     {   // Akkordseite EINFACH
         auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
         proc.prepareToPlay (48000.0, 512);
@@ -4219,6 +4268,34 @@ static int runClickTests()
 // 26.12.: Messung – wie lange dauert es, das XYZ-Pad einmal zu zeichnen (Punkt in Bewegung, STERNE-Bahn bzw. Kreis)?
 static int runPadBench()
 {
+    // 26.12. (nachts): zuerst die Spiele, nur der Spielbildschirm (laeuft mit 60 Bildern pro Sekunde), normal und doppelt aufgeloest
+    for (int m = psy::xyz::Pong; m <= psy::xyz::Maze; ++m)
+    {
+        auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
+        proc.prepareToPlay (48000.0, 512);
+        proc.apvts.state.setProperty ("xyzPage", true, nullptr);
+        proc.setParamIndex ("xyzMode", m);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        ed->setVisible (true); ed->resized();
+        auto* view = dynamic_cast<XyzPadView*> (ed->findChildWithID ("xyzPad"));
+        if (view == nullptr) return 1;
+        view->setSelfPlayForTest (true); view->advance (0.016f);
+        auto& arc = view->arcadeForTest(); arc.start (11);
+        for (int t = 0; t < 900; ++t) { arc.autopilotForTest(); view->advance (0.016f); }
+        const auto part = arc.bounds().getSmallestIntegerContainer();
+        for (float sc : { 1.0f, 2.0f })
+        {
+            double sum = 0.0, worst = 0.0;
+            for (int t = 0; t < 200; ++t)
+            {
+                arc.autopilotForTest(); view->advance (0.016f);
+                const double t0 = juce::Time::getMillisecondCounterHiRes(); auto img = view->createComponentSnapshot (part, true, sc); (void) img;
+                const double ms = juce::Time::getMillisecondCounterHiRes() - t0; sum += ms; if (t > 2) worst = std::max (worst, ms);
+            }
+            std::printf ("PADBENCH Spiel %d, Aufloesung %.0fx: %.2f ms pro Bild, laengstes %.2f ms\n", m - (int) psy::xyz::Pong, (double) sc, sum / 200.0, worst);
+        }
+        ed.reset();
+    }
     for (int variant = 0; variant < 2; ++variant)
     {
         auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;

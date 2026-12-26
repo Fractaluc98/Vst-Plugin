@@ -132,7 +132,7 @@ int main()
     // 4b. MAZE: alle Gänge hängen zusammen, keine Sackgasse, der Rundweg läuft nur durch offene Gänge und ohne Sprung
     {
         namespace arc = xyz::arcade;
-        int open = 0, deadEnds = 0; std::array<bool, 121> seen {}; std::vector<int> todo { 0 }; seen[0] = true; int reached = 0;
+        int open = 0, deadEnds = 0; std::array<bool, 225> seen {}; std::vector<int> todo { 0 }; seen[0] = true; int reached = 0;
         for (int r = 0; r < arc::mazeN; ++r) for (int c = 0; c < arc::mazeN; ++c)
             if (arc::mazeOpen (c, r)) { ++open; const int n = arc::mazeOpen (c + 1, r) + arc::mazeOpen (c - 1, r) + arc::mazeOpen (c, r + 1) + arc::mazeOpen (c, r - 1); if (n < 2) ++deadEnds; }
         while (! todo.empty())
@@ -142,7 +142,7 @@ int main()
             const int nb[4][2] = { { c + 1, r }, { c - 1, r }, { c, r + 1 }, { c, r - 1 } };
             for (auto& q : nb) if (arc::mazeOpen (q[0], q[1]) && ! seen[(size_t) (q[1] * arc::mazeN + q[0])]) { seen[(size_t) (q[1] * arc::mazeN + q[0])] = true; todo.push_back (q[1] * arc::mazeN + q[0]); }
         }
-        check (arc::mazeOpen (0, 0) && reached == open && deadEnds == 0 && ! arc::mazeOpen (5, 5) && ! arc::mazeOpen (-1, 0) && ! arc::mazeOpen (0, 11), "MAZE: alle Gaenge haengen zusammen, keine Sackgasse");
+        check (arc::mazeOpen (0, 0) && reached == open && deadEnds == 0 && ! arc::mazeOpen (5, 5) && ! arc::mazeOpen (-1, 0) && ! arc::mazeOpen (0, arc::mazeN), "MAZE: alle Gaenge haengen zusammen, keine Sackgasse");
         bool routeOpen = true, smooth = true;
         const float total = arc::mazeRouteLength();
         auto prev = arc::mazeAt (0.0f);

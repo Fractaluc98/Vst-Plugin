@@ -239,32 +239,83 @@ inline V3 snake (float shape, double ph)
     return { cellToUnit (h.x), cellToUnit (h.y), 2.0f * len - 1.0f };
 }
 
-// ================================================================= MAZE (26.12. abends)
-// Eigenes Labyrinth 11 × 11 (Zeile 0 = oben). '#' = Wand. Spiegelgleich, ohne Sackgassen, alle Gänge hängen zusammen.
-constexpr int mazeN = 11;
-inline bool mazeOpen (int col, int row)
+// ================================================================= MAZE (26.12. abends, 26.12. nachts größer)
+// Vier eigene Labyrinthe 15 × 15 (Zeile 0 = oben). '#' = Wand. Links-rechts gespiegelt, ohne Sackgassen, alle Gänge hängen
+// zusammen, der Außengang ist immer frei. Das Spiel wechselt mit jedem Level; die Automatik benutzt Labyrinth 0.
+constexpr int mazeN = 15, numMazes = 4;
+inline bool mazeOpen (int col, int row, int map = 0)
 {
-    static const char* m[mazeN] = { "...........",
-                                    ".###.#.###.",
-                                    ".#.......#.",
-                                    ".#.##.##.#.",
-                                    "...#...#...",
-                                    ".#...#...#.",
-                                    "...#...#...",
-                                    ".#.##.##.#.",
-                                    ".#.......#.",
-                                    ".###.#.###.",
-                                    "..........." };
-    return col >= 0 && col < mazeN && row >= 0 && row < mazeN && m[row][col] == '.';
+    static const char* const m[numMazes][mazeN] = {
+        { "...............",
+          ".#.###.#.###.#.",
+          ".#...#.#.#...#.",
+          ".###.#.#.#.###.",
+          "...#.#.#.#.#...",
+          ".#.#.#.#.#.#.#.",
+          ".#...........#.",
+          ".#.#.#####.#.#.",
+          ".#.#...#...#.#.",
+          ".#.###.#.###.#.",
+          ".#...#...#...#.",
+          ".#.#.#.#.#.#.#.",
+          "...#...#...#...",
+          ".###.#####.###.",
+          "..............." },
+        { "...............",
+          ".#.#.#.#.#.#.#.",
+          ".#.#.#.#.#.#.#.",
+          ".#.#.#.#.#.#.#.",
+          ".#.#.#.#.#.#.#.",
+          ".#.#.#.#.#.#.#.",
+          ".#.#.#...#.#.#.",
+          ".#.#.#.#.#.#.#.",
+          ".......#.......",
+          ".###.#####.###.",
+          "...#.......#...",
+          ".#.###.#.###.#.",
+          ".#.....#.....#.",
+          ".#####.#.#####.",
+          "..............." },
+        { "...............",
+          ".###.#####.###.",
+          ".#...........#.",
+          ".#.###.#.###.#.",
+          ".#.....#.....#.",
+          ".#.#.#####.#.#.",
+          "...#.......#...",
+          ".###.#####.###.",
+          ".......#.......",
+          ".#####.#.#####.",
+          ".#...........#.",
+          ".#.#.#####.#.#.",
+          "...#...#...#...",
+          ".#####.#.#####.",
+          "..............." },
+        { "...............",
+          ".###.#####.###.",
+          ".......#.......",
+          ".#####.#.#####.",
+          "...#.......#...",
+          ".#.#.#####.#.#.",
+          ".#...........#.",
+          ".#####.#.#####.",
+          ".......#.......",
+          ".###.#####.###.",
+          ".#...........#.",
+          ".#.###.#.###.#.",
+          ".#.#...#...#.#.",
+          ".#.#.#####.#.#.",
+          "..............." } };
+    return col >= 0 && col < mazeN && row >= 0 && row < mazeN && m[(size_t) std::clamp (map, 0, numMazes - 1)][row][col] == '.';
 }
 inline float mazeUnitX (float col) { return (col + 0.5f) / (float) mazeN * 2.0f - 1.0f; }
 inline float mazeUnitY (float row) { return 1.0f - (row + 0.5f) / (float) mazeN * 2.0f; }
 // Rundweg der Automatik: geschlossen, nur durch offene Gänge
-constexpr int mazeRouteN = 21;
+constexpr int mazeRouteN = 16;
 inline V2 mazeRoutePoint (int i)
 {
-    static const int w[mazeRouteN][2] = { { 4, 0 }, { 4, 2 }, { 2, 2 }, { 2, 4 }, { 0, 4 }, { 0, 6 }, { 2, 6 }, { 2, 8 }, { 4, 8 }, { 4, 10 }, { 6, 10 },
-                                          { 6, 8 }, { 8, 8 }, { 8, 6 }, { 10, 6 }, { 10, 4 }, { 8, 4 }, { 8, 2 }, { 6, 2 }, { 6, 0 }, { 4, 0 } };
+    static const int w[mazeRouteN][2] = { { 6, 6 }, { 4, 6 }, { 4, 8 }, { 6, 8 }, { 6, 10 }, { 8, 10 }, { 8, 8 }, { 10, 8 },
+                                          { 10, 6 }, { 12, 6 }, { 12, 4 }, { 14, 4 }, { 14, 0 }, { 8, 0 }, { 8, 6 }, { 6, 6 } };
     const int k = ((i % (mazeRouteN - 1)) + (mazeRouteN - 1)) % (mazeRouteN - 1);
     return { (float) w[k][0], (float) w[k][1] };
 }

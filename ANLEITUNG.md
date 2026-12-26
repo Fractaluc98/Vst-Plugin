@@ -369,16 +369,17 @@ Die bisherigen Seiten heißen jetzt **② FOLGE (bauen)** und **③ SPIELEN (Mot
 - **? SERUM** – die Schritte fürs MIDI-Learn als Einblendung über dem Pad.
 - Das Pad zeichnet sparsamer: Hintergrund und Bahn liegen als Bild vor, neu gezeichnet wird nur das Pad und nur, wenn sich etwas bewegt.
 
-### XYZ-PAD – ARCADE: Pong, Asteroids, Snake, Maze (26.12.)
-Dritte Zeile bei den Bewegungen. Ist ein Spiel gewählt, wird das Pad zum **Retro-Bildschirm** (schwarz, Bildzeilen, keine Galaxie). Oben am Pad schaltest du um:
-- **● SELBER SPIELEN** (Standard): du steuerst mit der **Maus im Pad**. X, Y und Z kommen aus deinem Spiel und gehen als CC an den Synth. Das Tempo der Spiele hängt am Songtempo. Das Spiel läuft nur, solange das Fenster von FractalKeys offen ist und die Seite XYZ-PAD zu sehen ist – sonst gilt die Automatik. Zum Festhalten: in der DAW die MIDI-Spur (CCs) oder das Audio des Synths aufnehmen.
-- **AUTOMATIK**: das Spiel läuft von selbst im Songtempo. An derselben Stelle im Song steht immer dasselbe Bild – im Cubase-Loop und beim Export jedes Mal gleich. „Eine Runde dauert“ = Tempo, „Form“ = Variante, Ziehen im Pad = Spielfeld verschieben.
+### XYZ-PAD – ARCADE: Pong, Asteroids, Snake, Maze (26.12., zweite Fassung)
+Spiel in der Zeile ARCADE wählen, ins Feld klicken, los. Das Spielfeld füllt immer den ganzen Bildschirm. Die Knöpfe an den Rändern zeigen, wo X, Y und Z gerade stehen.
 
-„Größe“ = Spielfeld (und damit der Bereich, in dem sich die Regler im Synth bewegen), „Z-Tiefe“ = wie stark Z ausschlägt.
-- **PONG**: Maus rauf und runter = dein Schläger (links, grün), rechts spielt der Computer. X und Y sind der Ball. **Z springt bei jedem Schlägertreffer nach oben und klingt ab** – ein Akzent. Mit jedem Treffer wird der Ball schneller; außen am Schläger getroffen fliegt er steiler.
-- **ASTEROIDS**: das Schiff fliegt der Maus nach, **Klick = Schuss**. Große Brocken zerfallen in zwei mittlere, die in zwei kleine. X und Y sind das Schiff, **Z = Gefahr** (je näher ein Brocken, desto höher) und schlägt bei jedem Treffer aus. Feld leer = neue Welle.
-- **SNAKE**: die Schlange biegt zur Maus ab (ein Feld pro Achtel). Futter = länger. X und Y sind der Kopf (in Stufen), **Z ist die Länge**. Wand oder eigener Schwanz = neuer Anfang.
-- **MAZE**: ein Alien läuft durch die Gänge zur Maus (immer den kürzesten Weg) und frisst die Punkte, zwei UFOs jagen es. X und Y sind das Alien, **Z steigt, je näher ein UFO kommt**. Labyrinth leer = nächstes Level, die UFOs werden schneller.
+- **● SELBER SPIELEN** (Standard): du steuerst mit der **Maus**. X, Y und Z kommen aus deinem Spiel und gehen als CC an den Synth. Die Spiele laufen in Notenlängen im Songtempo, aber nie zu schnell zum Spielen. **Maus aus dem Feld = Pause**, zurück ins Feld = weiter. Rekorde bleiben gespeichert, auch über Projekte hinweg. Zum Festhalten in der DAW die MIDI-Spur (CCs) oder das Audio des Synths aufnehmen.
+- **AUTOMATIK**: das Spiel läuft von selbst im Songtempo, im Cubase-Loop und beim Export jedes Mal gleich. „Eine Runde dauert“ = Tempo, „Form“ = Variante. Ein Klick ins Feld schaltet auf Selber spielen.
+
+Mittelpunkt und „Größe“ bestimmen den Bereich, den die Regler im Synth ablaufen – nicht mehr das Bild. „Z-Tiefe“ = wie stark Z ausschlägt.
+- **PONG**: Maus rauf und runter = dein Schläger (links). Außen getroffen fliegt der Ball steiler, lange Ballwechsel werden schneller. Bis 7 Punkte. X und Y sind der Ball, **Z springt bei jedem Treffer nach oben**.
+- **ASTEROIDS**: das Schiff dreht sich zur Maus und fliegt hin, **Maustaste halten = Dauerfeuer**. Ist die Maus nah am Schiff, zielst du im Stand. Ab der zweiten Welle fliegt eine Untertasse vorbei (500 Punkte). **Z = Gefahr und Treffer**.
+- **SNAKE**: die Schlange biegt zur Maus ab. Kristall = 100 Punkte und ein Stück länger, lila Bonus = 500. Drei Leben, alle sechs Kristalle ein Level. **Z = Länge**.
+- **MAZE**: das Alien läuft auf dem kürzesten Weg zur Maus und frisst die Punkte. Drei Jäger mit eigener Art: die Untertasse läuft dir nach, die Qualle schneidet dir den Weg ab, die Stachelkugel ist launisch. **Lila Kugel = du jagst die Jäger**. Vier Labyrinthe. **Z = Gefahr**; in der Power-Phase springt Z nach oben und sinkt mit der restlichen Zeit.
 
 ### GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Klaviatur, Live-Memory
 

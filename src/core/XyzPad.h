@@ -330,6 +330,8 @@ inline UnitPoint unitPoint (const Settings& s, int mode, float shape, const Rout
     return u;
 }
 
+// ARCADE: Mittelpunkt so weit nach innen rücken, dass der ganze Weg (± r) in 0..1 passt – die Spiele werden nie abgeschnitten
+inline float fitCentre (float c, float r) { return std::clamp (clamp01 (c), std::min (r, 0.5f), std::max (1.0f - r, 0.5f)); }
 inline P3 positionOf (const Settings& s, int mode, float shape, const RouteCurve& rc, const Recording* rec, double ph)
 {
     auto u = unitPoint (s, mode, shape, rc, rec, ph);
@@ -345,6 +347,7 @@ inline P3 positionOf (const Settings& s, int mode, float shape, const RouteCurve
     }
     const float r = 0.5f * clamp01 (s.size);
     const float zr = 0.5f * clamp01 (s.size) * clamp01 (s.zMove);
+    if (mode >= Pong) { u.cx = fitCentre (u.cx, r); u.cy = fitCentre (u.cy, r); u.cz = fitCentre (u.cz, zr); }
     return { clamp01 (u.cx + r * u.ux), clamp01 (u.cy + r * u.uy), clamp01 (u.cz + zr * u.uz) };
 }
 

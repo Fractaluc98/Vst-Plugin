@@ -2941,6 +2941,40 @@ static int runMidiTests()
         r.block ({ off (66) }); r.run (400);
         check (gateOns > (int) first.size() * 2 && r.sounding.empty(), "Jede Taste = ein Akkord: der gewaehlte Rhythmus laeuft auf dem Akkord, Note-Off sauber");
     }
+    {   // Jede Taste = ein Akkord / Folge spielt: wildes Spielen (Zufall), alle Rhythmen – nichts hängt, nichts stapelt sich
+        int hanging = 0, pileUp = 0, silent = 0;
+        for (int keyMode : { 0, 2 })
+            for (int rhythm : { 0, 1, 2, 5, 8, 12 })
+            {
+                FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f); fresh (p);
+                p.setParamIndex ("root", 6);
+                p.setParamIndex ("module", FractalKeysProcessor::ModChords);
+                p.setParamIndex ("progKeys", keyMode);
+                p.setParamIndex ("progRhythm", rhythm);
+                p.setProgression ({ { 6, true }, { 7, false }, { 2, false }, { 1, false } });
+                MidiRun r (p);
+                uint32_t rs = 777u + (uint32_t) (keyMode * 31 + rhythm);
+                std::set<int> down;
+                for (int b = 0; b < 1500; ++b)
+                {
+                    std::vector<juce::MidiMessage> ev;
+                    rs = rs * 1664525u + 1013904223u;
+                    if ((rs >> 24) % 9u == 0u)
+                    {
+                        const int key = 48 + (int) ((rs >> 8) % 30u);
+                        if (down.count (key)) { ev.push_back (off (key)); down.erase (key); }
+                        else if (down.size() < 3) { ev.push_back (on (key)); down.insert (key); }
+                    }
+                    r.block (ev);
+                    if (r.sounding.size() > 12) ++pileUp;
+                }
+                if (r.ons < 20) ++silent;
+                std::vector<juce::MidiMessage> rel; for (int k : down) rel.push_back (off (k));
+                r.block (rel); r.run (40);
+                if (! r.sounding.empty()) ++hanging;
+            }
+        check (hanging == 0 && pileUp == 0 && silent == 0, "Akkordseite wild gespielt (2 Tasten-Arten x 6 Rhythmen, Zufall): nichts haengt, nie mehr als 12 Toene gleichzeitig, es klingt immer");
+    }
     {   // altes Projekt (ohne den neuen Schalter): Taste transponiert weiter wie bisher
         FractalKeysProcessor p; p.apvts.getRawParameterValue ("vel100")->store (0.0f);
         check (p.param ("progKeys") == 0, "Akkorde, Tasten: neues Projekt startet mit 'Folge spielt'");
@@ -3985,6 +4019,10 @@ static int runPadBench()
         for (int t = 0; t < frames; ++t) { step(); auto img = view->createComponentSnapshot (view->getLocalBounds(), true, 1.0f); (void) img; }
         const double ms = (juce::Time::getMillisecondCounterHiRes() - t0) / frames;
         std::printf ("PADBENCH %s: %.2f ms pro Bild (ganze Seite XYZ-PAD, %d Bilder)\n", variant == 0 ? "Kreis" : "Lissajous", ms, frames);
+        const auto padOnly = juce::Rectangle<int> (0, 0, std::min (view->getWidth(), view->getHeight()), view->getHeight());
+        const double t1 = juce::Time::getMillisecondCounterHiRes();
+        for (int t = 0; t < frames; ++t) { step(); auto img = view->createComponentSnapshot (padOnly, true, 1.0f); (void) img; }
+        std::printf ("PADBENCH %s: %.2f ms pro Bild (nur das Pad links)\n", variant == 0 ? "Kreis" : "Lissajous", (juce::Time::getMillisecondCounterHiRes() - t1) / frames);
         proc.setPlayHead (nullptr);
         ed.reset();
     }

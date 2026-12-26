@@ -2032,6 +2032,7 @@ juce::String FractalKeysProcessor::loadLibraryFile (const juce::File& file)
     for (auto& nt : notes) nt.note = nt.note - srcRoot + dstRoot;
 
     auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
+    if (flag ("pcOn")) setParamValue (apvts, "pcOn", 0.0f);   // 26.12.: geladenes Material bleibt exakt – die Tonhöhen-Kurve schaltet sich aus
     setPattern (p, true);
     patternFromImport = true;
     lastPresetName = file.getFileNameWithoutExtension();
@@ -2397,6 +2398,7 @@ juce::String FractalKeysProcessor::loadBassPreset (int index)
         const int si = scaleIndexByName (bp.scale);
         if (si >= 0) { setParamIndex ("scale", si); scaleInfo = U8 (", Skala ") + U8 (bp.scale); }
     }
+    if (flag ("pcOn")) setParamValue (apvts, "pcOn", 0.0f);   // 26.12.: geladenes Material bleibt exakt – die Tonhöhen-Kurve schaltet sich aus
     setPattern (p, true);
     patternFromImport = true;          // Regler würfeln es nicht weg – WÜRFELN erzeugt Neues
     lastPresetName = U8 (bp.name);
@@ -5408,6 +5410,7 @@ juce::String FractalKeysProcessor::importMelody (const std::vector<MelodyNote>& 
 
     const int base = exportBaseDegree();   // gleiche Oktave wie Anzeige und Export (C1 bleibt C1)
     auto p = melodyToPattern (notes, key, stepLengthBeats ("patRate"), base, 128);
+    if (flag ("pcOn")) setParamValue (apvts, "pcOn", 0.0f);   // 26.12.: geladenes Material bleibt exakt – die Tonhöhen-Kurve schaltet sich aus
     setPattern (p, true);
     patternFromImport = true;
     lastPresetName = name;

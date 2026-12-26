@@ -7146,6 +7146,7 @@ void FractalKeysEditor::timerCallback()
     {   // 17.12.: Build-Zeile mit Log-Status etwa jede Sekunde neu zeichnen
         static thread_local int tick = 0;
         if (++tick % 20 == 0) repaint (header.getX() + 50, header.getY() + 48, 270, 17);
+        if (const bool pc = proc.flag ("pcOn"); pc != curveButton.getToggleState()) { curveButton.setToggleState (pc, juce::dontSendNotification); stepView.repaint(); }   // 26.12.: Kurve wurde woanders umgeschaltet (Menü, Preset geladen)
     }
     {   // Instrument-Knopf aktuell halten (z. B. nach dem Laden eines Projekts)
         static thread_local juce::String lastInst ("\x01");

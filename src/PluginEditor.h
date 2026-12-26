@@ -5,6 +5,7 @@
 #include "OrbitView.h"
 #include "XyzPadView.h"
 #include "LeadCircleView.h"
+#include "NoteLfoView.h"
 #include "ChordSimpleView.h"
 #include "GenTools.h"
 #include <set>
@@ -90,14 +91,9 @@ public:
 
 private:
     FractalKeysProcessor& proc;
-    enum class Drag { None, Move, Resize, Marquee, Pending, Velocity, Curve };
-    // 26.12.: Tonhöhen-Kurve – liegt über der Pianoroll, Punkte ziehen = Tonhöhe (nur wenn „KURVE“ an ist)
+    enum class Drag { None, Move, Resize, Marquee, Pending, Velocity };
+    // 26.12.: Tonhöhen-Linie über der Pianoroll (nur Anzeige; gezeichnet wird im NOTEN-LFO-Feld, src/NoteLfoView.h)
     bool curveOn() const { return proc.flag ("pcOn"); }
-    void curveDragTo (juce::Point<float> pos);
-    void showCurveMenu();
-    psy::pitchcurve::Curve curveEdit;
-    int lastCurvePt = -1;
-    float lastCurveVal = 0.0f;
     static constexpr float velLaneH = 46.0f;
     float rollH() const { return std::max (40.0f, (float) getHeight() - velLaneH - 4.0f); }
     void setVelocityAt (juce::Point<float> pos, bool commitNow);
@@ -951,6 +947,7 @@ private:
     std::unique_ptr<MiniKeys> miniKeys;
     std::unique_ptr<MemoryBox> memoryBox;
     std::unique_ptr<CubeView> cubeView;
+    std::unique_ptr<NoteLfoView> noteLfoView;        // 26.12. (2): NOTEN-LFO neben dem Kreis – Form einzeichnen = Töne
     bool cubeOpen = false;
     juce::Rectangle<int> genKeysLabel;
     juce::ToggleButton jamLoopQuick;

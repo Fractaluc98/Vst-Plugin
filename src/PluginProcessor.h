@@ -52,6 +52,7 @@
 #include "core/Circle.h"
 #include "core/XyzPad.h"
 #include "core/PitchCurve.h"
+#include "core/NoteLfo.h"
 #include "core/ToneDice.h"
 #include "core/Cube.h"
 #include "core/LiveMemory.h"
@@ -252,7 +253,12 @@ public:
     // 26.12.: GENERATOR – Tonhöhen-Kurve, Ton-Würfel, Zauberwürfel, Live-Memory (alles GUI-Thread, außer dem Mitschreiben)
     psy::pitchcurve::Curve pitchCurve() const;
     void setPitchCurve (const psy::pitchcurve::Curve& c, bool addToHistory);
-    juce::String setPitchCurveOn (bool on);
+    // 26.12. (2): fit = beim Einschalten legt sich die Form an das Pattern (nur solange noch nichts gezeichnet ist);
+    // das NOTEN-LFO-Feld schaltet mit fit = false ein, damit die gezeichnete Form bleibt
+    juce::String setPitchCurveOn (bool on, bool fit = true);
+    // 26.12. (2): NOTEN-LFO – frei gezeichnete Form (Stift oder Punkte); sie gibt die Töne vor, sobald „pcOn“ an ist
+    psy::notelfo::Shape noteLfo() const;
+    void setNoteLfo (const psy::notelfo::Shape& s, bool addToHistory);
     int pcLowest() const;
     int pcRange() const;
     juce::String diceTones();
@@ -678,6 +684,7 @@ private:
     std::vector<int> progPlay;                 // gespielte Stimmen (nach Spannung/Voicing/Evolution/Chaos)
     // 26.12.: Tonhöhen-Kurve / Zauberwürfel (GUI-Thread)
     psy::pitchcurve::Curve pcCurve = psy::pitchcurve::flat (0.0f, 9);
+    psy::notelfo::Shape pcShape;               // 26.12. (2): die Form, die wirklich gilt (pcCurve bleibt für ältere Aufrufe)
     bool pcBypass = false;
     std::vector<int> cubeMoves;
     psy::Pattern cubeBase;

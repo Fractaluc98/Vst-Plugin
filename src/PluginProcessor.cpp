@@ -1648,7 +1648,7 @@ void FractalKeysProcessor::setPattern (const Pattern& pIn, bool addToHistory)
     // Rückgängig/Wiederholen und das Laden eines Projekts setzen das Pattern unverändert (pcBypass).
     Pattern curved;
     const bool useCurve = ! pcBypass && flag ("pcOn");
-    if (useCurve) curved = psy::pitchcurve::apply (pIn, pcCurve, pcLowest(), pcRange());
+    if (useCurve) curved = psy::notelfo::apply (pIn, pcShape, pcLowest(), pcRange());   // 26.12. (2): Form aus dem NOTEN-LFO
     const Pattern& p = useCurve ? curved : pIn;
     // Varianten für "Entwicklung live" vorberechnen (GUI-Thread, nicht im Audio-Thread)
     std::vector<Pattern> cycles;
@@ -1681,22 +1681,36 @@ void FractalKeysProcessor::setPitchCurve (const psy::pitchcurve::Curve& c, bool 
 {
     pcCurve = c;
     apvts.state.setProperty ("pitchCurve", juce::String (psy::pitchcurve::toString (c)), nullptr);
+    setNoteLfo (psy::notelfo::fromCurve (c), addToHistory);   // 26.12. (2): gleiche Töne wie vorher, nur über die neue Form
+}
+psy::notelfo::Shape FractalKeysProcessor::noteLfo() const { return pcShape; }
+void FractalKeysProcessor::setNoteLfo (const psy::notelfo::Shape& sIn, bool addToHistory)
+{
+    auto s = sIn;
+    psy::notelfo::normalise (s);
+    pcShape = s;
+    apvts.state.setProperty ("noteLfo", juce::String (psy::notelfo::toString (s)), nullptr);
     if (! flag ("pcOn")) return;
-    patternFromImport = true;   // wie eine Handbearbeitung: die Regler würfeln die Kurven-Melodie nicht weg
+    patternFromImport = true;   // wie eine Handbearbeitung: die Regler würfeln die Melodie aus der Form nicht weg
     setPattern (getPattern(), addToHistory);
 }
-juce::String FractalKeysProcessor::setPitchCurveOn (bool on)
+juce::String FractalKeysProcessor::setPitchCurveOn (bool on, bool fit)
 {
-    if (on)
+    // Solange noch nichts gezeichnet ist, legt sich die Form zuerst auf die vorhandene Melodie – beim Einschalten springt nichts.
+    // Eine gezeichnete Form bleibt, wie sie ist.
+    const bool fitted = on && fit && psy::notelfo::isFlatLow (pcShape);
+    if (fitted)
     {
-        // die Kurve legt sich zuerst auf die vorhandene Melodie – beim Einschalten springt nichts
         pcCurve = psy::pitchcurve::fromPattern (getPattern(), pcLowest(), pcRange(), 9);
         apvts.state.setProperty ("pitchCurve", juce::String (psy::pitchcurve::toString (pcCurve)), nullptr);
+        pcShape = psy::notelfo::fromCurve (pcCurve);
+        apvts.state.setProperty ("noteLfo", juce::String (psy::notelfo::toString (pcShape)), nullptr);
     }
     setParamValue (apvts, "pcOn", on ? 1.0f : 0.0f);
     if (on) { patternFromImport = true; setPattern (getPattern(), true); }
-    return on ? U8 ("Tonhöhen-Kurve an: Punkte ziehen – unten = tiefe Töne, oben = hohe. Der Würfel macht den Rhythmus, die Kurve die Melodie.")
-              : U8 ("Tonhöhen-Kurve aus: das Pattern bleibt, wie es jetzt ist, und lässt sich wieder Note für Note bearbeiten.");
+    return on ? (fitted ? U8 ("Noten-LFO an: die Form liegt auf deinem Pattern. Jetzt im Feld unten zeichnen – unten = tiefe Töne, oben = hohe. Der Würfel macht den Rhythmus.")
+                        : U8 ("Noten-LFO an: die Töne kommen aus deiner Form. Der Würfel macht den Rhythmus."))
+              : U8 ("Noten-LFO aus: das Pattern bleibt, wie es jetzt ist, und lässt sich wieder Note für Note bearbeiten.");
 }
 
 // Ton-Würfel: nur Tonhöhen, Rhythmus bleibt. Art aus „toneDice“ (Skala / nur Oktaven / nur Halbtöne), Menge aus dem Regler VARIATION.
@@ -8167,6 +8181,10 @@ void FractalKeysProcessor::setStateInformation (const void* data, int sizeInByte
         {   // 26.12.: Tonhöhen-Kurve und Zauberwürfel
             psy::pitchcurve::Curve c;
             if (psy::pitchcurve::fromString (state.getProperty ("pitchCurve").toString().toStdString(), c)) pcCurve = c;
+            // 26.12. (2): NOTEN-LFO; Projekte von vorher haben nur die alte Kurve – sie wird exakt übernommen
+            psy::notelfo::Shape sh;
+            if (psy::notelfo::fromString (state.getProperty ("noteLfo").toString().toStdString(), sh)) pcShape = sh;
+            else pcShape = psy::notelfo::fromCurve (pcCurve);
         }
         Pattern p;
         if (Pattern::deserialise (pat, p))

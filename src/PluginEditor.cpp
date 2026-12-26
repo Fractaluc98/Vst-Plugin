@@ -511,18 +511,19 @@ void StepView::paint (juce::Graphics& g)
         }
     }
 
-    // 26.12.: Tonhöhen-Kurve über dem Pattern – die Linie gibt die Tonhöhe vor, die Noten liegen darauf
+    // 26.12.: Tonhöhen-Linie über dem Pattern – sie zeigt live, was der NOTEN-LFO (Feld unten rechts) vorgibt; die Noten liegen darauf.
+    // 26.12. (2): gezeichnet wird im NOTEN-LFO-Feld, hier ist die Linie nur Anzeige (Noten lassen sich weiter auswählen und sperren).
     if (curveOn())
     {
-        const auto cv = drag == Drag::Curve ? curveEdit : proc.pitchCurve();
+        const auto cv = proc.noteLfo();
         const float lowest = (float) proc.pcLowest(), range = (float) proc.pcRange();
         auto yOf = [&] (float v) { return h - (((lowest + v * range) - (float) geo.lo) + 0.5f) * geo.rowH; };
         const float x0 = geo.gutter, x1 = w - 1.0f;
         juce::Path line, area;
-        for (int i = 0; i <= 240; ++i)
+        for (int i = 0; i <= 480; ++i)
         {
-            const double pos = (double) i / 240.0;
-            const juce::Point<float> q (x0 + (float) pos * (x1 - x0), yOf (psy::pitchcurve::valueAt (cv, pos)));
+            const double pos = (double) i / 480.0;
+            const juce::Point<float> q (x0 + (float) pos * (x1 - x0), yOf (psy::notelfo::valueAt (cv, pos)));
             if (i == 0) { line.startNewSubPath (q); area.startNewSubPath (q.x, h); area.lineTo (q); } else { line.lineTo (q); area.lineTo (q); }
         }
         area.lineTo (x1, h); area.closeSubPath();
@@ -531,14 +532,8 @@ void StepView::paint (juce::Graphics& g)
         g.fillPath (area);
         g.setColour (cc.withAlpha (0.22f)); g.strokePath (line, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (cc); g.strokePath (line, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        for (int k = 0; k < cv.n; ++k)
-        {
-            const float x = juce::jlimit (x0 + 5.0f, x1 - 5.0f, x0 + (float) k / (float) (cv.n - 1) * (x1 - x0)), y = yOf (cv.v[(size_t) k]);
-            g.setColour (Design::C::bg); g.fillEllipse (x - 5.5f, y - 5.5f, 11.0f, 11.0f);
-            g.setColour (k == lastCurvePt && drag == Drag::Curve ? juce::Colours::white : cc); g.drawEllipse (x - 4.5f, y - 4.5f, 9.0f, 9.0f, 2.0f);
-        }
         g.setColour (cc.withAlpha (0.9f)); g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
-        g.drawText (U ("KURVE AN  ·  Punkte ziehen = Tonhöhe  ·  Rechtsklick = Formen"), juce::Rectangle<float> (geo.gutter + 6.0f, 3.0f, w - geo.gutter - 12.0f, 14.0f), juce::Justification::centredRight);
+        g.drawText (U ("NOTEN-LFO AN  ·  die Form zeichnest du im Feld unten rechts"), juce::Rectangle<float> (geo.gutter + 6.0f, 3.0f, w - geo.gutter - 12.0f, 14.0f), juce::Justification::centredRight);
     }
 
     if (drag == Drag::Marquee && ! marquee.isEmpty())
@@ -662,16 +657,10 @@ void StepView::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    // 26.12.: Tonhöhen-Kurve an = in der Pianoroll wird die Kurve gezogen (Noten einzeln bearbeiten: Kurve ausschalten)
-    if (curveOn() && e.position.x >= geo.gutter)
-    {
-        if (e.mods.isPopupMenu()) { showCurveMenu(); return; }
-        drag = Drag::Curve;
-        curveEdit = proc.pitchCurve();
-        lastCurvePt = -1;
-        curveDragTo (e.position);
-        return;
-    }
+    // 26.12. (2): Noten-LFO an = die Tonhöhen kommen aus der Form im Feld unten rechts. Hier bleibt alles wie immer
+    // (auswählen, sperren, Länge, Velocity); nur die Tonhöhe einer freien Note springt auf die Form zurück.
+    if (curveOn() && e.position.x >= geo.gutter && onInfo)
+        onInfo (U ("Noten-LFO ist an: die Tonhöhen kommen aus der Form im Feld unten rechts. Eine Note soll bleiben, wo du sie hinziehst? Auswählen und 🔒 sperren."));
 
     // Klick auf die Tasten links: alle Noten dieser Tonhöhe auswählen
     if (e.position.x < geo.gutter)
@@ -822,72 +811,8 @@ void StepView::randomVelocity (int lo, int hi, bool accent)
                         + juce::String (count) + (sel.empty() ? " Noten (alle)" : " ausgewählten Noten"));
 }
 
-// 26.12.: Tonhöhen-Kurve mit der Maus ziehen. Über mehrere Punkte ziehen = malen (Punkte dazwischen werden mitgenommen).
-void StepView::curveDragTo (juce::Point<float> pos)
-{
-    const auto geo = geometry (proc.getPattern());
-    const float w = (float) getWidth(), h = rollH();
-    const int n = juce::jlimit (2, psy::pitchcurve::maxPts, curveEdit.n);
-    const double pos01 = juce::jlimit (0.0, 1.0, (double) (pos.x - geo.gutter) / (double) std::max (1.0f, w - 1.0f - geo.gutter));
-    const int k = juce::jlimit (0, n - 1, (int) std::lround (pos01 * (double) (n - 1)));
-    const float lowest = (float) proc.pcLowest(), range = (float) std::max (1, proc.pcRange());
-    const float deg = (h - pos.y) / geo.rowH - 0.5f + (float) geo.lo;
-    const float v = juce::jlimit (0.0f, 1.0f, (deg - lowest) / range);
-    if (lastCurvePt >= 0 && std::abs (k - lastCurvePt) > 1)
-        for (int j = std::min (k, lastCurvePt) + 1; j < std::max (k, lastCurvePt); ++j)
-        {
-            const float t = (float) (j - lastCurvePt) / (float) (k - lastCurvePt);
-            curveEdit.v[(size_t) j] = lastCurveVal + (v - lastCurveVal) * t;
-        }
-    curveEdit.v[(size_t) k] = v;
-    lastCurvePt = k; lastCurveVal = v;
-    proc.setPitchCurve (curveEdit, false);
-    if (onInfo)
-    {
-        const auto key = proc.currentKey();
-        const int d = psy::pitchcurve::degreeFor (v, proc.pcLowest(), proc.pcRange());
-        onInfo (U ("Kurve, Punkt ") + juce::String (k + 1) + U (": ") + juce::String (midiNoteName (key.degreeToNote (proc.exportBaseDegree() + d)))
-                + (v <= 0.001f ? U ("  (tiefster Ton)") : v >= 0.999f ? U ("  (höchster Ton)") : juce::String()));
-    }
-    repaint();
-}
-
-void StepView::showCurveMenu()
-{
-    juce::PopupMenu m, shapes, pts;
-    for (int i = 0; i < 8; ++i) shapes.addItem (100 + i, U (psy::pitchcurve::shapeName (i)));
-    const int n = proc.pitchCurve().n;
-    pts.addItem (205, U ("5 Punkte (grob)"), true, n == 5);
-    pts.addItem (209, U ("9 Punkte"), true, n == 9);
-    pts.addItem (216, U ("16 Punkte (fein)"), true, n == 16);
-    m.addSectionHeader (U ("TONHÖHEN-KURVE"));
-    m.addSubMenu (U ("Form"), shapes);
-    m.addSubMenu (U ("Punkte"), pts);
-    m.addItem (1, U ("Kurve an das Pattern anlegen"));
-    m.addSeparator();
-    m.addItem (2, U ("Kurve ausschalten (Pattern bleibt)"));
-    juce::Component::SafePointer<StepView> self (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [self] (int r)
-    {
-        if (self == nullptr || r <= 0) return;
-        auto& pr = self->proc;
-        if (r >= 100 && r < 108) { pr.setPitchCurve (psy::pitchcurve::shape (r - 100, pr.pitchCurve().n), true); if (self->onInfo) self->onInfo (U ("Kurve: ") + U (psy::pitchcurve::shapeName (r - 100))); }
-        else if (r >= 200)
-        {
-            const auto old = pr.pitchCurve();
-            psy::pitchcurve::Curve c; c.n = r - 200;
-            for (int i = 0; i < c.n; ++i) c.v[(size_t) i] = psy::pitchcurve::valueAt (old, (double) i / (double) (c.n - 1));
-            pr.setPitchCurve (c, true);
-        }
-        else if (r == 1) { pr.setPitchCurve (psy::pitchcurve::fromPattern (pr.getPattern(), pr.pcLowest(), pr.pcRange(), pr.pitchCurve().n), true); }
-        else if (r == 2) { if (self->onInfo) self->onInfo (pr.setPitchCurveOn (false)); }
-        self->repaint();
-    });
-}
-
 void StepView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (drag == Drag::Curve) { curveDragTo (e.position); return; }
     if (drag == Drag::Velocity) { setVelocityAt (e.position, false); return; }
     if (drag == Drag::Pending && e.position.getDistanceFrom (downPos) > 4.0f)
         drag = Drag::Marquee;
@@ -965,13 +890,6 @@ void StepView::mouseDrag (const juce::MouseEvent& e)
 
 void StepView::mouseUp (const juce::MouseEvent&)
 {
-    if (drag == Drag::Curve)
-    {
-        proc.setPitchCurve (curveEdit, true);   // ein Rückgängig-Schritt pro Zug
-        drag = Drag::None; lastCurvePt = -1;
-        repaint();
-        return;
-    }
     if (drag == Drag::Pending && sel.size() > 1 && origSel.empty())   // Klick ins Leere hebt Mehrfachauswahl auf
     {
         sel.clear();
@@ -2481,7 +2399,7 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     sliceButton.onClick = [this] { showInfo (proc.sliceShuffle()); stepView.repaint(); };
     // 26.12.: GENERATOR – Tonhöhen-Kurve, Zauberwürfel, Ton-Würfel, Klaviatur, Live-Memory
     curveButton.setButtonText (U ("∿ KURVE"));
-    curveButton.setTooltip (U ("Tonhöhen-Kurve: eine Linie wie ein LFO liegt über dem Pattern. Unten = tiefe Töne, nach oben gezogen = höhere Töne der Skala – der Würfel macht den Rhythmus, die Kurve die Melodie."));
+    curveButton.setTooltip (U ("Noten-LFO an/aus: die Töne kommen aus der Form, die du unten rechts im Feld NOTEN-LFO zeichnest. Unten = tiefe Töne, oben = höhere Töne der Skala – der Würfel macht den Rhythmus, die Form die Melodie."));
     curveButton.setColour (juce::TextButton::buttonOnColourId, Design::C::play.withAlpha (0.55f));
     curveButton.onClick = [this] { showInfo (proc.setPitchCurveOn (! proc.flag ("pcOn"))); curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification); stepView.clearSelection(); stepView.repaint(); };
     cubeButton.setComponentID ("cubeButton"); curveButton.setComponentID ("curveButton"); stepView.setComponentID ("stepView");
@@ -2508,6 +2426,10 @@ FractalKeysEditor::FractalKeysEditor (FractalKeysProcessor& p)
     cubeView->onClose = [this] { cubeOpen = false; resized(); repaint(); };
     for (auto* c : std::initializer_list<juce::Component*> { &curveButton, &cubeButton, &toneDiceButton, &toneDiceBox, &memBarsBox, miniKeys.get(), memoryBox.get() }) addChildComponent (*c);
     addChildComponent (*cubeView);
+    // 26.12. (2): NOTEN-LFO neben dem Kreis – Form einzeichnen (Stift oder Punkte) = Töne
+    noteLfoView = std::make_unique<NoteLfoView> (proc);
+    noteLfoView->onChange = [this] (const juce::String& t) { showInfo (t); curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification); stepView.repaint(); };
+    addChildComponent (*noteLfoView);
     evolveButton.setButtonText (U ("EVOLVE"));
     evolveButton.setTooltip (U ("EVOLVE: flache Bassline fein variieren (wie viele Noten, wie weit, welche) und über den Track Stufe für Stufe aufbauen."));
     evolveButton.onClick = [this] { showEvolvePanel(); };
@@ -6194,6 +6116,7 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     for (auto* c : std::initializer_list<juce::Component*> { &curveButton, &cubeButton, &memBarsBox, miniKeys.get(), memoryBox.get() }) c->setVisible (genView);   // 26.12.
     toneDiceButton.setVisible (false); toneDiceBox.setVisible (false);
     if (cubeView != nullptr) cubeView->setVisible (genView && cubeOpen);
+    if (noteLfoView != nullptr) noteLfoView->setVisible (genView);   // 26.12. (2)
     curveButton.setToggleState (proc.flag ("pcOn"), juce::dontSendNotification);
     cubeButton.setToggleState (cubeOpen, juce::dontSendNotification);
     const bool leadView = genView && juce::roundToInt (proc.apvts.getRawParameterValue ("cat")->load()) == 0;
@@ -6837,33 +6760,86 @@ void FractalKeysEditor::layoutMain (juce::Rectangle<int> area)
     g.removeFromTop (20);                    // Hinweiszeile unter dem Pattern
     genLowerTitle = g.removeFromTop (16);   // D3: Trennlinie mit Titel „RHYTHMUS & TÖNE“ (nur Zeichnung)
     auto combos = g.removeFromTop (46);
-    const int cw = std::min (190, combos.getWidth() / 7);
-    for (auto* id : comboIds)
+    // 26.12. (2): rechts neben den Reglern sitzen der KREIS (nur LEAD) und links daneben das NOTEN-LFO-Feld (alle Kategorien).
+    // Die Auswahlfelder und Regler teilen sich den Platz links davon.
+    const int lowerTop = combos.getY();
+    const int fullComboW = combos.getWidth();
+    auto lowerRight = juce::Rectangle<int> (combos.getX(), lowerTop, combos.getWidth(), 46 + 10 + 82);
+    juce::Rectangle<int> circleRect, lfoRect;
+    if (cat == 0 && leadCircle != nullptr && lowerRight.getWidth() >= 900)
+        circleRect = lowerRight.removeFromRight (268).withTrimmedLeft (10);
+    if (noteLfoView != nullptr && lowerRight.getWidth() >= 620)
+        lfoRect = lowerRight.removeFromRight (236).withTrimmedLeft (12);
+    combos.setRight (lowerRight.getRight());
+    // Breite je Auswahlfeld: wie bisher gleich breit, wenn der Platz reicht. Wird es eng (das NOTEN-LFO-Feld steht daneben),
+    // bekommt jedes Feld so viel, wie sein längster Eintrag braucht – kurze Felder („16 Steps“) geben Platz an lange ab.
+    const int cwOld = std::min (190, fullComboW / 7);
+    std::vector<int> comboW;
+    int wantSum = 0;
+    for (auto* id : comboIds) { comboW.push_back (juce::String (id) == "genFill" ? cwOld + 50 : cwOld); wantSum += comboW.back(); }
+    int toggleW = 130;
+    int availW = combos.getWidth() - toggleW * (int) toggleIds.size();
+    if (wantSum > availW && ! comboIds.empty())
     {
-        const int w = juce::String (id).startsWith ("genFill") && juce::String (id) == "genFill" ? cw + 50 : cw;
-        showCtrl (id, true);
-        place (id, combos.removeFromLeft (w).withTrimmedRight (8));
+        toggleW = 112;
+        availW = combos.getWidth() - toggleW * (int) toggleIds.size();
+        std::vector<int> need;
+        int needSum = 0;
+        for (size_t i = 0; i < comboIds.size(); ++i)
+        {
+            int widest = 40;
+            if (auto* box = dynamic_cast<juce::ComboBox*> (ctrls[comboIds[i]].comp.get()))
+            {
+                const auto font = getLookAndFeel().getComboBoxFont (*box);
+                for (int k = 0; k < box->getNumItems(); ++k)
+                {
+                    juce::GlyphArrangement ga; ga.addLineOfText (font, box->getItemText (k), 0.0f, 0.0f);
+                    widest = std::max (widest, (int) std::ceil (ga.getBoundingBox (0, -1, true).getWidth()));
+                }
+            }
+            need.push_back (std::min (comboW[i], widest + 46));   // Text + Pfeil + Rand + Abstand zum nächsten Feld
+            needSum += need.back();
+        }
+        if (needSum <= availW) { const int extra = (availW - needSum) / (int) need.size(); for (size_t i = 0; i < need.size(); ++i) comboW[i] = std::min (comboW[i], need[i] + extra); }
+        else
+        {
+            // kurze Felder behalten ihre volle Breite, die langen teilen sich den Rest gleichmäßig
+            std::vector<bool> done (need.size(), false);
+            int rest = availW, open = (int) need.size();
+            for (bool again = true; again && open > 0;)
+            {
+                again = false;
+                const int share = rest / open;
+                for (size_t i = 0; i < need.size(); ++i)
+                    if (! done[i] && need[i] <= share) { comboW[i] = need[i]; rest -= need[i]; done[i] = true; --open; again = true; }
+            }
+            for (size_t i = 0; i < need.size(); ++i) if (! done[i]) comboW[i] = rest / std::max (1, open);
+        }
+    }
+    for (size_t i = 0; i < comboIds.size(); ++i)
+    {
+        showCtrl (comboIds[i], true);
+        place (comboIds[i], combos.removeFromLeft (comboW[i]).withTrimmedRight (8));
     }
     for (auto* id : toggleIds)
     {
         showCtrl (id, true);
-        place (id, combos.removeFromLeft (130).withTrimmedTop (18));
+        place (id, combos.removeFromLeft (toggleW).withTrimmedTop (18));
     }
 
-    const int lowerTop = combos.getY();
     g.removeFromTop (10);
     auto knobs = g.removeFromTop (82);
     // 18.12.: im LEAD sitzt rechts der KREIS (Formen = Rhythmus, Ball-Fill); die Regler teilen sich den Platz links davon
-    juce::Rectangle<int> circleRect;
-    if (cat == 0 && leadCircle != nullptr && knobs.getWidth() >= 900)
-    {
-        circleRect = knobs.removeFromRight (268).withTop (lowerTop).withTrimmedLeft (10);
-        combos.removeFromRight (268);
-    }
+    knobs.setRight (lowerRight.getRight());
     if (leadCircle != nullptr)
     {
         leadCircle->setVisible (leadCircle->isVisible() && ! circleRect.isEmpty());
         if (! circleRect.isEmpty()) leadCircle->setBounds (circleRect);
+    }
+    if (noteLfoView != nullptr)
+    {
+        noteLfoView->setVisible (noteLfoView->isVisible() && ! lfoRect.isEmpty());
+        if (! lfoRect.isEmpty()) noteLfoView->setBounds (lfoRect);
     }
     const int kw = std::min (96, knobs.getWidth() / std::max (1, (int) knobIdList.size()));
     for (auto* id : knobIdList)

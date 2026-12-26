@@ -3919,15 +3919,21 @@ static int runNightShots (const juce::File& outDir, int skin)
         std::cout << "geschrieben: " << f.getFullPathName() << std::endl;
     }
     // GENERATOR: Lead mit Tonhöhen-Kurve, Zauberwürfel offen und verdreht, Bassline
-    for (int v = 0; v < 4; ++v)
+    for (int v = 0; v < 5; ++v)
     {
         auto procPtr = std::make_unique<FractalKeysProcessor>(); auto& proc = *procPtr;
         proc.prepareToPlay (48000.0, 512);
         proc.setParamIndex ("root", 6);
-        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", v == 3 ? 1 : 0);
+        proc.setParamIndex ("mode", 2); proc.setParamIndex ("cat", v == 3 ? 1 : v == 4 ? 2 : 0);
         proc.setParamIndex ("genLevel", 4);
         proc.dice();
-        if (v == 1) { proc.setPitchCurveOn (true); proc.setPitchCurve (psy::pitchcurve::shape (5, 9), true); }
+        if (v == 1)   // 26.12. (2): NOTEN-LFO – Sinus, zwei Runden, Werkzeug PUNKTE
+        {
+            auto sh = psy::notelfo::shape (0); sh.cycles = 2;
+            proc.setNoteLfo (sh, false);
+            proc.setPitchCurveOn (true, false);
+            proc.apvts.state.setProperty ("nlTool", 1, nullptr);
+        }
         if (v == 2) { proc.cubeTurn (psy::cube::R * 2); proc.cubeTurn (psy::cube::U * 2); proc.cubeTurn (psy::cube::F * 2 + 1); }
         proc.playingStep = 5;
         for (int i = 0; i < 4; ++i) proc.uiNotes[(size_t) i] = 0;
@@ -3937,7 +3943,7 @@ static int runNightShots (const juce::File& outDir, int skin)
         ed->resized();
         if (v == 2) if (auto* b = dynamic_cast<juce::Button*> (ed->findChildWithID ("cubeButton"))) if (b->onClick) b->onClick();
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-        static const char* nm[] = { "lead", "kurve", "wuerfel", "bass" };
+        static const char* nm[] = { "lead", "kurve", "wuerfel", "bass", "melodie" };
         auto f = outDir.getChildFile (juce::String ("gen_") + nm[v] + "_s" + juce::String (skin) + ".png");
         f.deleteFile();
         if (auto os = f.createOutputStream()) juce::PNGImageFormat().writeImageToStream (img, *os);
@@ -4057,19 +4063,79 @@ static int runClickTests()
         check (curveBtn != nullptr && cubeBtn != nullptr && sv != nullptr, "Klick-Test: Knoepfe KURVE und ZAUBERWUERFEL und die Pianoroll sind da");
         if (curveBtn != nullptr && cubeBtn != nullptr && sv != nullptr)
         {
-            if (curveBtn->onClick) curveBtn->onClick();
-            const bool on = proc.flag ("pcOn");
-            // von links unten nach rechts oben ziehen = aufsteigende Melodie
-            const float w = (float) sv->getWidth(), h = (float) sv->getHeight() - 50.0f;
-            const juce::Point<float> a (60.0f, h - 6.0f), b (w - 8.0f, 8.0f);
-            sv->mouseDown (mouseAt (*sv, a, a));
-            for (int i = 1; i <= 20; ++i) { const auto q = a + (b - a) * ((float) i / 20.0f); sv->mouseDrag (mouseAt (*sv, q, a, 1, true)); }
-            sv->mouseUp (mouseAt (*sv, b, a, 1, true));
-            const auto c = proc.pitchCurve();
-            int prev = -1000; bool rising = true; int lo = 1000, hi = -1000;
-            for (auto& st : proc.getPattern().steps) if (st.on) { if (st.degree < prev) rising = false; prev = st.degree; lo = std::min (lo, st.degree); hi = std::max (hi, st.degree); }
-            check (on && c.v[0] < 0.15f && c.v[(size_t) (c.n - 1)] > 0.85f && rising && hi > lo, "Klick-Test: Kurve von links unten nach rechts oben gezogen -> aufsteigende Melodie im Pattern");
-            if (curveBtn->onClick) curveBtn->onClick();
+            // 26.12. (2): gezeichnet wird im NOTEN-LFO-Feld neben dem Kreis (Stift und Punkte); die Pianoroll zeigt die Linie nur an
+            auto* lv = dynamic_cast<NoteLfoView*> (findById (*ed, "noteLfoView"));
+            check (lv != nullptr && lv->isVisible() && lv->getWidth() >= 200 && lv->getHeight() >= 120, "Klick-Test: Feld NOTEN-LFO ist da und gross genug");
+            if (lv != nullptr)
+            {
+                auto degreesOf = [&proc] { std::vector<int> d; for (auto& st : proc.getPattern().steps) if (st.on) d.push_back (st.degree); return d; };
+                auto isRising = [] (const std::vector<int>& d) { for (size_t i = 1; i < d.size(); ++i) if (d[i] < d[i - 1]) return false; return true; };
+                auto rhythmOf = [&proc] { std::vector<int> r; const auto q = proc.getPattern(); for (int i = 0; i < q.length(); ++i) if (q.steps[(size_t) i].on) r.push_back (i); return r; };
+                const auto rhythm0 = rhythmOf();
+                // jede freie Note sitzt genau auf der Stufe, die die Form an ihrer Stelle vorgibt (unabhängig vom gewürfelten Rhythmus)
+                auto onShape = [&proc]
+                {
+                    const auto q = proc.getPattern(); const auto sh = proc.noteLfo();
+                    for (int i = 0; i < q.length(); ++i)
+                    {
+                        const auto& st = q.steps[(size_t) i];
+                        if (st.on && ! st.locked && st.degree != psy::pitchcurve::degreeFor (psy::notelfo::valueAt (sh, psy::pitchcurve::stepPos (i, q.length())), proc.pcLowest(), proc.pcRange())) return false;
+                    }
+                    return true;
+                };
+                const auto pl = lv->plotArea();
+                // STIFT: Feld ist aus -> von links unten nach rechts oben malen schaltet ein und ergibt eine aufsteigende Melodie
+                lv->setTool (NoteLfoView::Pen);
+                const juce::Point<float> a (pl.getX(), pl.getBottom()), b (pl.getRight(), pl.getY());
+                lv->mouseDown (mouseAt (*lv, a, a));
+                for (int i = 1; i <= 20; ++i) { const auto q = a + (b - a) * ((float) i / 20.0f); lv->mouseDrag (mouseAt (*lv, q, a, 1, true)); }
+                lv->mouseUp (mouseAt (*lv, b, a, 1, true));
+                const auto up = degreesOf();
+                const auto drawn = proc.noteLfo();
+                check (proc.flag ("pcOn") && isRising (up) && up.back() > up.front() && onShape() && rhythmOf() == rhythm0 && drawn.n <= 4
+                       && drawn.p[0].y < 0.05f && drawn.p[(size_t) (drawn.n - 1)].y > 0.95f,
+                       "Klick-Test: NOTEN-LFO, Stift von links unten nach rechts oben -> aufsteigende Melodie, Rhythmus bleibt");
+                // PUNKTE: Klick in die Mitte oben = neuer Punkt -> Berg; Punkt ziehen; Doppelklick darauf = wieder weg
+                lv->setTool (NoteLfoView::Points);
+                proc.setNoteLfo (psy::notelfo::shape (7), true);
+                const juce::Point<float> mid (pl.getCentreX(), pl.getY());
+                clickAt (*lv, mid);
+                const auto hill = proc.noteLfo();
+                check (hill.n == 3 && std::abs (hill.p[1].x - 0.5f) < 0.02f && hill.p[1].y > 0.97f && onShape(),
+                       "Klick-Test: NOTEN-LFO, Punkte: Klick setzt einen Punkt -> die Melodie steigt zur Mitte und faellt wieder");
+                const juce::Point<float> low (pl.getCentreX() + pl.getWidth() * 0.2f, pl.getCentreY());
+                lv->mouseDown (mouseAt (*lv, mid, mid));
+                for (int i = 1; i <= 8; ++i) lv->mouseDrag (mouseAt (*lv, mid + (low - mid) * ((float) i / 8.0f), mid, 1, true));
+                lv->mouseUp (mouseAt (*lv, low, mid, 1, true));
+                const auto moved = proc.noteLfo();
+                check (moved.n == 3 && std::abs (moved.p[1].x - 0.7f) < 0.03f && std::abs (moved.p[1].y - 0.5f) < 0.03f, "Klick-Test: NOTEN-LFO, Punkte: Punkt laesst sich frei ziehen (seitlich und in der Hoehe)");
+                lv->mouseDown (mouseAt (*lv, low, low, 2));
+                lv->mouseDoubleClick (mouseAt (*lv, low, low, 2));
+                lv->mouseUp (mouseAt (*lv, low, low, 2));
+                check (proc.noteLfo().n == 2, "Klick-Test: NOTEN-LFO, Punkte: Doppelklick auf einen Punkt loescht ihn");
+                // Würfeln: neuer Rhythmus, die Töne folgen weiter der Form
+                proc.setNoteLfo (drawn, true);
+                bool follows = true; for (int i = 0; i < 4; ++i) { proc.dice(); if (! isRising (degreesOf())) follows = false; }
+                check (follows, "Klick-Test: NOTEN-LFO an + Wuerfeln -> die Toene folgen weiter der gezeichneten Form");
+                // aus und wieder an: die gezeichnete Form bleibt (kein Anlegen an das Pattern)
+                if (curveBtn->onClick) curveBtn->onClick();
+                check (! proc.flag ("pcOn"), "Klick-Test: Knopf KURVE schaltet den Noten-LFO aus");
+                if (curveBtn->onClick) curveBtn->onClick();
+                check (proc.flag ("pcOn") && proc.noteLfo() == drawn, "Klick-Test: wieder an -> die gezeichnete Form ist noch da");
+                // Speichern und Laden
+                juce::MemoryBlock mb; proc.getStateInformation (mb);
+                auto q2 = std::make_unique<FractalKeysProcessor>(); q2->setStateInformation (mb.getData(), (int) mb.getSize());
+                check (q2->flag ("pcOn") && q2->noteLfo() == drawn, "Klick-Test: NOTEN-LFO wird mit dem Projekt gespeichert und geladen");
+                auto img1 = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                check (img1.isValid(), "Klick-Test: Seite zeichnet sich mit Noten-LFO");
+                // die Pianoroll zieht die Form nicht mehr: ein Zug dort ändert sie nicht
+                const juce::Point<float> ra (60.0f, 20.0f), rb ((float) sv->getWidth() - 8.0f, 60.0f);
+                sv->mouseDown (mouseAt (*sv, ra, ra));
+                sv->mouseDrag (mouseAt (*sv, rb, ra, 1, true));
+                sv->mouseUp (mouseAt (*sv, rb, ra, 1, true));
+                check (proc.noteLfo() == drawn, "Klick-Test: Ziehen in der Pianoroll laesst die Form in Ruhe");
+                if (curveBtn->onClick) curveBtn->onClick();
+            }
             check (! proc.flag ("pcOn"), "Klick-Test: Kurve wieder aus");
             if (cubeBtn->onClick) cubeBtn->onClick();
             auto* cv = dynamic_cast<CubeView*> (findById (*ed, "cubeView"));
